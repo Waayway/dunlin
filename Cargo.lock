@@ -6116,11 +6116,13 @@ dependencies = [
  "app-store",
  "open",
  "pollster",
+ "reqwest",
  "serde_json",
  "thiserror 2.0.21",
  "tidlers",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
