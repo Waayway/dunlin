@@ -1,0 +1,383 @@
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use app_core::login_state::{self, LoginEvent};
+use app_core::{BoxFuture, CoreError, LoginState, Session};
+use app_store::SessionStore;
+
+use crate::browser_opener::{BrowserOpener, SystemBrowserOpener};
+use crate::error::TidalApiError;
+
+struct PendingDeviceLogin {
+    device_code: String,
+    expires_in: u64,
+    interval: u64,
+}
+
+struct Inner {
+    state: LoginState,
+    subscribers: Vec<Sender<LoginState>>,
+    pending_device: Option<PendingDeviceLogin>,
+}
+
+/// `app_core::Session` over the `tidlers` client: PKCE login in the browser (default),
+/// device-code login (fallback, capped at Lossless by TIDAL's own OAuth-client policy —
+/// see `docs/research/tidal-library-notes.md`), token refresh, and session save/restore
+/// through an `app_store::SessionStore`. This is the only place `tidlers` types are named.
+pub struct TidalSession {
+    client: Mutex<tidlers::TidalClient>,
+    inner: Mutex<Inner>,
+    store: Arc<dyn SessionStore>,
+    browser: Box<dyn BrowserOpener>,
+}
+
+impl TidalSession {
+    pub fn new(store: Arc<dyn SessionStore>) -> Self {
+        Self::with_browser_opener(store, Box::new(SystemBrowserOpener))
+    }
+
+    pub fn with_browser_opener(
+        store: Arc<dyn SessionStore>,
+        browser: Box<dyn BrowserOpener>,
+    ) -> Self {
+        Self {
+            client: Mutex::new(tidlers::TidalClient::new(
+                &tidlers::auth::TidalAuth::with_pkce(),
+            )),
+            inner: Mutex::new(Inner {
+                state: LoginState::LoggedOut,
+                subscribers: Vec::new(),
+                pending_device: None,
+            }),
+            store,
+            browser,
+        }
+    }
+
+    /// Refreshes the cached country code from TIDAL (catalog calls are country-scoped,
+    /// so this is needed after `restore`). A real network call — deliberately *not*
+    /// folded into `restore` itself (which must stay network-free to be unit-testable on
+    /// an agent host with no TIDAL access); call it once after a successful `restore` at
+    /// real startup. Not exercised by this crate's own tests.
+    pub async fn refresh_country_code(&self) -> Result<(), TidalApiError> {
+        let mut client = self.lock_client().clone();
+        client
+            .refresh_user_info()
+            .await
+            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+        *self.lock_client() = client;
+        Ok(())
+    }
+
+    fn lock_inner(&self) -> MutexGuard<'_, Inner> {
+        match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    fn lock_client(&self) -> MutexGuard<'_, tidlers::TidalClient> {
+        match self.client.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    fn apply(&self, event: LoginEvent) {
+        let mut inner = self.lock_inner();
+        inner.state = login_state::reduce(&inner.state, event);
+        let snapshot = inner.state.clone();
+        inner
+            .subscribers
+            .retain(|sender| sender.send(snapshot.clone()).is_ok());
+    }
+
+    fn persist(&self) -> Result<(), TidalApiError> {
+        let json = self.lock_client().get_json();
+        self.store
+            .save(json.as_bytes())
+            .map_err(TidalApiError::Store)
+    }
+
+    async fn do_start_login(&self) -> Result<(), TidalApiError> {
+        let url = {
+            let mut client = self.lock_client();
+            *client = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
+            client
+                .initiate_pkce_login()
+                .map_err(|err| TidalApiError::Client(err.to_string()))?
+        };
+        self.browser.open(&url)?;
+        self.apply(LoginEvent::BrowserLoginStarted { url });
+        Ok(())
+    }
+
+    async fn do_start_device_login(&self) -> Result<(), TidalApiError> {
+        let client = {
+            let mut guard = self.lock_client();
+            *guard = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_oauth());
+            guard.clone()
+        };
+        let link = client
+            .get_oauth_link()
+            .await
+            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+        *self.lock_client() = client;
+        self.lock_inner().pending_device = Some(PendingDeviceLogin {
+            device_code: link.device_code.clone(),
+            expires_in: link.expires_in,
+            interval: link.interval,
+        });
+        self.apply(LoginEvent::DeviceCodeReceived {
+            url: link.verification_uri_complete,
+            user_code: link.user_code,
+        });
+        Ok(())
+    }
+
+    async fn do_finish_login(&self, redirect_url: String) -> Result<(), TidalApiError> {
+        let mut client = self.lock_client().clone();
+        match client.finish_pkce_login(&redirect_url).await {
+            Ok(()) => {
+                *self.lock_client() = client;
+                self.persist()?;
+                let user = self
+                    .lock_client()
+                    .user_info
+                    .clone()
+                    .map(|user| user.username)
+                    .unwrap_or_default();
+                self.apply(LoginEvent::LoggedIn { user });
+                Ok(())
+            }
+            Err(err) => {
+                let reason = err.to_string();
+                self.apply(LoginEvent::Failed {
+                    reason: reason.clone(),
+                });
+                Err(TidalApiError::Client(reason))
+            }
+        }
+    }
+
+    async fn do_poll_device_login(&self) -> Result<(), TidalApiError> {
+        let pending = self
+            .lock_inner()
+            .pending_device
+            .take()
+            .ok_or(TidalApiError::NoPendingDeviceLogin)?;
+        let mut client = self.lock_client().clone();
+        match client
+            .wait_for_oauth(
+                &pending.device_code,
+                pending.expires_in,
+                pending.interval,
+                None,
+            )
+            .await
+        {
+            Ok(response) => {
+                *self.lock_client() = client;
+                self.persist()?;
+                self.apply(LoginEvent::LoggedIn {
+                    user: response.user.username,
+                });
+                Ok(())
+            }
+            Err(err) => {
+                let reason = err.to_string();
+                self.apply(LoginEvent::Failed {
+                    reason: reason.clone(),
+                });
+                Err(TidalApiError::Client(reason))
+            }
+        }
+    }
+
+    /// Local only, deliberately: signing out should never wait on the network.
+    async fn do_logout(&self) -> Result<(), TidalApiError> {
+        self.store.clear().map_err(TidalApiError::Store)?;
+        *self.lock_client() = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
+        self.lock_inner().pending_device = None;
+        self.apply(LoginEvent::LoggedOut);
+        Ok(())
+    }
+
+    /// Local only, deliberately: just deserializes the saved blob. Refreshing the
+    /// country code is a separate, explicit network call (`refresh_country_code`).
+    async fn do_restore(&self) -> Result<(), TidalApiError> {
+        let Some(blob) = self.store.load().map_err(TidalApiError::Store)? else {
+            self.apply(LoginEvent::LoggedOut);
+            return Ok(());
+        };
+        let json = String::from_utf8(blob)
+            .map_err(|_| TidalApiError::Client("saved session was not valid UTF-8".to_string()))?;
+        let restored = tidlers::TidalClient::from_json(&json)
+            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+        let has_token = restored.session.auth.access_token.is_some();
+        let user = restored.user_info.clone();
+        *self.lock_client() = restored;
+        if has_token {
+            self.apply(LoginEvent::LoggedIn {
+                user: user.map(|user| user.username).unwrap_or_default(),
+            });
+        } else {
+            self.apply(LoginEvent::LoggedOut);
+        }
+        Ok(())
+    }
+}
+
+impl Session for TidalSession {
+    fn state(&self) -> LoginState {
+        self.lock_inner().state.clone()
+    }
+
+    fn subscribe(&self) -> Receiver<LoginState> {
+        let (sender, receiver) = channel();
+        self.lock_inner().subscribers.push(sender);
+        receiver
+    }
+
+    fn start_login(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.do_start_login().await.map_err(CoreError::from) })
+    }
+
+    fn start_device_login(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.do_start_device_login().await.map_err(CoreError::from) })
+    }
+
+    fn finish_login(&self, redirect_url: String) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.do_finish_login(redirect_url)
+                .await
+                .map_err(CoreError::from)
+        })
+    }
+
+    fn poll_device_login(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.do_poll_device_login().await.map_err(CoreError::from) })
+    }
+
+    fn logout(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.do_logout().await.map_err(CoreError::from) })
+    }
+
+    fn restore(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.do_restore().await.map_err(CoreError::from) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex as StdMutex;
+
+    use app_store::MemoryStore;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct RecordingOpener {
+        opened: StdMutex<Vec<String>>,
+    }
+
+    impl BrowserOpener for Arc<RecordingOpener> {
+        fn open(&self, url: &str) -> Result<(), TidalApiError> {
+            self.opened.lock().unwrap().push(url.to_string());
+            Ok(())
+        }
+    }
+
+    fn session_with_recording_opener() -> (TidalSession, Arc<RecordingOpener>) {
+        let opener = Arc::new(RecordingOpener::default());
+        let session = TidalSession::with_browser_opener(
+            Arc::new(MemoryStore::new()),
+            Box::new(opener.clone()),
+        );
+        (session, opener)
+    }
+
+    #[test]
+    fn start_login_builds_a_real_authorize_url_and_opens_it() {
+        let (session, opener) = session_with_recording_opener();
+        pollster::block_on(session.start_login()).unwrap();
+
+        match session.state() {
+            LoginState::AwaitingBrowser { url } => {
+                assert!(url.starts_with("https://login.tidal.com/authorize"));
+                assert!(url.contains("code_challenge="));
+            }
+            other => panic!("expected AwaitingBrowser, got {other:?}"),
+        }
+        assert_eq!(opener.opened.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn finish_login_rejects_a_redirect_url_without_a_code_before_any_network_call() {
+        let (session, _opener) = session_with_recording_opener();
+        let result =
+            pollster::block_on(session.finish_login(
+                "https://tidal.com/android/login/auth?error=access_denied".to_string(),
+            ));
+        assert!(result.is_err());
+        assert!(matches!(session.state(), LoginState::Failed { .. }));
+    }
+
+    #[test]
+    fn logout_clears_the_store_and_resets_state_without_touching_the_network() {
+        let store = Arc::new(MemoryStore::new());
+        store.save(b"stale-session-blob").unwrap();
+        let session = TidalSession::new(store.clone());
+        session.apply(LoginEvent::LoggedIn {
+            user: "Thijs".to_string(),
+        });
+
+        pollster::block_on(session.logout()).unwrap();
+
+        assert_eq!(session.state(), LoginState::LoggedOut);
+        assert_eq!(store.load().unwrap(), None);
+    }
+
+    #[test]
+    fn restore_with_nothing_saved_stays_logged_out() {
+        let session = TidalSession::new(Arc::new(MemoryStore::new()));
+        pollster::block_on(session.restore()).unwrap();
+        assert_eq!(session.state(), LoginState::LoggedOut);
+    }
+
+    #[test]
+    fn restore_with_a_saved_access_token_reaches_logged_in() {
+        let blob = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_access_token(
+            "test-access-token".to_string(),
+        ))
+        .get_json();
+        let store = Arc::new(MemoryStore::new());
+        store.save(blob.as_bytes()).unwrap();
+
+        let session = TidalSession::new(store);
+        pollster::block_on(session.restore()).unwrap();
+        assert!(matches!(session.state(), LoginState::LoggedIn { .. }));
+    }
+
+    #[test]
+    fn restore_with_a_saved_session_that_has_no_token_stays_logged_out() {
+        let blob = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::new()).get_json();
+        let store = Arc::new(MemoryStore::new());
+        store.save(blob.as_bytes()).unwrap();
+
+        let session = TidalSession::new(store);
+        pollster::block_on(session.restore()).unwrap();
+        assert_eq!(session.state(), LoginState::LoggedOut);
+    }
+
+    #[test]
+    fn subscribers_receive_state_after_a_transition() {
+        let (session, _opener) = session_with_recording_opener();
+        let receiver = session.subscribe();
+        pollster::block_on(session.start_login()).unwrap();
+        assert!(matches!(
+            receiver.try_recv().unwrap(),
+            LoginState::AwaitingBrowser { .. }
+        ));
+    }
+}
