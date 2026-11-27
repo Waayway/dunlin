@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Headless screenshot of dunlin on fake data: Xvfb + Mesa lavapipe (no GPU needed).
 #
-# Usage: scripts/shot.sh <output.png> [home|search|album|collection|login|login-device] \
+# Usage: scripts/shot.sh <output.png> [home|search|album|artist|playlist|collection|login|login-device] \
 #          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>]
 #   home          (default) screenshot of the Home page, nothing else.
 #   search        types "grav" into the search box (Ctrl+F to focus it first).
 #   album         clicks the first album card on the Home page.
+#   artist        clicks the first album's artist link on the Home page.
+#   playlist      clicks the first playlist in the sidebar.
 #   collection    clicks "My Collection" in the sidebar.
 #   login         the logged-out login screen (primary/secondary sign-in buttons).
 #   login-device  the device-code screen (link + code + copy button).
@@ -30,11 +32,11 @@ display_num="${TIDAL_SHOT_DISPLAY:-93}"
 display=":${display_num}"
 
 case "$page" in
-  home | search | album | collection) fake_login_state="logged-in" ;;
+  home | search | album | artist | playlist | collection) fake_login_state="logged-in" ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, collection, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, collection, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -103,6 +105,14 @@ case "$page" in
     ;;
   album)
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    ;;
+  artist)
+    DISPLAY="$display" xdotool mousemove --sync 293 259 click 1
+    sleep 1
+    ;;
+  playlist)
+    DISPLAY="$display" xdotool mousemove --sync 113 255 click 1
     sleep 1
     ;;
   collection)

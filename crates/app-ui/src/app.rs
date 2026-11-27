@@ -4,17 +4,17 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use app_core::{
-    AlbumDetail, BoxFuture, CoreError, HomeSection, LoginState, Playlist, SearchResults, Services,
-    Track,
+    AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, LoginState, Playlist,
+    PlaylistDetail, SearchResults, Services, Track,
 };
 use gpui::{
-    AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render, Styled,
-    Window, div, prelude::*,
+    AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
+    NavigationDirection, Render, Styled, Window, div, prelude::*,
 };
 
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
-use crate::nav::{NavAction, Route, reduce as reduce_route};
+use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
 use crate::pages::collection::CollectionData;
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
 use crate::theme::Theme;
@@ -25,7 +25,7 @@ use crate::theme::Theme;
 /// implementation, so it works the same whether the services are fakes or the real thing.
 pub struct AppShell {
     pub(crate) root_focus: FocusHandle,
-    pub(crate) route: Route,
+    pub(crate) nav: NavHistory,
     pub(crate) services: Services,
     pub(crate) home: Loadable<Vec<HomeSection>>,
     pub(crate) playlists: Loadable<Vec<Playlist>>,
@@ -34,6 +34,8 @@ pub struct AppShell {
     pub(crate) search_results: Loadable<SearchResults>,
     pub(crate) search_generation: u64,
     pub(crate) current_album: Loadable<AlbumDetail>,
+    pub(crate) current_artist: Loadable<ArtistDetail>,
+    pub(crate) current_playlist: Loadable<PlaylistDetail>,
     pub(crate) collection: Loadable<CollectionData>,
     pub(crate) login_redirect_input: String,
     pub(crate) login_redirect_focus: FocusHandle,
@@ -44,7 +46,7 @@ impl AppShell {
     pub fn new(services: Services, cx: &mut Context<Self>) -> Self {
         Self {
             root_focus: cx.focus_handle(),
-            route: Route::default(),
+            nav: NavHistory::default(),
             services,
             home: Loadable::NotRequested,
             playlists: Loadable::NotRequested,
@@ -53,11 +55,17 @@ impl AppShell {
             search_results: Loadable::NotRequested,
             search_generation: 0,
             current_album: Loadable::NotRequested,
+            current_artist: Loadable::NotRequested,
+            current_playlist: Loadable::NotRequested,
             collection: Loadable::NotRequested,
             login_redirect_input: String::new(),
             login_redirect_focus: cx.focus_handle(),
             cover_cache: HashMap::new(),
         }
+    }
+
+    pub(crate) fn route(&self) -> &Route {
+        self.nav.current()
     }
 
     /// Runs `future` on `services.background` (never on gpui's own executor — see
@@ -86,11 +94,23 @@ impl AppShell {
         .detach();
     }
 
+    /// Applies `action` to the navigation history, then — if that actually landed on a
+    /// new route (a fresh `Back`/`Forward` that hit the end of history is a no-op) —
+    /// kicks off that route's load. Detail pages reload every time their route is
+    /// entered, whether by a fresh click or by `Back`/`Forward`, the same as clicking
+    /// the same album twice already did before history existed.
     pub(crate) fn navigate(&mut self, action: NavAction, cx: &mut Context<Self>) {
-        if let NavAction::OpenAlbum(id) = &action {
-            self.load_album(id.clone(), cx);
+        let previous = self.route().clone();
+        self.nav = reduce_nav(&self.nav, action);
+        let current = self.route().clone();
+        if current != previous {
+            match &current {
+                Route::Album(id) => self.load_album(id.clone(), cx),
+                Route::Artist(id) => self.load_artist(id.clone(), cx),
+                Route::Playlist(id) => self.load_playlist(id.clone(), cx),
+                Route::Home | Route::Search | Route::Collection => {}
+            }
         }
-        self.route = reduce_route(&self.route, action);
         cx.notify();
     }
 
@@ -102,6 +122,30 @@ impl AppShell {
             async move { catalog.album(id).await },
             |shell, loaded| {
                 shell.current_album = loaded;
+            },
+        );
+    }
+
+    pub(crate) fn load_artist(&mut self, id: app_core::ArtistId, cx: &mut Context<Self>) {
+        self.current_artist = Loadable::Loading;
+        let catalog = self.services.catalog.clone();
+        self.load(
+            cx,
+            async move { catalog.artist(id).await },
+            |shell, loaded| {
+                shell.current_artist = loaded;
+            },
+        );
+    }
+
+    pub(crate) fn load_playlist(&mut self, id: app_core::PlaylistId, cx: &mut Context<Self>) {
+        self.current_playlist = Loadable::Loading;
+        let catalog = self.services.catalog.clone();
+        self.load(
+            cx,
+            async move { catalog.playlist(id).await },
+            |shell, loaded| {
+                shell.current_playlist = loaded;
             },
         );
     }
@@ -313,6 +357,12 @@ impl AppShell {
             "space" if !modifiers.modified() => {
                 self.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
             }
+            "left" if modifiers.alt => {
+                self.navigate(NavAction::Back, cx);
+            }
+            "right" if modifiers.alt => {
+                self.navigate(NavAction::Forward, cx);
+            }
             _ => {}
         }
     }
@@ -323,11 +373,13 @@ impl AppShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        match self.route.clone() {
+        match self.route().clone() {
             Route::Home => self.render_home(theme, cx).into_any_element(),
             Route::Search => self.render_search(theme, window, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
+            Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
+            Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),
         }
     }
 }
@@ -351,6 +403,18 @@ impl Render for AppShell {
             .on_key_down(cx.listener(|this, event, window, cx| {
                 this.handle_global_key(event, window, cx);
             }))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _event, _window, cx| {
+                    this.navigate(NavAction::Back, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _event, _window, cx| {
+                    this.navigate(NavAction::Forward, cx);
+                }),
+            )
             .size_full()
             .flex()
             .flex_col()

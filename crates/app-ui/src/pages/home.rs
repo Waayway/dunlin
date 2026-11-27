@@ -113,6 +113,12 @@ impl AppShell {
             theme.cover_size,
             cx,
         );
+        let artist = self.artist_link(
+            theme,
+            &album.artist_id,
+            album.artist_name.clone().into(),
+            cx,
+        );
         div()
             .id(SharedString::from(format!("album-{}", album.id)))
             .flex()
@@ -133,17 +139,16 @@ impl AppShell {
                     .child(div().text_color(theme.text).child(album.title))
                     .when(album.explicit, |row| row.child(explicit_badge(theme))),
             )
-            .child(div().text_color(theme.text_muted).child(album.artist_name))
+            .child(artist)
     }
 
-    /// Artist and playlist pages are the next slice: these home cards show the item
-    /// with its real cover but are not clickable yet.
     fn playlist_card(
         &mut self,
         theme: &Theme,
         playlist: Playlist,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let id = playlist.id.clone();
         let cover = self.cover(
             theme,
             playlist.id.as_str(),
@@ -152,10 +157,15 @@ impl AppShell {
             cx,
         );
         div()
+            .id(SharedString::from(format!("playlist-{}", playlist.id)))
             .flex()
             .flex_col()
             .w(theme.cover_size)
             .gap(theme.gap_small)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                this.navigate(NavAction::OpenPlaylist(id.clone()), cx);
+            }))
             .child(cover)
             .child(div().text_color(theme.text).child(playlist.name))
             .child(
@@ -165,12 +175,13 @@ impl AppShell {
             )
     }
 
-    fn artist_card(
+    pub(crate) fn artist_card(
         &mut self,
         theme: &Theme,
         artist: Artist,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let id = artist.id.clone();
         let cover = self.cover(
             theme,
             artist.id.as_str(),
@@ -179,10 +190,15 @@ impl AppShell {
             cx,
         );
         div()
+            .id(SharedString::from(format!("artist-{}", artist.id)))
             .flex()
             .flex_col()
             .w(theme.cover_size)
             .gap(theme.gap_small)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                this.navigate(NavAction::OpenArtist(id.clone()), cx);
+            }))
             .child(cover)
             .child(div().text_color(theme.text).child(artist.name))
     }

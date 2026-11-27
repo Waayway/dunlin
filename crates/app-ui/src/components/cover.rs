@@ -56,15 +56,34 @@ impl AppShell {
         size: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.cover_with_radius(seed, image, size, theme.radius, cx)
+    }
+
+    /// A round cover, for an artist's picture. Same fetch/cache/placeholder pipeline
+    /// as `cover`, just circular instead of rounded-square.
+    pub(crate) fn artist_cover(
+        &mut self,
+        seed: &str,
+        image: Option<&ImageId>,
+        size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.cover_with_radius(seed, image, size, size * 0.5, cx)
+    }
+
+    fn cover_with_radius(
+        &mut self,
+        seed: &str,
+        image: Option<&ImageId>,
+        size: Pixels,
+        radius: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let path = image.and_then(|id| self.cover_path(id.url(size_for(size)), cx));
-        let base = div()
-            .w(size)
-            .h(size)
-            .rounded(theme.radius)
-            .overflow_hidden();
+        let base = div().w(size).h(size).rounded(radius).overflow_hidden();
         match path {
             Some(path) => base
-                .child(img(path).w(size).h(size).rounded(theme.radius))
+                .child(img(path).w(size).h(size).rounded(radius))
                 .into_any_element(),
             None => base.bg(gradient_cover(seed)).into_any_element(),
         }
