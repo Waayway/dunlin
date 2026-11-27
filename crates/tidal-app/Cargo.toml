@@ -1,0 +1,21 @@
+[package]
+name = "tidal-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui = { package = "gpui-unofficial", version = "1.28" }
+gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "1.28", features = [
+  "wayland",
+  "x11",
+  "font-kit",
+] }
+
+[[bin]]
+name = "tidal-app"
+path = "src/main.rs"
