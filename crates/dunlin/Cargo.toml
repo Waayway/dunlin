@@ -1,5 +1,5 @@
 [package]
-name = "tidal-app"
+name = "dunlin"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -25,5 +25,5 @@ tidal-api = { path = "../tidal-api" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [[bin]]
-name = "tidal-app"
+name = "dunlin"
 path = "src/main.rs"

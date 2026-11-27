@@ -12,13 +12,8 @@ use tidal_api::TidalSession;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let store = app_store::open_default_store(
-        "tidal-app",
-        "tidal-session",
-        "com",
-        "tidal-app",
-        "tidal-app",
-    )?;
+    let store =
+        app_store::open_default_store("dunlin", "tidal-session", "com", "dunlin", "dunlin")?;
     let session = TidalSession::new(Arc::from(store));
 
     session

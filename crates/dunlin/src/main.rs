@@ -10,7 +10,7 @@ use gpui::{App, AppContext, Application, Focusable, WindowOptions};
 use gpui_platform::current_platform;
 use tokio_bridge::TokioRuntimeBridge;
 
-/// `tidal-app --fake` (default for screenshots) runs entirely on in-memory fakes: no
+/// `dunlin --fake` (default for screenshots) runs entirely on in-memory fakes: no
 /// network, no account, no keyring/filesystem session. Default (real) mode restores a
 /// saved session if there is one, otherwise shows the login screen; catalog pages show
 /// "Not available yet" until phase 1b wires up real data.
@@ -57,14 +57,8 @@ fn parse_fake_login_state(name: &str) -> LoginState {
 /// doing it here before the window opens does not risk blocking on the network; a
 /// successful restore kicks off a country-code refresh as a detached background task.
 fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
-    let store = app_store::open_default_store(
-        "tidal-app",
-        "tidal-session",
-        "com",
-        "tidal-app",
-        "tidal-app",
-    )
-    .unwrap_or_else(|_| Box::new(app_store::MemoryStore::new()));
+    let store = app_store::open_default_store("dunlin", "tidal-session", "com", "dunlin", "dunlin")
+        .unwrap_or_else(|_| Box::new(app_store::MemoryStore::new()));
     let session = Arc::new(tidal_api::TidalSession::new(Arc::from(store)));
     let _ = pollster::block_on(session.restore());
     if matches!(session.state(), LoginState::LoggedIn { .. }) {

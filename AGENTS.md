@@ -4,7 +4,7 @@ Native desktop client for the TIDAL music streaming service, written in Rust wit
 Reference for look and architecture: Hummingbird (https://github.com/hummingbird-player/hummingbird,
 gpui, local library only). This app is the same kind of app but its library is TIDAL.
 
-Working title `tidal-app` (rename before any public release; do not use TIDAL branding or logos).
+Name: Dunlin (a shorebird). Do not use TIDAL branding or logos; Dunlin is an unofficial third-party client.
 
 ## Rules
 

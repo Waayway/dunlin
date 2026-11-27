@@ -19,7 +19,7 @@ impl FileStore {
 
     /// Stores the session at `<app data dir>/session.json`, creating the directory if
     /// needed. `qualifier`/`organization`/`application` follow `directories::ProjectDirs`
-    /// (e.g. `("com", "tidal-app", "tidal-app")`).
+    /// (e.g. `("com", "dunlin", "dunlin")`).
     pub fn in_app_data_dir(
         qualifier: &str,
         organization: &str,

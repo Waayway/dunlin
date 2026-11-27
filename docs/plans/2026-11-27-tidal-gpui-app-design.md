@@ -30,7 +30,7 @@ Downloads/offline files, Dolby Atmos, a mobile app, an extension system, local-f
 
 Cargo workspace, one crate per concern, many small files (AGENTS.md rules):
 
-- `tidal-app` (bin): wiring, config, startup, CLI flags.
+- `dunlin` (bin): wiring, config, startup, CLI flags.
 - `app-core`: domain types (Track, Album, Artist, Playlist, Mix, Lyrics, Quality, ids), service traits
   (`Catalog`, `Library`, `Session`, `Player`, `PlayReporter`, `Scrobbler`, `Presence`, `CastTarget`),
   app state/models. No gpui, no network.

@@ -29,12 +29,7 @@ impl AppShell {
                     .flex()
                     .flex_col()
                     .gap(theme.gap_small)
-                    .child(
-                        div()
-                            .text_color(theme.text)
-                            .mb(theme.gap)
-                            .child("tidal-app"),
-                    )
+                    .child(div().text_color(theme.text).mb(theme.gap).child("dunlin"))
                     .child(self.nav_row(
                         theme,
                         "Home",

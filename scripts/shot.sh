@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless screenshot of tidal-app on fake data: Xvfb + Mesa lavapipe (no GPU needed).
+# Headless screenshot of dunlin on fake data: Xvfb + Mesa lavapipe (no GPU needed).
 #
 # Usage: scripts/shot.sh <output.png> [home|search|album|login|login-device] [--fake-login-state <name>]
 #   home          (default) screenshot of the Home page, nothing else.
@@ -51,7 +51,7 @@ Xvfb "$display" -screen 0 1280x800x24 &
 xvfb_pid=$!
 sleep 2
 
-DISPLAY="$display" WAYLAND_DISPLAY= ./target/debug/tidal-app --fake --fake-login-state "$fake_login_state" &
+DISPLAY="$display" WAYLAND_DISPLAY= ./target/debug/dunlin --fake --fake-login-state "$fake_login_state" &
 app_pid=$!
 sleep 5
 
