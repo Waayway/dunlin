@@ -31,6 +31,18 @@ struct Cli {
     /// the error + Retry state.
     #[arg(long, hide = true)]
     fake_fail: bool,
+    /// Force a theme instead of following the system appearance: dark, light or
+    /// system (default). Mainly for screenshots, where the headless display has no
+    /// real desktop appearance setting to follow.
+    #[arg(long, value_name = "NAME", default_value = "system")]
+    theme: ThemeArg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum ThemeArg {
+    Dark,
+    Light,
+    System,
 }
 
 fn parse_fake_login_state(name: &str) -> LoginState {
@@ -91,8 +103,15 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
 fn main() {
     let cli = Cli::parse();
 
+    let theme_arg = cli.theme;
+
     Application::with_platform(current_platform(false)).run(move |cx: &mut App| {
-        cx.set_global(Theme::default());
+        cx.set_global(match theme_arg {
+            ThemeArg::Dark => Theme::dark(),
+            ThemeArg::Light => Theme::light(),
+            // Corrected to the window's actual appearance as soon as it opens, below.
+            ThemeArg::System => Theme::dark(),
+        });
 
         let services = if cli.fake {
             let state = cli
@@ -112,7 +131,17 @@ fn main() {
             real_services(bridge)
         };
 
-        let window = cx.open_window(WindowOptions::default(), |window, cx| {
+        let window = cx.open_window(WindowOptions::default(), move |window, cx| {
+            if theme_arg == ThemeArg::System {
+                cx.set_global(Theme::for_appearance(window.appearance()));
+                window
+                    .observe_window_appearance(|window, cx| {
+                        cx.set_global(Theme::for_appearance(window.appearance()));
+                        window.refresh();
+                    })
+                    .detach();
+            }
+
             let shell = cx.new(|cx| AppShell::new(services, cx));
             let focus_handle = shell.read(cx).focus_handle(cx);
             window.focus(&focus_handle, cx);

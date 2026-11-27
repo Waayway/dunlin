@@ -2,7 +2,7 @@
 # Headless screenshot of dunlin on fake data: Xvfb + Mesa lavapipe (no GPU needed).
 #
 # Usage: scripts/shot.sh <output.png> [home|search|album|collection|login|login-device] \
-#          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail]
+#          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>]
 #   home          (default) screenshot of the Home page, nothing else.
 #   search        types "grav" into the search box (Ctrl+F to focus it first).
 #   album         clicks the first album card on the Home page.
@@ -17,6 +17,8 @@
 #     Loadable::Loading state (hidden app flag; pair with a short sleep below the delay).
 #   --fake-fail  fails every fake catalog/library call, to screenshot the
 #     Loadable::Failed + Retry state (hidden app flag).
+#   --theme <name>  dark, light or system (default: dark, so screenshots are
+#     deterministic regardless of the headless display's reported appearance).
 #
 # Must run inside the devShell (direnv exec . scripts/shot.sh ...).
 
@@ -39,6 +41,7 @@ esac
 
 fake_delay_ms=""
 fake_fail=""
+theme="dark"
 shift $(( $# < 2 ? $# : 2 ))
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,6 +56,10 @@ while [ $# -gt 0 ]; do
     --fake-fail)
       fake_fail="1"
       shift
+      ;;
+    --theme)
+      theme="${2:?--theme needs a value}"
+      shift 2
       ;;
     *)
       echo "unknown option: $1" >&2
@@ -78,7 +85,7 @@ Xvfb "$display" -screen 0 1280x800x24 &
 xvfb_pid=$!
 sleep 2
 
-app_args=(--fake --fake-login-state "$fake_login_state")
+app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_delay_ms" ] && app_args+=(--fake-delay-ms "$fake_delay_ms")
 [ -n "$fake_fail" ] && app_args+=(--fake-fail)
 
