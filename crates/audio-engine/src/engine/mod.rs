@@ -1,0 +1,66 @@
+mod command;
+mod event;
+mod gain;
+mod worker;
+
+pub use command::{Command, TrackMeta};
+pub use event::{EngineEvent, PlaybackState};
+
+use crate::sink::AudioSink;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
+
+pub type EngineEvents = Receiver<EngineEvent>;
+
+/// Owns the playback thread. Dropping it disconnects the command channel
+/// (which wakes the thread out of its blocking receive) and joins it, so it
+/// never leaks a thread or hangs the caller.
+pub struct Engine {
+    commands: Option<Sender<Command>>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl Engine {
+    /// `sink_factory` builds a fresh sink for a device name (`None` = the
+    /// default device); it runs entirely on the playback thread, so a sink
+    /// whose platform stream handle is not `Send` (e.g. `CpalSink`) is
+    /// still fine to produce from it.
+    pub fn new<F>(sink_factory: F) -> (Self, EngineEvents)
+    where
+        F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+    {
+        let (command_tx, command_rx) = mpsc::channel();
+        let (event_tx, event_rx) = mpsc::channel();
+        let join = std::thread::spawn(move || worker::run(sink_factory, command_rx, event_tx));
+        (
+            Self {
+                commands: Some(command_tx),
+                join: Some(join),
+            },
+            event_rx,
+        )
+    }
+
+    /// Queues a command; never blocks. Returns the command back on error,
+    /// which only happens once the playback thread has already exited.
+    pub fn send(&self, command: Command) -> Result<(), Command> {
+        match &self.commands {
+            Some(sender) => sender.send(command).map_err(|e| e.0),
+            None => Err(command),
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // Drop the sender first so the worker's blocking `recv` (when
+        // paused/stopped) wakes with a disconnect error instead of hanging.
+        self.commands = None;
+        if let Some(handle) = self.join.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

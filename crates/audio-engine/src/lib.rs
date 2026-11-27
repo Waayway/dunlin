@@ -2,6 +2,7 @@
 //! No TIDAL, no gpui, no tokio — phase 2b implements `app_core::Player` on
 //! top of this crate's `Engine`.
 
+pub mod engine;
 pub mod error;
 pub mod replaygain;
 pub mod sink;
