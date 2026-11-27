@@ -1,70 +1,77 @@
 # TIDAL desktop client in gpui: design
 
-Status: draft v0, 2026-11-27. Owner: Waayway.
+Status: draft v1, 2026-11-27. Owner: Waayway. Supersedes v0. Prior art and findings:
+`docs/research/prior-art.md`.
 
 ## Goal
 
-A fast, native, good-looking desktop player for TIDAL, in the style of Hummingbird (gpui,
-sidebar + content + bottom transport bar), where the library is the user's TIDAL account instead of
-local files. Linux first (the dev host), Windows and macOS stay possible because gpui and the audio
-stack are cross-platform.
+A fast, native, good-looking desktop player for TIDAL in the style of Hummingbird (gpui, sidebar +
+content + bottom transport bar) whose library is the user's TIDAL account, with feature parity to the
+best open clients (High Tide, Mare): hi-res playback, lyrics, scrobbling, Discord presence, casting,
+visualiser, music video, MPRIS. Linux first (dev host); Windows and macOS stay possible because gpui and
+the audio stack are cross-platform.
 
-## Non-goals (v1)
+## Decisions (owner, 2026-11-27)
 
-Downloads/offline, music videos, Dolby Atmos, scrobbling, Discord RPC, an extension system, a mobile
-app. Local-file playback (Hummingbird already does it).
+- Hi-res (HI_RES_LOSSLESS) is in v1. Login is PKCE in the user's browser by default; device-code is a
+  fallback capped at Lossless (the OAuth client decides the stream ceiling).
+- Everything in the prior-art "Could" list is in scope: scrobbling (Last.fm, ListenBrainz), Discord RPC,
+  cast/DLNA, spectrum visualiser, music video, share links, update notice. They land in the last phase,
+  each behind a small trait and a settings toggle, so a hard one cannot block a release.
+- Reusing the community OAuth clients embedded in tidlers is accepted (it is the only route that
+  streams); the id stays configurable, no secrets of ours are shipped, the README states it is
+  unofficial, not affiliated, and a grey area under TIDAL's terms.
 
-## Findings that shape the design
+## Non-goals
 
-- Hummingbird depends on the crates.io packages `gpui-unofficial` and
-  `gpui-platform-gpui-unofficial` (1.28), not on a git rev of zed. Try this route first.
-- Hummingbird audio: symphonia decode, cpal output, rubato resampling, rtrb ring buffer, ReplayGain.
-  Same building blocks fit TIDAL's FLAC/AAC streams.
-- TIDAL has no public API that returns full-length streams to third parties. All community clients use
-  the same unofficial v1 API with an OAuth client id (device-code or PKCE login). Rust options:
-  `tidalrs` (MIT, crates.io, v1 API, device + PKCE, DASH helper `playdash`, optional rodio) and
-  `tidlers` (Codeberg, HiRes needs PKCE). `tidalv2` covers the official v2 JSON:API (catalog and
-  user data, track manifests). Not affiliated with TIDAL; use is at the account owner's own risk and
-  must respect TIDAL's terms. Say so in the README.
-- A COSMIC-only TIDAL app exists (Mare Player, libcosmic + GStreamer). No gpui one that we know of.
+Downloads/offline files, Dolby Atmos, a mobile app, an extension system, local-file playback.
 
 ## Architecture
 
-Cargo workspace, one crate per concern:
+Cargo workspace, one crate per concern, many small files (AGENTS.md rules):
 
-- `tidal-app` (bin): wiring, config, startup.
-- `app-ui`: gpui views and components (shell, sidebar, pages, player bar, theme tokens). Depends only
-  on service traits.
-- `app-core`: domain types (Track, Album, Artist, Playlist, Quality), service traits
-  (`Catalog`, `Library`, `Session`, `Player`), app state/models. No gpui, no network.
-- `tidal-api`: the only crate that talks to TIDAL. Wraps `tidalrs`/`tidlers` behind the core traits;
-  device-code login, token refresh, search, albums, artists, playlists, favorites, playback info.
-- `audio-engine`: stream a URL/DASH manifest, decode (symphonia), resample, output (cpal), gapless
-  queue, volume, seek, ReplayGain. Pure Rust, testable with local files and a fake source.
-- `app-store`: SQLite (sqlx or rusqlite) cache for metadata and images, settings; session tokens in the
-  OS keyring (fallback: 0600 file).
-- `app-fakes`: in-memory fake Catalog/Library/Player used by UI tests and the headless screenshots.
+- `tidal-app` (bin): wiring, config, startup, CLI flags.
+- `app-core`: domain types (Track, Album, Artist, Playlist, Mix, Lyrics, Quality, ids), service traits
+  (`Catalog`, `Library`, `Session`, `Player`, `PlayReporter`, `Scrobbler`, `Presence`, `CastTarget`),
+  app state/models. No gpui, no network.
+- `app-ui`: gpui views and components, theme tokens. Depends only on `app-core` traits.
+- `tidal-api`: the only crate that talks to TIDAL; wraps `tidlers` (fallback `tidalrs`) behind core
+  traits: PKCE + device login, token refresh, catalog, collection, playlists CRUD, mixes/radio, lyrics,
+  credits, playback info (BTS + DASH manifests), play-event reporting (50 percent rule, container
+  source types), country-scoped calls after session restore.
+- `audio-engine`: sources (HTTP stream for BTS, DASH segment source for MPD), symphonia decode, rubato
+  resample, cpal output with device selection, gapless queue with prefetch, rate-change handling without
+  pops, ReplayGain, volume, seek, FFT tap for the visualiser. Tests with local files and a fake source.
+- `app-store`: SQLite (metadata/view cache, play history, settings), image cache with LRU limit, songs
+  cache on disk, session in the OS keyring (fallback 0600 file).
+- `integrations`: scrobbling (Last.fm, ListenBrainz), Discord RPC, MPRIS, cast (Chromecast, DLNA), share
+  links, update check; one module per integration.
+- `media-video`: music video (HLS H.264/AAC) decode and render into a gpui surface. Highest risk: start
+  with a spike that proves a frame path into gpui before committing to a design.
+- `app-fakes`: in-memory fakes of every trait for UI tests and headless screenshots.
 
-## Screens (v1)
+## Screens
 
-Login (device-code: show link + code), Home (mixes, recently played), Search, Album, Artist,
-Playlist, My Collection (tracks, albums, artists, playlists), Queue, Settings (quality, output
-device). Bottom bar: art, title/artist, transport, seek, volume, quality badge. MPRIS/media keys on
-Linux.
+Login (browser PKCE, device-code fallback with link + code), Home/Explore (carousels), Activity feed,
+Search, Album, Artist, Playlist, Mix/Radio, Track detail + Credits, My Collection (tracks, albums,
+artists, playlists, mixes), Queue, Lyrics (time-synced), History, Settings (quality, output device,
+cache, integrations, update check), video theatre. Bottom bar: art, title/artist, transport, seek,
+volume, quality badge, visualiser, cast button.
 
 ## Phases
 
-0. Scaffold: workspace, gpui window with the Hummingbird-like shell on fake data, theme tokens,
-   headless screenshot, CI-style checks. Proves the gpui dependency route.
-1. Auth + catalog: `tidal-api` login (device flow), session persistence, search/album/artist/playlist
-   pages on real data (needs a user to log in, verified by the owner).
-2. Playback: audio-engine, queue, transport bar, quality selection, gapless.
-3. Library, favorites, playlists edit, media keys/MPRIS, packaging (Nix package, AppImage).
+0. Scaffold + gpui shell on fakes + headless screenshots. (running)
+1. `tidal-api` + auth + `app-store`: PKCE/device login, keyring session, catalog pages on real data
+   (needs the owner to log in once; everything else tested on recorded/fake HTTP).
+2. `audio-engine` + play reporting: BTS and DASH, gapless, ReplayGain, quality selection, MPRIS basic.
+3. Collection and playlists (favorites, create/edit), queue, radio, lyrics, credits, history, cache.
+4. Integrations: Last.fm, ListenBrainz, Discord RPC, cast (Chromecast + DLNA), visualiser, share links,
+   update check.
+5. Music video (spike first), packaging (Nix package, AppImage, Windows/macOS builds).
 
-## Open decisions (owner)
+## Verification limits on the agent host
 
-1. Final name (and GitHub home: personal vs vanWaaijProductions, private vs public).
-2. Which OAuth client id to ship with: one registered at developer.tidal.com (limited, may not stream
-   full tracks) vs the community device-flow ids the other open clients use (works, but a grey area
-   under TIDAL's terms). The code reads it from config so either works.
-3. Quality default (Lossless vs HiRes) and whether HiRes (DASH, PKCE) is in v1.
+No GPU, no display, no TIDAL account, no speakers, no cast devices. Proven here: unit/integration tests
+on fakes and recorded HTTP, headless gpui screenshots (software Vulkan), decoding and DASH assembly of
+fixture audio to a null sink. Needs the owner's machine: real login and streaming, hi-res output
+quality, Windows/macOS, cast devices, Discord, MPRIS clients, music video.
