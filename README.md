@@ -37,6 +37,10 @@ The dev shell carries the toolchain and system libraries:
     just check            # fmt, clippy, tests
     just run              # run the app on fake data
 
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).
+
 ## Name
 
 A dunlin is a small shorebird that works the tideline.
