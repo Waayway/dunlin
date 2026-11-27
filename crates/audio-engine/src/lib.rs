@@ -6,6 +6,8 @@ pub mod error;
 pub mod source;
 
 mod decoder;
+mod resampler;
 
 pub use decoder::{AudioBuffer, Decoder, TrackFormat};
 pub use error::{AudioError, SinkError};
+pub use resampler::Resampler;
