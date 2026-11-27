@@ -4,6 +4,7 @@ mod library;
 mod player;
 mod runtime;
 mod session;
+mod sim;
 
 use std::sync::Arc;
 
@@ -15,6 +16,7 @@ pub use library::FakeLibrary;
 pub use player::FakePlayer;
 pub use runtime::ImmediateRuntime;
 pub use session::FakeSession;
+pub use sim::Sim;
 
 /// A `Services` built entirely from fakes, `LoggedIn` by default (so `--fake` mode looks
 /// like phase 0). Pass a different `LoginState` to drive another login screen, e.g. for
@@ -26,9 +28,15 @@ pub fn services() -> Services {
 }
 
 pub fn services_with_login_state(state: LoginState) -> Services {
+    services_with_login_state_and_sim(state, Sim::default())
+}
+
+/// Same as [`services_with_login_state`], but with the catalog/library's simulated
+/// network behavior (delay, forced failure) set explicitly — see `Sim`.
+pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Services {
     Services {
-        catalog: Arc::new(FakeCatalog),
-        library: Arc::new(FakeLibrary::new()),
+        catalog: Arc::new(FakeCatalog::with_sim(sim)),
+        library: Arc::new(FakeLibrary::with_sim(sim)),
         player: Arc::new(FakePlayer::new()),
         session: Arc::new(FakeSession::with_state(state)),
         background: Arc::new(ImmediateRuntime),

@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use app_core::{Album, Artist, BoxFuture, CoreError, Library, Playlist, Track, TrackId};
 
 use crate::data::{build_albums, build_artists, build_playlists, build_tracks};
+use crate::sim::Sim;
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     match mutex.lock() {
@@ -11,13 +12,25 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     }
 }
 
-/// An in-memory `Library` with a starter set of favorites, backed by the fixture data.
+/// An in-memory `Library` with a starter set of favorites, backed by the fixture
+/// data, with an optional simulated delay/failure (see `Sim`).
 pub struct FakeLibrary {
     favorite_track_ids: Mutex<Vec<TrackId>>,
+    sim: Sim,
 }
 
 impl Default for FakeLibrary {
     fn default() -> Self {
+        Self::with_sim(Sim::default())
+    }
+}
+
+impl FakeLibrary {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_sim(sim: Sim) -> Self {
         let starter = [
             "track-amber-static-03",
             "track-nocturne-engines-01",
@@ -28,19 +41,16 @@ impl Default for FakeLibrary {
         .collect();
         Self {
             favorite_track_ids: Mutex::new(starter),
+            sim,
         }
-    }
-}
-
-impl FakeLibrary {
-    pub fn new() -> Self {
-        Self::default()
     }
 }
 
 impl Library for FakeLibrary {
     fn favorite_tracks(&self) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             let favorites = lock(&self.favorite_track_ids).clone();
             Ok(build_tracks()
                 .into_iter()
@@ -50,19 +60,33 @@ impl Library for FakeLibrary {
     }
 
     fn favorite_albums(&self) -> BoxFuture<'_, Result<Vec<Album>, CoreError>> {
-        Box::pin(async move { Ok(build_albums().into_iter().take(3).collect()) })
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            Ok(build_albums().into_iter().take(3).collect())
+        })
     }
 
     fn favorite_artists(&self) -> BoxFuture<'_, Result<Vec<Artist>, CoreError>> {
-        Box::pin(async move { Ok(build_artists().into_iter().take(2).collect()) })
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            Ok(build_artists().into_iter().take(2).collect())
+        })
     }
 
     fn playlists(&self) -> BoxFuture<'_, Result<Vec<Playlist>, CoreError>> {
-        Box::pin(async move { Ok(build_playlists()) })
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            Ok(build_playlists())
+        })
     }
 
     fn add_favorite_track(&self, id: TrackId) -> BoxFuture<'_, Result<(), CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             let mut favorites = lock(&self.favorite_track_ids);
             if !favorites.contains(&id) {
                 favorites.push(id);
@@ -72,7 +96,9 @@ impl Library for FakeLibrary {
     }
 
     fn remove_favorite_track(&self, id: TrackId) -> BoxFuture<'_, Result<(), CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             lock(&self.favorite_track_ids).retain(|existing| existing != &id);
             Ok(())
         })

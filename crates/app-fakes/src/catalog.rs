@@ -4,14 +4,30 @@ use app_core::{
 };
 
 use crate::data::{build_albums, build_artists, build_playlists, build_tracks};
+use crate::sim::Sim;
 
-/// An in-memory `Catalog` over the fixture tracks/albums/artists/playlists.
+/// An in-memory `Catalog` over the fixture tracks/albums/artists/playlists, with an
+/// optional simulated delay/failure (see `Sim`) for screenshotting loading/error UI.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct FakeCatalog;
+pub struct FakeCatalog {
+    sim: Sim,
+}
+
+impl FakeCatalog {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_sim(sim: Sim) -> Self {
+        Self { sim }
+    }
+}
 
 impl Catalog for FakeCatalog {
     fn search(&self, query: String) -> BoxFuture<'_, Result<SearchResults, CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             let needle = query.to_lowercase();
             let tracks: Vec<Track> = build_tracks()
                 .into_iter()
@@ -41,7 +57,9 @@ impl Catalog for FakeCatalog {
     }
 
     fn album(&self, id: AlbumId) -> BoxFuture<'_, Result<AlbumDetail, CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             let album = build_albums()
                 .into_iter()
                 .find(|a| a.id == id)
@@ -55,7 +73,9 @@ impl Catalog for FakeCatalog {
     }
 
     fn artist(&self, id: ArtistId) -> BoxFuture<'_, Result<ArtistDetail, CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             let artist = build_artists()
                 .into_iter()
                 .find(|a| a.id == id)
@@ -78,7 +98,9 @@ impl Catalog for FakeCatalog {
     }
 
     fn playlist(&self, id: PlaylistId) -> BoxFuture<'_, Result<PlaylistDetail, CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             let playlist: Playlist = build_playlists()
                 .into_iter()
                 .find(|p| p.id == id)
@@ -94,7 +116,9 @@ impl Catalog for FakeCatalog {
     }
 
     fn home(&self) -> BoxFuture<'_, Result<Vec<HomeSection>, CoreError>> {
+        let sim = self.sim;
         Box::pin(async move {
+            sim.check().await?;
             let albums = build_albums();
             let recent: Vec<HomeItem> = albums
                 .iter()
@@ -123,7 +147,7 @@ mod tests {
 
     #[test]
     fn search_matches_title_artist_and_album() {
-        let catalog = FakeCatalog;
+        let catalog = FakeCatalog::default();
         let results = pollster::block_on(catalog.search("fenwick".to_string())).unwrap();
         assert!(!results.albums.is_empty());
         assert!(!results.tracks.is_empty());
@@ -135,7 +159,7 @@ mod tests {
 
     #[test]
     fn search_is_case_insensitive_and_can_miss() {
-        let catalog = FakeCatalog;
+        let catalog = FakeCatalog::default();
         let results = pollster::block_on(catalog.search("GRAVEL".to_string())).unwrap();
         assert!(!results.albums.is_empty());
 
@@ -147,7 +171,7 @@ mod tests {
 
     #[test]
     fn album_returns_its_own_tracks_in_order() {
-        let catalog = FakeCatalog;
+        let catalog = FakeCatalog::default();
         let id = AlbumId::new("album-amber-static");
         let detail = pollster::block_on(catalog.album(id.clone())).unwrap();
         assert_eq!(detail.tracks.len(), 5);
@@ -156,7 +180,7 @@ mod tests {
 
     #[test]
     fn unknown_album_is_not_found() {
-        let catalog = FakeCatalog;
+        let catalog = FakeCatalog::default();
         let id = AlbumId::new("album-does-not-exist");
         assert!(matches!(
             pollster::block_on(catalog.album(id)),
@@ -166,7 +190,7 @@ mod tests {
 
     #[test]
     fn artist_lists_only_their_own_albums() {
-        let catalog = FakeCatalog;
+        let catalog = FakeCatalog::default();
         let id = ArtistId::new("artist-dustbowl-radio");
         let detail = pollster::block_on(catalog.artist(id)).unwrap();
         assert_eq!(detail.albums.len(), 2);
@@ -174,7 +198,7 @@ mod tests {
 
     #[test]
     fn playlist_resolves_its_track_ids() {
-        let catalog = FakeCatalog;
+        let catalog = FakeCatalog::default();
         let id = PlaylistId::new("playlist-deep-focus");
         let detail = pollster::block_on(catalog.playlist(id)).unwrap();
         assert_eq!(detail.tracks.len(), 8);
@@ -182,7 +206,7 @@ mod tests {
 
     #[test]
     fn home_has_at_least_one_section_with_items() {
-        let catalog = FakeCatalog;
+        let catalog = FakeCatalog::default();
         let sections = pollster::block_on(catalog.home()).unwrap();
         assert!(!sections.is_empty());
         assert!(sections.iter().any(|section| !section.items.is_empty()));

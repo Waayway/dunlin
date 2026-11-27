@@ -23,6 +23,14 @@ struct Cli {
     /// logged-out, awaiting-browser, awaiting-device-code, failed, logged-in.
     #[arg(long, value_name = "NAME")]
     fake_login_state: Option<String>,
+    /// Fakes only, hidden: delay every fake catalog/library call by this many
+    /// milliseconds, for screenshotting the Loading state.
+    #[arg(long, value_name = "MS", hide = true)]
+    fake_delay_ms: Option<u64>,
+    /// Fakes only, hidden: fail every fake catalog/library call, for screenshotting
+    /// the error + Retry state.
+    #[arg(long, hide = true)]
+    fake_fail: bool,
 }
 
 fn parse_fake_login_state(name: &str) -> LoginState {
@@ -94,7 +102,11 @@ fn main() {
                 .unwrap_or(LoginState::LoggedIn {
                     user: "Fake User".to_string(),
                 });
-            app_fakes::services_with_login_state(state)
+            let sim = app_fakes::Sim {
+                delay: cli.fake_delay_ms.map(std::time::Duration::from_millis),
+                fail: cli.fake_fail,
+            };
+            app_fakes::services_with_login_state_and_sim(state, sim)
         } else {
             let bridge = Arc::new(TokioRuntimeBridge::start());
             real_services(bridge)

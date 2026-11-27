@@ -256,6 +256,7 @@ name = "app-fakes"
 version = "0.0.0"
 dependencies = [
  "app-core",
+ "futures-channel",
  "pollster",
 ]
 
