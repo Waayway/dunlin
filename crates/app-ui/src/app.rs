@@ -1,5 +1,4 @@
-use app_core::{AlbumDetail, Catalog, Library, Player, Playlist, SearchResults, Track};
-use app_fakes::{FakeCatalog, FakeLibrary, FakePlayer};
+use app_core::{AlbumDetail, Playlist, SearchResults, Services, Track};
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render, Styled,
     Window, div, prelude::*,
@@ -9,14 +8,14 @@ use crate::nav::{NavAction, Route, reduce as reduce_route};
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
 use crate::theme::Theme;
 
-/// The whole shell: one entity owns navigation, the fake services and the player, and
-/// farms out rendering to per-concern methods defined in sibling files (components/, pages/).
+/// The whole shell: one entity owns navigation, the services facade and UI-local state,
+/// and farms out rendering to per-concern methods defined in sibling files (components/,
+/// pages/). Depends only on `app_core::Services` (trait objects), never on a concrete
+/// implementation, so it works the same whether the services are fakes or the real thing.
 pub struct AppShell {
     pub(crate) root_focus: FocusHandle,
     pub(crate) route: Route,
-    pub(crate) catalog: FakeCatalog,
-    pub(crate) library: FakeLibrary,
-    pub(crate) player: FakePlayer,
+    pub(crate) services: Services,
     pub(crate) playlists: Vec<Playlist>,
     pub(crate) search_query: String,
     pub(crate) search_focus: FocusHandle,
@@ -25,15 +24,12 @@ pub struct AppShell {
 }
 
 impl AppShell {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let library = FakeLibrary::new();
-        let playlists = pollster::block_on(library.playlists()).unwrap_or_default();
+    pub fn new(services: Services, cx: &mut Context<Self>) -> Self {
+        let playlists = pollster::block_on(services.library.playlists()).unwrap_or_default();
         Self {
             root_focus: cx.focus_handle(),
             route: Route::default(),
-            catalog: FakeCatalog,
-            library,
-            player: FakePlayer::new(),
+            services,
             playlists,
             search_query: String::new(),
             search_focus: cx.focus_handle(),
@@ -44,7 +40,7 @@ impl AppShell {
 
     pub(crate) fn navigate(&mut self, action: NavAction, cx: &mut Context<Self>) {
         if let NavAction::OpenAlbum(id) = &action {
-            self.current_album = pollster::block_on(self.catalog.album(id)).ok();
+            self.current_album = pollster::block_on(self.services.catalog.album(id.clone())).ok();
         }
         self.route = reduce_route(&self.route, action);
         cx.notify();
@@ -55,13 +51,15 @@ impl AppShell {
         action: PlayerBarAction,
         cx: &mut Context<Self>,
     ) {
-        let intent = player_bar_state::reduce(self.player.state().status, action);
+        let intent = player_bar_state::reduce(self.services.player.state().status, action);
         let _ = match intent {
-            PlayerIntent::Play => pollster::block_on(self.player.play()),
-            PlayerIntent::Pause => pollster::block_on(self.player.pause()),
-            PlayerIntent::Next => pollster::block_on(self.player.next()),
-            PlayerIntent::Previous => pollster::block_on(self.player.previous()),
-            PlayerIntent::SetVolume(volume) => pollster::block_on(self.player.set_volume(volume)),
+            PlayerIntent::Play => pollster::block_on(self.services.player.play()),
+            PlayerIntent::Pause => pollster::block_on(self.services.player.pause()),
+            PlayerIntent::Next => pollster::block_on(self.services.player.next()),
+            PlayerIntent::Previous => pollster::block_on(self.services.player.previous()),
+            PlayerIntent::SetVolume(volume) => {
+                pollster::block_on(self.services.player.set_volume(volume))
+            }
         };
         cx.notify();
     }
@@ -72,8 +70,8 @@ impl AppShell {
         index: usize,
         cx: &mut Context<Self>,
     ) {
-        let _ = pollster::block_on(self.player.load_queue(tracks, index));
-        let _ = pollster::block_on(self.player.play());
+        let _ = pollster::block_on(self.services.player.load_queue(tracks, index));
+        let _ = pollster::block_on(self.services.player.play());
         cx.notify();
     }
 
@@ -95,7 +93,8 @@ impl AppShell {
             }
         }
         self.search_results =
-            pollster::block_on(self.catalog.search(&self.search_query)).unwrap_or_default();
+            pollster::block_on(self.services.catalog.search(self.search_query.clone()))
+                .unwrap_or_default();
     }
 
     fn handle_global_key(

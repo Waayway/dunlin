@@ -1,6 +1,4 @@
-use std::future::Future;
-
-use crate::{Album, AlbumId, Artist, ArtistId, CoreError, Playlist, PlaylistId, Track};
+use crate::{Album, AlbumId, Artist, ArtistId, BoxFuture, CoreError, Playlist, PlaylistId, Track};
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
@@ -35,14 +33,14 @@ pub struct AlbumRow {
 }
 
 /// Read access to the TIDAL catalog: search and browse albums, artists and playlists.
+///
+/// Methods take owned ids/strings (not `&str`/`&AlbumId`) and return a boxed future tied
+/// only to `&self`'s lifetime, which is what makes this trait object-safe (`Arc<dyn
+/// Catalog>`); RPITIT (`impl Future<...>`) cannot be used in a `dyn` trait.
 pub trait Catalog: Send + Sync {
-    fn search(&self, query: &str) -> impl Future<Output = Result<SearchResults, CoreError>> + Send;
-    fn album(&self, id: &AlbumId) -> impl Future<Output = Result<AlbumDetail, CoreError>> + Send;
-    fn artist(&self, id: &ArtistId)
-    -> impl Future<Output = Result<ArtistDetail, CoreError>> + Send;
-    fn playlist(
-        &self,
-        id: &PlaylistId,
-    ) -> impl Future<Output = Result<PlaylistDetail, CoreError>> + Send;
-    fn home(&self) -> impl Future<Output = Result<Vec<AlbumRow>, CoreError>> + Send;
+    fn search(&self, query: String) -> BoxFuture<'_, Result<SearchResults, CoreError>>;
+    fn album(&self, id: AlbumId) -> BoxFuture<'_, Result<AlbumDetail, CoreError>>;
+    fn artist(&self, id: ArtistId) -> BoxFuture<'_, Result<ArtistDetail, CoreError>>;
+    fn playlist(&self, id: PlaylistId) -> BoxFuture<'_, Result<PlaylistDetail, CoreError>>;
+    fn home(&self) -> BoxFuture<'_, Result<Vec<AlbumRow>, CoreError>>;
 }

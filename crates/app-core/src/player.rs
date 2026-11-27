@@ -1,7 +1,6 @@
-use std::future::Future;
 use std::sync::mpsc::Receiver;
 
-use crate::{CoreError, Quality, Track, TrackDuration};
+use crate::{BoxFuture, CoreError, Quality, Track, TrackDuration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PlaybackStatus {
@@ -46,13 +45,13 @@ pub trait Player: Send + Sync {
         &self,
         tracks: Vec<Track>,
         start_index: usize,
-    ) -> impl Future<Output = Result<(), CoreError>> + Send;
-    fn play(&self) -> impl Future<Output = Result<(), CoreError>> + Send;
-    fn pause(&self) -> impl Future<Output = Result<(), CoreError>> + Send;
-    fn next(&self) -> impl Future<Output = Result<(), CoreError>> + Send;
-    fn previous(&self) -> impl Future<Output = Result<(), CoreError>> + Send;
-    fn seek(&self, position: TrackDuration) -> impl Future<Output = Result<(), CoreError>> + Send;
-    fn set_volume(&self, volume: f32) -> impl Future<Output = Result<(), CoreError>> + Send;
+    ) -> BoxFuture<'_, Result<(), CoreError>>;
+    fn play(&self) -> BoxFuture<'_, Result<(), CoreError>>;
+    fn pause(&self) -> BoxFuture<'_, Result<(), CoreError>>;
+    fn next(&self) -> BoxFuture<'_, Result<(), CoreError>>;
+    fn previous(&self) -> BoxFuture<'_, Result<(), CoreError>>;
+    fn seek(&self, position: TrackDuration) -> BoxFuture<'_, Result<(), CoreError>>;
+    fn set_volume(&self, volume: f32) -> BoxFuture<'_, Result<(), CoreError>>;
 
     /// A snapshot of the current state.
     fn state(&self) -> PlayerState;

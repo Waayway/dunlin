@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use app_core::{Album, CoreError, Library, Playlist, Track, TrackId};
+use app_core::{Album, BoxFuture, CoreError, Library, Playlist, Track, TrackId};
 
 use crate::data::{build_albums, build_playlists, build_tracks};
 
@@ -39,33 +39,39 @@ impl FakeLibrary {
 }
 
 impl Library for FakeLibrary {
-    async fn favorite_tracks(&self) -> Result<Vec<Track>, CoreError> {
-        let favorites = lock(&self.favorite_track_ids).clone();
-        Ok(build_tracks()
-            .into_iter()
-            .filter(|t| favorites.contains(&t.id))
-            .collect())
+    fn favorite_tracks(&self) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
+        Box::pin(async move {
+            let favorites = lock(&self.favorite_track_ids).clone();
+            Ok(build_tracks()
+                .into_iter()
+                .filter(|t| favorites.contains(&t.id))
+                .collect())
+        })
     }
 
-    async fn favorite_albums(&self) -> Result<Vec<Album>, CoreError> {
-        Ok(build_albums().into_iter().take(3).collect())
+    fn favorite_albums(&self) -> BoxFuture<'_, Result<Vec<Album>, CoreError>> {
+        Box::pin(async move { Ok(build_albums().into_iter().take(3).collect()) })
     }
 
-    async fn playlists(&self) -> Result<Vec<Playlist>, CoreError> {
-        Ok(build_playlists())
+    fn playlists(&self) -> BoxFuture<'_, Result<Vec<Playlist>, CoreError>> {
+        Box::pin(async move { Ok(build_playlists()) })
     }
 
-    async fn add_favorite_track(&self, id: &TrackId) -> Result<(), CoreError> {
-        let mut favorites = lock(&self.favorite_track_ids);
-        if !favorites.contains(id) {
-            favorites.push(id.clone());
-        }
-        Ok(())
+    fn add_favorite_track(&self, id: TrackId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let mut favorites = lock(&self.favorite_track_ids);
+            if !favorites.contains(&id) {
+                favorites.push(id);
+            }
+            Ok(())
+        })
     }
 
-    async fn remove_favorite_track(&self, id: &TrackId) -> Result<(), CoreError> {
-        lock(&self.favorite_track_ids).retain(|existing| existing != id);
-        Ok(())
+    fn remove_favorite_track(&self, id: TrackId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            lock(&self.favorite_track_ids).retain(|existing| existing != &id);
+            Ok(())
+        })
     }
 }
 
@@ -85,11 +91,11 @@ mod tests {
         let library = FakeLibrary::new();
         let id = TrackId::new("track-gravel-hymn-02");
 
-        pollster::block_on(library.add_favorite_track(&id)).unwrap();
+        pollster::block_on(library.add_favorite_track(id.clone())).unwrap();
         let favorites = pollster::block_on(library.favorite_tracks()).unwrap();
         assert!(favorites.iter().any(|t| t.id == id));
 
-        pollster::block_on(library.remove_favorite_track(&id)).unwrap();
+        pollster::block_on(library.remove_favorite_track(id.clone())).unwrap();
         let favorites = pollster::block_on(library.favorite_tracks()).unwrap();
         assert!(!favorites.iter().any(|t| t.id == id));
     }

@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use app_core::{CoreError, PlaybackStatus, Player, PlayerState, Track, TrackDuration};
+use app_core::{BoxFuture, CoreError, PlaybackStatus, Player, PlayerState, Track, TrackDuration};
 
 struct Inner {
     state: PlayerState,
@@ -48,66 +48,84 @@ impl FakePlayer {
 }
 
 impl Player for FakePlayer {
-    async fn load_queue(&self, tracks: Vec<Track>, start_index: usize) -> Result<(), CoreError> {
-        self.mutate(|state| {
-            state.queue_index = if tracks.is_empty() {
-                None
-            } else {
-                Some(start_index.min(tracks.len() - 1))
-            };
-            state.queue = tracks;
-            state.position = TrackDuration::ZERO;
-        });
-        Ok(())
-    }
-
-    async fn play(&self) -> Result<(), CoreError> {
-        if self.state().current_track().is_none() {
-            return Err(CoreError::Unavailable("no track queued".to_string()));
-        }
-        self.mutate(|state| state.status = PlaybackStatus::Playing);
-        Ok(())
-    }
-
-    async fn pause(&self) -> Result<(), CoreError> {
-        self.mutate(|state| state.status = PlaybackStatus::Paused);
-        Ok(())
-    }
-
-    async fn next(&self) -> Result<(), CoreError> {
-        self.mutate(|state| {
-            if let Some(index) = state.queue_index {
-                state.queue_index = Some((index + 1).min(state.queue.len().saturating_sub(1)));
+    fn load_queue(
+        &self,
+        tracks: Vec<Track>,
+        start_index: usize,
+    ) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.mutate(|state| {
+                state.queue_index = if tracks.is_empty() {
+                    None
+                } else {
+                    Some(start_index.min(tracks.len() - 1))
+                };
+                state.queue = tracks;
                 state.position = TrackDuration::ZERO;
+            });
+            Ok(())
+        })
+    }
+
+    fn play(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            if self.state().current_track().is_none() {
+                return Err(CoreError::Unavailable("no track queued".to_string()));
             }
-        });
-        Ok(())
+            self.mutate(|state| state.status = PlaybackStatus::Playing);
+            Ok(())
+        })
     }
 
-    async fn previous(&self) -> Result<(), CoreError> {
-        self.mutate(|state| {
-            if let Some(index) = state.queue_index {
-                state.queue_index = Some(index.saturating_sub(1));
-                state.position = TrackDuration::ZERO;
-            }
-        });
-        Ok(())
+    fn pause(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.mutate(|state| state.status = PlaybackStatus::Paused);
+            Ok(())
+        })
     }
 
-    async fn seek(&self, position: TrackDuration) -> Result<(), CoreError> {
-        self.mutate(|state| {
-            let clamped = match state.current_track() {
-                Some(track) => position.min(track.duration),
-                None => TrackDuration::ZERO,
-            };
-            state.position = clamped;
-        });
-        Ok(())
+    fn next(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.mutate(|state| {
+                if let Some(index) = state.queue_index {
+                    state.queue_index = Some((index + 1).min(state.queue.len().saturating_sub(1)));
+                    state.position = TrackDuration::ZERO;
+                }
+            });
+            Ok(())
+        })
     }
 
-    async fn set_volume(&self, volume: f32) -> Result<(), CoreError> {
-        self.mutate(|state| state.volume = volume.clamp(0.0, 1.0));
-        Ok(())
+    fn previous(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.mutate(|state| {
+                if let Some(index) = state.queue_index {
+                    state.queue_index = Some(index.saturating_sub(1));
+                    state.position = TrackDuration::ZERO;
+                }
+            });
+            Ok(())
+        })
+    }
+
+    fn seek(&self, position: TrackDuration) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.mutate(|state| {
+                let clamped = match state.current_track() {
+                    Some(track) => position.min(track.duration),
+                    None => TrackDuration::ZERO,
+                };
+                state.position = clamped;
+            });
+            Ok(())
+        })
+    }
+
+    fn set_volume(&self, volume: f32) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.mutate(|state| state.volume = volume.clamp(0.0, 1.0));
+            Ok(())
+        })
     }
 
     fn state(&self) -> PlayerState {

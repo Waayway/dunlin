@@ -7,7 +7,7 @@ fn main() {
         cx.set_global(Theme::default());
 
         let window = cx.open_window(WindowOptions::default(), |window, cx| {
-            let shell = cx.new(AppShell::new);
+            let shell = cx.new(|cx| AppShell::new(app_fakes::services(), cx));
             let focus_handle = shell.read(cx).focus_handle(cx);
             window.focus(&focus_handle, cx);
             shell

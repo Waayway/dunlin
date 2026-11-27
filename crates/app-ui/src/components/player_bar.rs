@@ -1,4 +1,4 @@
-use app_core::{PlaybackStatus, Player};
+use app_core::PlaybackStatus;
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px, relative};
 
 use crate::app::AppShell;
@@ -12,7 +12,7 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let state = self.player.state();
+        let state = self.services.player.state();
         let status = state.status;
         let vm = player_bar_state::view_model(&state);
         let cover_seed = if vm.has_track {

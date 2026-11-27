@@ -1,4 +1,4 @@
-use app_core::{Album, AlbumRow, Catalog};
+use app_core::{Album, AlbumRow};
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
@@ -12,7 +12,7 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let rows = pollster::block_on(self.catalog.home()).unwrap_or_default();
+        let rows = pollster::block_on(self.services.catalog.home()).unwrap_or_default();
         let mut row_elements = Vec::new();
         for row in rows {
             row_elements.push(self.album_row(theme, row, cx));

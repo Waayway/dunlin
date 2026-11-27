@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+app-fakes = { path = "../app-fakes" }
 app-ui = { path = "../app-ui" }
 gpui = { package = "gpui-unofficial", version = "1.28" }
 gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "1.28", features = [

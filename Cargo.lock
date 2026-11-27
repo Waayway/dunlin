@@ -4914,6 +4914,7 @@ dependencies = [
 name = "tidal-app"
 version = "0.0.0"
 dependencies = [
+ "app-fakes",
  "app-ui",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",

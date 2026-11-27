@@ -1,4 +1,3 @@
-use app_core::Library;
 use gpui::{Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
@@ -11,9 +10,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let favorite_albums =
-            pollster::block_on(self.library.favorite_albums()).unwrap_or_default();
+            pollster::block_on(self.services.library.favorite_albums()).unwrap_or_default();
         let favorite_tracks =
-            pollster::block_on(self.library.favorite_tracks()).unwrap_or_default();
+            pollster::block_on(self.services.library.favorite_tracks()).unwrap_or_default();
 
         let mut album_cards = Vec::new();
         for album in favorite_albums {
