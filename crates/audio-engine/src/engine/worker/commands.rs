@@ -1,4 +1,4 @@
-use super::Worker;
+use super::{QueuedTrack, Worker};
 use crate::decoder::Decoder;
 use crate::engine::command::{Command, TrackMeta};
 use crate::engine::event::{EngineEvent, PlaybackState};
@@ -16,6 +16,7 @@ where
     pub(super) fn handle_command(&mut self, command: Command) {
         match command {
             Command::Load { source, hint, gain } => self.load(source, hint, gain),
+            Command::QueueNext { source, hint, gain } => self.queue_next(source, hint, gain),
             Command::Play => self.play(),
             Command::Pause => self.pause(),
             Command::Stop => self.stop(),
@@ -34,6 +35,7 @@ where
         let _ = hint;
         self.decoder = None;
         self.resampler = None;
+        self.next = None;
         self.fade_goal = FadeGoal::None;
         self.gain = GainRamp::new();
         self.frames_written = 0;
@@ -71,6 +73,45 @@ where
         self.decoder = Some(decoder);
     }
 
+    /// Pre-opens the next track now (so a bad URL/corrupt file surfaces as
+    /// an `Error` immediately, not as a surprise at the track boundary)
+    /// without disturbing what is currently playing.
+    fn queue_next(
+        &mut self,
+        source: Box<dyn AudioSource>,
+        hint: TrackMeta,
+        gain: Option<ReplayGainInfo>,
+    ) {
+        if self.decoder.is_none() {
+            self.emit(EngineEvent::Error(
+                "cannot queue without a track already loaded".to_string(),
+            ));
+            return;
+        }
+        let decoder = match Decoder::new(source) {
+            Ok(decoder) => decoder,
+            Err(e) => {
+                self.emit(EngineEvent::Error(format!(
+                    "failed to open queued track: {e}"
+                )));
+                return;
+            }
+        };
+        let format = decoder.format();
+        let replaygain_scale = gain
+            .map(|g| replaygain::linear_scale(&g, &ReplayGainSettings::default()))
+            .unwrap_or(1.0);
+        let resampler =
+            Resampler::new(format.sample_rate, format.sample_rate, format.channels).ok();
+        self.next = Some(QueuedTrack {
+            decoder,
+            resampler,
+            replaygain_scale,
+            format,
+            hint,
+        });
+    }
+
     fn play(&mut self) {
         if self.decoder.is_none() {
             self.emit(EngineEvent::Error("no track loaded".to_string()));
@@ -94,6 +135,7 @@ where
     pub(super) fn stop(&mut self) {
         self.decoder = None;
         self.resampler = None;
+        self.next = None;
         self.fade_goal = FadeGoal::None;
         self.gain = GainRamp::new();
         self.frames_written = 0;

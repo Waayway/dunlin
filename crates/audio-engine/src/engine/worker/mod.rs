@@ -1,9 +1,9 @@
 mod commands;
 
-use super::command::Command;
+use super::command::{Command, TrackMeta};
 use super::event::{EngineEvent, PlaybackState};
 use super::gain::{FadeGoal, GainRamp};
-use crate::decoder::Decoder;
+use crate::decoder::{Decoder, TrackFormat};
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
@@ -12,11 +12,22 @@ use std::time::{Duration, Instant};
 const POSITION_INTERVAL: Duration = Duration::from_millis(250);
 const WRITE_RETRY_DELAY: Duration = Duration::from_millis(2);
 
+/// A pre-opened `QueueNext` track, ready to continue from at the current
+/// track's end-of-stream.
+struct QueuedTrack {
+    decoder: Decoder,
+    resampler: Option<Resampler>,
+    replaygain_scale: f32,
+    format: TrackFormat,
+    hint: TrackMeta,
+}
+
 struct Worker<F> {
     sink_factory: F,
     sink: Box<dyn AudioSink>,
     decoder: Option<Decoder>,
     resampler: Option<Resampler>,
+    next: Option<QueuedTrack>,
     events: Sender<EngineEvent>,
     state: PlaybackState,
     volume: f32,
@@ -39,6 +50,7 @@ where
         sink: initial_sink,
         decoder: None,
         resampler: None,
+        next: None,
         events,
         state: PlaybackState::Stopped,
         volume: 1.0,
@@ -117,11 +129,55 @@ where
                 _ => {}
             }
         }
-        self.decoder = None;
-        self.sink.close();
-        self.state = PlaybackState::Stopped;
-        self.emit(EngineEvent::StateChanged(PlaybackState::Stopped));
+        let Some(next) = self.next.take() else {
+            self.decoder = None;
+            self.sink.close();
+            self.state = PlaybackState::Stopped;
+            self.emit(EngineEvent::StateChanged(PlaybackState::Stopped));
+            // Emitted last: a WavSink's file is only complete once close()
+            // above has run, and callers reasonably treat TrackEnded as the
+            // signal that the sink has seen everything there is to see.
+            self.emit(EngineEvent::TrackEnded);
+            return;
+        };
         self.emit(EngineEvent::TrackEnded);
+        self.continue_gaplessly(next);
+    }
+
+    /// Switches to a `QueueNext`-ed track at the current track's boundary.
+    /// Sample-exact (no inserted silence) when the format matches; a sink
+    /// reopen (the smallest gap this crate can offer without a real
+    /// double-buffered device path) otherwise.
+    fn continue_gaplessly(&mut self, next: QueuedTrack) {
+        if next.format.sample_rate != self.output_rate
+            || next.format.channels != self.output_channels
+        {
+            self.sink.close();
+            if let Err(e) = self
+                .sink
+                .open(next.format.sample_rate, next.format.channels)
+            {
+                self.emit(EngineEvent::Error(format!(
+                    "failed to open sink for queued track: {e}"
+                )));
+                self.decoder = None;
+                self.state = PlaybackState::Stopped;
+                self.emit(EngineEvent::StateChanged(PlaybackState::Stopped));
+                return;
+            }
+            self.output_rate = next.format.sample_rate;
+            self.output_channels = next.format.channels;
+            self.emit(EngineEvent::FormatChanged {
+                sample_rate: next.format.sample_rate,
+                bit_depth: next.format.bits_per_sample,
+                channels: next.format.channels,
+            });
+        }
+        self.decoder = Some(next.decoder);
+        self.resampler = next.resampler;
+        self.replaygain_scale = next.replaygain_scale;
+        self.emit(EngineEvent::TrackStarted { hint: next.hint });
+        // `state` stays `Playing`: no stop/restart, no silence inserted.
     }
 
     fn handle_decoded(&mut self, buffer: crate::decoder::AudioBuffer) {

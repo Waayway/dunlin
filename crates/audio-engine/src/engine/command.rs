@@ -2,10 +2,9 @@ use crate::replaygain::ReplayGainInfo;
 use crate::source::AudioSource;
 use std::time::Duration;
 
-/// Display metadata handed along with a `Load`; the engine does not
-/// interpret it beyond echoing it back in a future `TrackStarted` event
-/// (gapless queue, step 4).
-#[derive(Debug, Clone, Default)]
+/// Display metadata handed along with a `Load`/`QueueNext`; the engine does
+/// not interpret it beyond echoing it back in a `TrackStarted` event.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrackMeta {
     pub title: Option<String>,
     pub duration_hint: Option<Duration>,
@@ -15,6 +14,14 @@ pub struct TrackMeta {
 /// caller; the worker thread applies them in order.
 pub enum Command {
     Load {
+        source: Box<dyn AudioSource>,
+        hint: TrackMeta,
+        gain: Option<ReplayGainInfo>,
+    },
+    /// Pre-opens the next track so the switch at end-of-stream is
+    /// sample-exact (same rate/channels) or as small a gap as possible
+    /// (differing rate/channels, which reopens the sink at the boundary).
+    QueueNext {
         source: Box<dyn AudioSource>,
         hint: TrackMeta,
         gain: Option<ReplayGainInfo>,
