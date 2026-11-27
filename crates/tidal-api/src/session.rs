@@ -6,6 +6,7 @@ use app_core::{BoxFuture, CoreError, LoginState, Session};
 use app_store::SessionStore;
 
 use crate::browser_opener::{BrowserOpener, SystemBrowserOpener};
+use crate::client_handle::ClientHandle;
 use crate::error::TidalApiError;
 
 struct PendingDeviceLogin {
@@ -23,11 +24,12 @@ struct Inner {
 /// `app_core::Session` over the `tidlers` client: PKCE login in the browser (default),
 /// device-code login (fallback, capped at Lossless by TIDAL's own OAuth-client policy —
 /// see `docs/research/tidal-library-notes.md`), token refresh, and session save/restore
-/// through an `app_store::SessionStore`. This is the only place `tidlers` types are named.
+/// through an `app_store::SessionStore`. This is the only place `tidlers` types are
+/// named directly (`ClientHandle` wraps the shared client for `TidalCatalog`/
+/// `TidalLibrary` too, constructed here and exposed via [`TidalSession::handle`]).
 pub struct TidalSession {
-    client: Mutex<tidlers::TidalClient>,
+    handle: Arc<ClientHandle>,
     inner: Mutex<Inner>,
-    store: Arc<dyn SessionStore>,
     browser: Box<dyn BrowserOpener>,
 }
 
@@ -40,18 +42,22 @@ impl TidalSession {
         store: Arc<dyn SessionStore>,
         browser: Box<dyn BrowserOpener>,
     ) -> Self {
+        let client = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
         Self {
-            client: Mutex::new(tidlers::TidalClient::new(
-                &tidlers::auth::TidalAuth::with_pkce(),
-            )),
+            handle: Arc::new(ClientHandle::new(client, store)),
             inner: Mutex::new(Inner {
                 state: LoginState::LoggedOut,
                 subscribers: Vec::new(),
                 pending_device: None,
             }),
-            store,
             browser,
         }
+    }
+
+    /// The handle `TidalCatalog`/`TidalLibrary` should be built with, so a token
+    /// this session obtains is immediately visible to them.
+    pub fn handle(&self) -> Arc<ClientHandle> {
+        self.handle.clone()
     }
 
     /// Refreshes the cached country code from TIDAL (catalog calls are country-scoped,
@@ -60,24 +66,17 @@ impl TidalSession {
     /// an agent host with no TIDAL access); call it once after a successful `restore` at
     /// real startup. Not exercised by this crate's own tests.
     pub async fn refresh_country_code(&self) -> Result<(), TidalApiError> {
-        let mut client = self.lock_client().clone();
+        let mut client = self.handle.snapshot();
         client
             .refresh_user_info()
             .await
             .map_err(|err| TidalApiError::Client(err.to_string()))?;
-        *self.lock_client() = client;
+        self.handle.replace(client);
         Ok(())
     }
 
     fn lock_inner(&self) -> MutexGuard<'_, Inner> {
         match self.inner.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
-    }
-
-    fn lock_client(&self) -> MutexGuard<'_, tidlers::TidalClient> {
-        match self.client.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         }
@@ -92,32 +91,19 @@ impl TidalSession {
             .retain(|sender| sender.send(snapshot.clone()).is_ok());
     }
 
-    fn persist(&self) -> Result<(), TidalApiError> {
-        let json = self.lock_client().get_json();
-        self.store
-            .save(json.as_bytes())
-            .map_err(TidalApiError::Store)
-    }
-
     async fn do_start_login(&self) -> Result<(), TidalApiError> {
-        let url = {
-            let mut client = self.lock_client();
-            *client = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
-            client
-                .initiate_pkce_login()
-                .map_err(|err| TidalApiError::Client(err.to_string()))?
-        };
+        let mut client = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
+        let url = client
+            .initiate_pkce_login()
+            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+        self.handle.replace(client);
         self.browser.open(&url)?;
         self.apply(LoginEvent::BrowserLoginStarted { url });
         Ok(())
     }
 
     async fn do_start_device_login(&self) -> Result<(), TidalApiError> {
-        let client = {
-            let mut guard = self.lock_client();
-            *guard = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_oauth());
-            guard.clone()
-        };
+        let client = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_oauth());
         let link = client
             .get_oauth_link()
             .await
@@ -125,7 +111,7 @@ impl TidalSession {
         let link_url = with_scheme(&link.verification_uri_complete);
         // Best effort: the link is also shown on screen, so a failed launch is not fatal.
         let _ = self.browser.open(&link_url);
-        *self.lock_client() = client;
+        self.handle.replace(client);
         self.lock_inner().pending_device = Some(PendingDeviceLogin {
             device_code: link.device_code.clone(),
             expires_in: link.expires_in,
@@ -139,17 +125,16 @@ impl TidalSession {
     }
 
     async fn do_finish_login(&self, redirect_url: String) -> Result<(), TidalApiError> {
-        let mut client = self.lock_client().clone();
+        let mut client = self.handle.snapshot();
         match client.finish_pkce_login(&redirect_url).await {
             Ok(()) => {
-                *self.lock_client() = client;
-                self.persist()?;
-                let user = self
-                    .lock_client()
+                let user = client
                     .user_info
                     .clone()
                     .map(|user| user.username)
                     .unwrap_or_default();
+                self.handle.replace(client);
+                self.handle.persist()?;
                 self.apply(LoginEvent::LoggedIn { user });
                 Ok(())
             }
@@ -169,7 +154,7 @@ impl TidalSession {
             .pending_device
             .take()
             .ok_or(TidalApiError::NoPendingDeviceLogin)?;
-        let mut client = self.lock_client().clone();
+        let mut client = self.handle.snapshot();
         match client
             .wait_for_oauth(
                 &pending.device_code,
@@ -180,8 +165,8 @@ impl TidalSession {
             .await
         {
             Ok(response) => {
-                *self.lock_client() = client;
-                self.persist()?;
+                self.handle.replace(client);
+                self.handle.persist()?;
                 self.apply(LoginEvent::LoggedIn {
                     user: response.user.username,
                 });
@@ -199,8 +184,10 @@ impl TidalSession {
 
     /// Local only, deliberately: signing out should never wait on the network.
     async fn do_logout(&self) -> Result<(), TidalApiError> {
-        self.store.clear().map_err(TidalApiError::Store)?;
-        *self.lock_client() = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
+        self.handle.clear_store()?;
+        self.handle.replace(tidlers::TidalClient::new(
+            &tidlers::auth::TidalAuth::with_pkce(),
+        ));
         self.lock_inner().pending_device = None;
         self.apply(LoginEvent::LoggedOut);
         Ok(())
@@ -209,7 +196,7 @@ impl TidalSession {
     /// Local only, deliberately: just deserializes the saved blob. Refreshing the
     /// country code is a separate, explicit network call (`refresh_country_code`).
     async fn do_restore(&self) -> Result<(), TidalApiError> {
-        let Some(blob) = self.store.load().map_err(TidalApiError::Store)? else {
+        let Some(blob) = self.handle.load_store()? else {
             self.apply(LoginEvent::LoggedOut);
             return Ok(());
         };
@@ -219,7 +206,7 @@ impl TidalSession {
             .map_err(|err| TidalApiError::Client(err.to_string()))?;
         let has_token = restored.session.auth.access_token.is_some();
         let user = restored.user_info.clone();
-        *self.lock_client() = restored;
+        self.handle.replace(restored);
         if has_token {
             self.apply(LoginEvent::LoggedIn {
                 user: user.map(|user| user.username).unwrap_or_default(),

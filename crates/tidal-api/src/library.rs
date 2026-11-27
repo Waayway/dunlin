@@ -1,0 +1,174 @@
+use std::sync::Arc;
+
+use app_core::{Album, Artist, BoxFuture, CoreError, Library, Playlist, Track, TrackId};
+use tidlers::client::models::ResourceType;
+
+use crate::client_handle::ClientHandle;
+use crate::mapping;
+
+const PAGE_CAP: usize = 500;
+const PAGE_SIZE: u32 = 100;
+
+/// `app_core::Library` over `tidlers`, sharing a `ClientHandle` with `TidalSession`
+/// (and `TidalCatalog`) so it always sees the session's current access token.
+pub struct TidalLibrary {
+    handle: Arc<ClientHandle>,
+}
+
+impl TidalLibrary {
+    pub fn new(handle: Arc<ClientHandle>) -> Self {
+        Self { handle }
+    }
+}
+
+impl Library for TidalLibrary {
+    fn favorite_tracks(&self) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
+        Box::pin(async move {
+            tracing::info!("tidal get_collection_track_favorites");
+            let mut tracks = Vec::new();
+            let mut offset = 0u32;
+            loop {
+                let page = self
+                    .handle
+                    .call(|client| async move {
+                        client
+                            .get_collection_track_favorites(Some(PAGE_SIZE), Some(offset))
+                            .await
+                    })
+                    .await?;
+                let page_len = page.items.len();
+                tracing::debug!(offset, page_len, "tidal favorite tracks page");
+                tracks.extend(
+                    page.items
+                        .iter()
+                        .map(|entry| mapping::track::map_track(&entry.item)),
+                );
+                offset += page_len as u32;
+                if page_len < PAGE_SIZE as usize || tracks.len() >= PAGE_CAP {
+                    break;
+                }
+            }
+            tracks.truncate(PAGE_CAP);
+            Ok(tracks)
+        })
+    }
+
+    fn favorite_albums(&self) -> BoxFuture<'_, Result<Vec<Album>, CoreError>> {
+        Box::pin(async move {
+            tracing::info!("tidal get_collection_album_favorites");
+            let mut albums = Vec::new();
+            let mut offset = 0u32;
+            loop {
+                let page = self
+                    .handle
+                    .call(|client| async move {
+                        client
+                            .get_collection_album_favorites(Some(PAGE_SIZE), Some(offset))
+                            .await
+                    })
+                    .await?;
+                let page_len = page.items.len();
+                tracing::debug!(offset, page_len, "tidal favorite albums page");
+                albums.extend(
+                    page.items
+                        .iter()
+                        .map(|entry| mapping::album::map_favorite_album(&entry.item)),
+                );
+                offset += page_len as u32;
+                if page_len < PAGE_SIZE as usize || albums.len() >= PAGE_CAP {
+                    break;
+                }
+            }
+            albums.truncate(PAGE_CAP);
+            Ok(albums)
+        })
+    }
+
+    fn favorite_artists(&self) -> BoxFuture<'_, Result<Vec<Artist>, CoreError>> {
+        Box::pin(async move {
+            tracing::info!("tidal get_collection_artists");
+            let mut artists = Vec::new();
+            let mut cursor: Option<String> = None;
+            loop {
+                let page = self
+                    .handle
+                    .call(|client| {
+                        let cursor = cursor.clone();
+                        async move { client.get_collection_artists(PAGE_SIZE, cursor).await }
+                    })
+                    .await?;
+                tracing::debug!(count = page.items.len(), "tidal favorite artists page");
+                artists.extend(
+                    page.items
+                        .iter()
+                        .map(|entry| mapping::artist::map_followed_artist(&entry.data)),
+                );
+                cursor = page.cursor;
+                if cursor.is_none() || artists.len() >= PAGE_CAP {
+                    break;
+                }
+            }
+            artists.truncate(PAGE_CAP);
+            Ok(artists)
+        })
+    }
+
+    fn playlists(&self) -> BoxFuture<'_, Result<Vec<Playlist>, CoreError>> {
+        Box::pin(async move {
+            tracing::info!("tidal list_playlists_page");
+            let mut playlists = Vec::new();
+            let mut offset = 0u32;
+            loop {
+                let page = self
+                    .handle
+                    .call(
+                        |client| async move { client.list_playlists_page(PAGE_SIZE, offset).await },
+                    )
+                    .await?;
+                let page_len = page.items.len();
+                tracing::debug!(offset, page_len, "tidal playlists page");
+                playlists.extend(page.items.iter().map(mapping::playlist::map_playlist));
+                offset += page_len as u32;
+                if page_len < PAGE_SIZE as usize || playlists.len() >= PAGE_CAP {
+                    break;
+                }
+            }
+            playlists.truncate(PAGE_CAP);
+            Ok(playlists)
+        })
+    }
+
+    fn add_favorite_track(&self, id: TrackId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let track_id = id.as_str().to_string();
+            tracing::info!(track_id = %track_id, "tidal add_to_favorites track");
+            self.handle
+                .call(|client| {
+                    let track_id = track_id.clone();
+                    async move {
+                        client
+                            .add_to_favorites(ResourceType::Tracks, track_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn remove_favorite_track(&self, id: TrackId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let track_id = id.as_str().to_string();
+            tracing::info!(track_id = %track_id, "tidal remove_from_favorites track");
+            self.handle
+                .call(|client| {
+                    let track_id = track_id.clone();
+                    async move {
+                        client
+                            .remove_from_favorites(ResourceType::Tracks, track_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+}

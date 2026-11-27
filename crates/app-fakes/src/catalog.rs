@@ -60,11 +60,20 @@ impl Catalog for FakeCatalog {
                 .into_iter()
                 .find(|a| a.id == id)
                 .ok_or_else(|| CoreError::NotFound(format!("artist {id}")))?;
-            let albums = build_albums()
+            let albums: Vec<Album> = build_albums()
                 .into_iter()
                 .filter(|a| a.artist_id == id)
                 .collect();
-            Ok(ArtistDetail { artist, albums })
+            let top_tracks = build_tracks()
+                .into_iter()
+                .filter(|t| t.artist_id == id)
+                .take(5)
+                .collect();
+            Ok(ArtistDetail {
+                artist,
+                albums,
+                top_tracks,
+            })
         })
     }
 

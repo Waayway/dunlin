@@ -1,0 +1,167 @@
+use app_core::{AlbumId, ArtistId, ImageId, Track, TrackDuration, TrackId};
+use tidlers::client::models::track::Track as TidalTrack;
+
+use super::quality::map_quality;
+
+/// Maps a tidlers `Track` (used by album items, playlist items, favorites and top
+/// tracks) to our `Track`. A track's cover comes only from its album; a track with
+/// no `album` (seen on some favorites/playlist payloads) gets an empty album id and
+/// no cover rather than failing the mapping.
+pub fn map_track(track: &TidalTrack) -> Track {
+    let (album_id, album_title, cover) = match &track.album {
+        Some(album) => (
+            AlbumId::new(album.id.to_string()),
+            album.title.clone(),
+            album.cover.clone().map(ImageId::new),
+        ),
+        None => (AlbumId::new(String::new()), String::new(), None),
+    };
+
+    Track {
+        id: TrackId::new(track.id.to_string()),
+        title: track.title.clone(),
+        artist_id: ArtistId::new(track.artist.id.to_string()),
+        artist_name: track.artist.name.clone(),
+        album_id,
+        album_title,
+        track_number: track.track_number,
+        duration: TrackDuration::from_secs(track.duration),
+        quality: map_quality(&track.audio_quality),
+        explicit: track.explicit,
+        cover,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_core::Quality;
+
+    /// A hand-written fixture matching `tidlers::client::models::track::Track`'s
+    /// serde field names (camelCase), covering: multiple artists (only the first,
+    /// primary `artist` is used), a hi-res tag in `mediaMetadata`, and an explicit
+    /// flag.
+    const TRACK_WITH_ALBUM: &str = r#"{
+        "id": 231039906,
+        "title": "Blacklight Shine",
+        "duration": 176,
+        "replayGain": -9.85,
+        "peak": 1.0,
+        "allowStreaming": true,
+        "streamReady": true,
+        "payToStream": false,
+        "adSupportedStreamReady": true,
+        "djReady": true,
+        "stemReady": false,
+        "streamStartDate": null,
+        "premiumStreamingOnly": false,
+        "trackNumber": 3,
+        "volumeNumber": 1,
+        "version": null,
+        "popularity": 53,
+        "copyright": null,
+        "bpm": null,
+        "key": null,
+        "keyScale": null,
+        "url": "http://www.tidal.com/track/231039906",
+        "isrc": null,
+        "editable": false,
+        "explicit": true,
+        "audioQuality": "HI_RES_LOSSLESS",
+        "audioModes": ["STEREO"],
+        "mediaMetadata": {"tags": ["LOSSLESS", "HIRES_LOSSLESS"]},
+        "upload": false,
+        "accessType": "PUBLIC",
+        "spotlighted": false,
+        "dateAdded": null,
+        "index": null,
+        "artist": {"id": 24959, "name": "The Mars Volta", "handle": null, "picture": null},
+        "artists": [
+            {"id": 24959, "name": "The Mars Volta", "handle": null, "picture": null},
+            {"id": 99, "name": "Feature Artist", "handle": null, "picture": null}
+        ],
+        "album": {
+            "id": 231039905,
+            "title": "Blacklight Shine",
+            "cover": "8538e8f2-3e29-4372-95a3-d3e52233a938",
+            "vibrantColor": null,
+            "videoCover": null,
+            "releaseDate": "2022-06-21"
+        },
+        "mixes": null,
+        "itemUuid": null
+    }"#;
+
+    /// A track with no album and no cover at all (seen on some favorites payloads).
+    const TRACK_WITHOUT_ALBUM: &str = r#"{
+        "id": 1,
+        "title": "No Album Track",
+        "duration": 100,
+        "replayGain": 0.0,
+        "peak": 0.0,
+        "allowStreaming": true,
+        "streamReady": true,
+        "payToStream": false,
+        "adSupportedStreamReady": true,
+        "djReady": false,
+        "stemReady": false,
+        "streamStartDate": null,
+        "premiumStreamingOnly": false,
+        "trackNumber": 1,
+        "volumeNumber": 1,
+        "version": null,
+        "popularity": 0,
+        "copyright": null,
+        "bpm": null,
+        "key": null,
+        "keyScale": null,
+        "url": "http://www.tidal.com/track/1",
+        "isrc": null,
+        "editable": false,
+        "explicit": false,
+        "audioQuality": "LOW",
+        "audioModes": ["STEREO"],
+        "mediaMetadata": null,
+        "upload": false,
+        "accessType": "PUBLIC",
+        "spotlighted": false,
+        "dateAdded": null,
+        "index": null,
+        "artist": {"id": 1, "name": "Solo Artist", "handle": null, "picture": null},
+        "artists": [{"id": 1, "name": "Solo Artist", "handle": null, "picture": null}],
+        "album": null,
+        "mixes": null,
+        "itemUuid": null
+    }"#;
+
+    #[test]
+    fn maps_explicit_hi_res_multi_artist_track_with_a_cover() {
+        let track: TidalTrack = serde_json::from_str(TRACK_WITH_ALBUM).unwrap();
+        let mapped = map_track(&track);
+
+        assert_eq!(mapped.id, app_core::TrackId::new("231039906"));
+        assert_eq!(mapped.title, "Blacklight Shine");
+        assert_eq!(mapped.artist_id, app_core::ArtistId::new("24959"));
+        assert_eq!(mapped.artist_name, "The Mars Volta");
+        assert_eq!(mapped.album_id, app_core::AlbumId::new("231039905"));
+        assert_eq!(mapped.album_title, "Blacklight Shine");
+        assert!(mapped.explicit);
+        assert_eq!(mapped.quality, Quality::HiRes);
+        assert_eq!(
+            mapped.cover.unwrap().as_str(),
+            "8538e8f2-3e29-4372-95a3-d3e52233a938"
+        );
+    }
+
+    #[test]
+    fn track_without_an_album_has_no_cover_and_an_empty_album_id() {
+        let track: TidalTrack = serde_json::from_str(TRACK_WITHOUT_ALBUM).unwrap();
+        let mapped = map_track(&track);
+
+        assert_eq!(mapped.album_id, app_core::AlbumId::new(""));
+        assert_eq!(mapped.album_title, "");
+        assert!(mapped.cover.is_none());
+        assert_eq!(mapped.quality, Quality::Normal);
+        assert!(!mapped.explicit);
+    }
+}

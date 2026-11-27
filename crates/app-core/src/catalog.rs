@@ -20,6 +20,7 @@ pub struct AlbumDetail {
 pub struct ArtistDetail {
     pub artist: Artist,
     pub albums: Vec<Album>,
+    pub top_tracks: Vec<Track>,
 }
 
 #[derive(Debug, Clone)]
