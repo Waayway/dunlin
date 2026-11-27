@@ -12,8 +12,8 @@ use tokio_bridge::TokioRuntimeBridge;
 
 /// `dunlin --fake` (default for screenshots) runs entirely on in-memory fakes: no
 /// network, no account, no keyring/filesystem session. Default (real) mode restores a
-/// saved session if there is one, otherwise shows the login screen; catalog pages show
-/// "Not available yet" until phase 1b wires up real data.
+/// saved session if there is one, otherwise shows the login screen; catalog and
+/// library pages then load real TIDAL data once signed in.
 #[derive(Parser)]
 struct Cli {
     /// Fakes only: no network, no account, no disk/keyring access.
@@ -52,10 +52,12 @@ fn parse_fake_login_state(name: &str) -> LoginState {
 }
 
 /// Builds the real (non-fake) services: a `TidalSession` restored from the OS keyring or
-/// the 0600-file fallback, and "not available yet" stand-ins for Catalog/Library/Player
-/// until phase 1b. Restoring is local-only (no network — see `tidal-api`'s `restore`), so
-/// doing it here before the window opens does not risk blocking on the network; a
-/// successful restore kicks off a country-code refresh as a detached background task.
+/// the 0600-file fallback, `TidalCatalog`/`TidalLibrary` sharing its `ClientHandle` (so a
+/// token the session obtains is immediately visible to them), and a "not available yet"
+/// stand-in for `Player` (the next phase adds `audio-engine`). Restoring is local-only
+/// (no network — see `tidal-api`'s `restore`), so doing it here before the window opens
+/// does not risk blocking on the network; a successful restore kicks off a country-code
+/// refresh as a detached background task.
 fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
     let store = app_store::open_default_store("dunlin", "tidal-session", "com", "dunlin", "dunlin")
         .unwrap_or_else(|_| Box::new(app_store::MemoryStore::new()));
@@ -68,9 +70,10 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
         }));
     }
 
+    let handle = session.handle();
     Services {
-        catalog: Arc::new(stub_services::NotAvailableCatalog),
-        library: Arc::new(stub_services::NotAvailableLibrary),
+        catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
+        library: Arc::new(tidal_api::TidalLibrary::new(handle)),
         player: Arc::new(stub_services::NotAvailablePlayer),
         session,
         background: bridge,
@@ -83,7 +86,7 @@ fn main() {
     Application::with_platform(current_platform(false)).run(move |cx: &mut App| {
         cx.set_global(Theme::default());
 
-        let (services, catalog_available) = if cli.fake {
+        let services = if cli.fake {
             let state = cli
                 .fake_login_state
                 .as_deref()
@@ -91,14 +94,14 @@ fn main() {
                 .unwrap_or(LoginState::LoggedIn {
                     user: "Fake User".to_string(),
                 });
-            (app_fakes::services_with_login_state(state), true)
+            app_fakes::services_with_login_state(state)
         } else {
             let bridge = Arc::new(TokioRuntimeBridge::start());
-            (real_services(bridge), false)
+            real_services(bridge)
         };
 
         let window = cx.open_window(WindowOptions::default(), |window, cx| {
-            let shell = cx.new(|cx| AppShell::new(services, catalog_available, cx));
+            let shell = cx.new(|cx| AppShell::new(services, cx));
             let focus_handle = shell.read(cx).focus_handle(cx);
             window.focus(&focus_handle, cx);
             shell

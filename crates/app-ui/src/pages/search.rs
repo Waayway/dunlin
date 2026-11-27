@@ -1,6 +1,8 @@
-use gpui::{Context, IntoElement, KeyDownEvent, Styled, Window, div, prelude::*};
+use gpui::{AnyElement, Context, IntoElement, KeyDownEvent, Styled, Window, div, prelude::*};
 
 use crate::app::AppShell;
+use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::loadable::Loadable;
 use crate::theme::Theme;
 
 impl AppShell {
@@ -10,24 +12,58 @@ impl AppShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let results = self.search_results.clone();
         let input = self.search_input(theme, window, cx);
 
-        let mut track_rows = Vec::new();
-        for (index, track) in results.tracks.iter().enumerate() {
-            track_rows.push(self.track_row(theme, track, results.tracks.clone(), index, cx));
-        }
-
-        let album_rows = results.albums.into_iter().map(|album| {
-            div()
-                .text_color(theme.text)
-                .child(format!("Album: {} — {}", album.title, album.artist_name))
-        });
-        let artist_rows = results.artists.into_iter().map(|artist| {
-            div()
-                .text_color(theme.text)
-                .child(format!("Artist: {}", artist.name))
-        });
+        let body: AnyElement = match self.search_results.clone() {
+            Loadable::NotRequested => {
+                empty_line(theme, "Type to search tracks, albums and artists.").into_any_element()
+            }
+            Loadable::Loading => loading_line(theme).into_any_element(),
+            Loadable::Failed { message } => retry_block(
+                theme,
+                &message,
+                "retry-search",
+                cx.listener(|this, _, _, cx| this.trigger_search(cx)),
+            )
+            .into_any_element(),
+            Loadable::Ready(results)
+                if results.tracks.is_empty()
+                    && results.albums.is_empty()
+                    && results.artists.is_empty() =>
+            {
+                empty_line(theme, "No results.").into_any_element()
+            }
+            Loadable::Ready(results) => {
+                let mut track_rows = Vec::new();
+                for (index, track) in results.tracks.iter().enumerate() {
+                    track_rows.push(self.track_row(
+                        theme,
+                        track,
+                        results.tracks.clone(),
+                        index,
+                        cx,
+                    ));
+                }
+                let album_rows = results.albums.into_iter().map(|album| {
+                    div()
+                        .text_color(theme.text)
+                        .child(format!("Album: {} — {}", album.title, album.artist_name))
+                });
+                let artist_rows = results.artists.into_iter().map(|artist| {
+                    div()
+                        .text_color(theme.text)
+                        .child(format!("Artist: {}", artist.name))
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.gap_small)
+                    .children(track_rows)
+                    .children(album_rows)
+                    .children(artist_rows)
+                    .into_any_element()
+            }
+        };
 
         div()
             .flex()
@@ -35,15 +71,7 @@ impl AppShell {
             .gap(theme.gap)
             .p(theme.padding)
             .child(input)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.gap_small)
-                    .children(track_rows)
-                    .children(album_rows)
-                    .children(artist_rows),
-            )
+            .child(body)
     }
 
     fn search_input(
@@ -85,7 +113,7 @@ impl AppShell {
                 let clipboard = crate::paste::is_paste(&event.keystroke)
                     .then(|| cx.read_from_clipboard().and_then(|item| item.text()))
                     .flatten();
-                this.handle_search_key(event, clipboard);
+                this.handle_search_key(event, clipboard, cx);
                 cx.stop_propagation();
                 cx.notify();
             }))

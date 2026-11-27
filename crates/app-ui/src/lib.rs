@@ -1,5 +1,6 @@
 pub mod app;
 pub mod components;
+pub mod loadable;
 pub mod login_action;
 pub mod nav;
 pub mod pages;
@@ -8,4 +9,5 @@ pub mod player_bar_state;
 pub mod theme;
 
 pub use app::AppShell;
+pub use loadable::Loadable;
 pub use theme::Theme;

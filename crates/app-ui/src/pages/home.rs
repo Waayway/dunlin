@@ -4,6 +4,8 @@ use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude:
 use crate::app::AppShell;
 use crate::components::badges::explicit_badge;
 use crate::components::cover::gradient_cover;
+use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::loadable::Loadable;
 use crate::nav::NavAction;
 use crate::theme::Theme;
 
@@ -13,17 +15,49 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let sections = pollster::block_on(self.services.catalog.home()).unwrap_or_default();
-        let mut section_elements = Vec::new();
-        for section in sections {
-            section_elements.push(self.home_section(theme, section, cx));
+        if matches!(self.home, Loadable::NotRequested) {
+            self.home = Loadable::Loading;
+            let catalog = self.services.catalog.clone();
+            self.load(cx, async move { catalog.home().await }, |shell, loaded| {
+                shell.home = loaded;
+            });
         }
+
+        let body: AnyElement = match self.home.clone() {
+            Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),
+            Loadable::Failed { message } => retry_block(
+                theme,
+                &message,
+                "retry-home",
+                cx.listener(|this, _, _, cx| {
+                    this.home = Loadable::NotRequested;
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+            Loadable::Ready(sections) if sections.is_empty() => {
+                empty_line(theme, "Nothing here yet.").into_any_element()
+            }
+            Loadable::Ready(sections) => {
+                let mut section_elements = Vec::new();
+                for section in sections {
+                    section_elements.push(self.home_section(theme, section, cx));
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.gap)
+                    .children(section_elements)
+                    .into_any_element()
+            }
+        };
+
         div()
             .flex()
             .flex_col()
             .gap(theme.gap)
             .p(theme.padding)
-            .children(section_elements)
+            .child(body)
     }
 
     fn home_section(

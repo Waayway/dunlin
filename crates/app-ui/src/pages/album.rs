@@ -1,8 +1,12 @@
-use gpui::{Context, IntoElement, Styled, div, prelude::*};
+use app_core::AlbumDetail;
+use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::badges::explicit_badge;
 use crate::components::cover::gradient_cover;
+use crate::components::status::{loading_line, retry_block};
+use crate::loadable::Loadable;
+use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
 
 impl AppShell {
@@ -11,12 +15,36 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let Some(detail) = self.current_album.clone() else {
-            return div()
-                .p(theme.padding)
-                .text_color(theme.text_muted)
-                .child("Album not found");
+        let body: AnyElement = match self.current_album.clone() {
+            Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),
+            Loadable::Failed { message } => retry_block(
+                theme,
+                &message,
+                "retry-album",
+                cx.listener(|this, _, _, cx| {
+                    if let Route::Album(id) = this.route.clone() {
+                        this.navigate(NavAction::OpenAlbum(id), cx);
+                    }
+                }),
+            )
+            .into_any_element(),
+            Loadable::Ready(detail) => self.album_detail_view(theme, detail, cx).into_any_element(),
         };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.gap)
+            .p(theme.padding)
+            .child(body)
+    }
+
+    fn album_detail_view(
+        &mut self,
+        theme: &Theme,
+        detail: AlbumDetail,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let tracks = detail.tracks.clone();
         let mut track_rows = Vec::new();
         for (index, track) in tracks.iter().enumerate() {
@@ -27,7 +55,6 @@ impl AppShell {
             .flex()
             .flex_col()
             .gap(theme.gap)
-            .p(theme.padding)
             .child(
                 div()
                     .flex()

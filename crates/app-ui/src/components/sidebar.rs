@@ -1,7 +1,9 @@
 use app_core::LoginState;
-use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
+use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::loadable::Loadable;
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
@@ -12,7 +14,46 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let playlists = self.playlists.clone();
+        if matches!(self.playlists, Loadable::NotRequested) {
+            self.playlists = Loadable::Loading;
+            let library = self.services.library.clone();
+            self.load(
+                cx,
+                async move { library.playlists().await },
+                |shell, loaded| {
+                    shell.playlists = loaded;
+                },
+            );
+        }
+        let playlists_body: AnyElement = match self.playlists.clone() {
+            Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),
+            Loadable::Failed { message } => retry_block(
+                theme,
+                &message,
+                "retry-playlists",
+                cx.listener(|this, _, _, cx| {
+                    this.playlists = Loadable::NotRequested;
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+            Loadable::Ready(playlists) if playlists.is_empty() => {
+                empty_line(theme, "No playlists yet.").into_any_element()
+            }
+            Loadable::Ready(playlists) => div()
+                .flex()
+                .flex_col()
+                .gap(theme.gap_small)
+                .children(playlists.into_iter().map(|playlist| {
+                    div()
+                        .px(theme.gap)
+                        .py(theme.gap_small)
+                        .rounded(theme.radius_small)
+                        .text_color(theme.text_muted)
+                        .child(playlist.name)
+                }))
+                .into_any_element(),
+        };
         div()
             .w(theme.sidebar_width)
             .h_full()
@@ -57,14 +98,7 @@ impl AppShell {
                             .mt(theme.gap)
                             .child("Playlists"),
                     )
-                    .children(playlists.into_iter().map(|playlist| {
-                        div()
-                            .px(theme.gap)
-                            .py(theme.gap_small)
-                            .rounded(theme.radius_small)
-                            .text_color(theme.text_muted)
-                            .child(playlist.name)
-                    })),
+                    .child(playlists_body),
             )
             .child(self.sidebar_account_footer(theme, cx))
     }

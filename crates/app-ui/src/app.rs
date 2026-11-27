@@ -1,11 +1,19 @@
-use app_core::{AlbumDetail, BoxFuture, LoginState, Playlist, SearchResults, Services, Track};
+use std::future::Future;
+use std::time::Duration;
+
+use app_core::{
+    AlbumDetail, BoxFuture, CoreError, HomeSection, LoginState, Playlist, SearchResults, Services,
+    Track,
+};
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render, Styled,
     Window, div, prelude::*,
 };
 
+use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, Route, reduce as reduce_route};
+use crate::pages::collection::CollectionData;
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
 use crate::theme::Theme;
 
@@ -17,43 +25,81 @@ pub struct AppShell {
     pub(crate) root_focus: FocusHandle,
     pub(crate) route: Route,
     pub(crate) services: Services,
-    pub(crate) playlists: Vec<Playlist>,
+    pub(crate) home: Loadable<Vec<HomeSection>>,
+    pub(crate) playlists: Loadable<Vec<Playlist>>,
     pub(crate) search_query: String,
     pub(crate) search_focus: FocusHandle,
-    pub(crate) search_results: SearchResults,
-    pub(crate) current_album: Option<AlbumDetail>,
+    pub(crate) search_results: Loadable<SearchResults>,
+    pub(crate) search_generation: u64,
+    pub(crate) current_album: Loadable<AlbumDetail>,
+    pub(crate) collection: Loadable<CollectionData>,
     pub(crate) login_redirect_input: String,
     pub(crate) login_redirect_focus: FocusHandle,
-    pub(crate) catalog_available: bool,
 }
 
 impl AppShell {
-    /// `catalog_available` is `false` in real mode until phase 1b wires up real catalog
-    /// data: catalog pages then show "Not available yet" instead of calling into
-    /// `services` (which would just be a stand-in that always errors).
-    pub fn new(services: Services, catalog_available: bool, cx: &mut Context<Self>) -> Self {
-        let playlists = pollster::block_on(services.library.playlists()).unwrap_or_default();
+    pub fn new(services: Services, cx: &mut Context<Self>) -> Self {
         Self {
             root_focus: cx.focus_handle(),
             route: Route::default(),
             services,
-            playlists,
+            home: Loadable::NotRequested,
+            playlists: Loadable::NotRequested,
             search_query: String::new(),
             search_focus: cx.focus_handle(),
-            search_results: SearchResults::default(),
-            current_album: None,
+            search_results: Loadable::NotRequested,
+            search_generation: 0,
+            current_album: Loadable::NotRequested,
+            collection: Loadable::NotRequested,
             login_redirect_input: String::new(),
             login_redirect_focus: cx.focus_handle(),
-            catalog_available,
         }
+    }
+
+    /// Runs `future` on `services.background` (never on gpui's own executor — see
+    /// `loadable::run_through_background`) and stores its outcome through `apply`
+    /// once it completes, notifying so the UI re-renders. The same `cx.spawn` +
+    /// `services.background` pair `dispatch_login_action` uses, just generalized to
+    /// carry a typed result back into a `Loadable` field instead of firing a
+    /// sequence of side-effecting steps.
+    pub(crate) fn load<T, Fut>(
+        &mut self,
+        cx: &mut Context<Self>,
+        future: Fut,
+        apply: impl FnOnce(&mut Self, Loadable<T>) + 'static,
+    ) where
+        T: Send + 'static,
+        Fut: Future<Output = Result<T, CoreError>> + Send + 'static,
+    {
+        let runtime = self.services.background.clone();
+        cx.spawn(async move |this, cx| {
+            let result = run_through_background(runtime, future).await;
+            let _ = this.update(cx, |shell, cx| {
+                apply(shell, Loadable::from_result(result));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn navigate(&mut self, action: NavAction, cx: &mut Context<Self>) {
         if let NavAction::OpenAlbum(id) = &action {
-            self.current_album = pollster::block_on(self.services.catalog.album(id.clone())).ok();
+            self.load_album(id.clone(), cx);
         }
         self.route = reduce_route(&self.route, action);
         cx.notify();
+    }
+
+    pub(crate) fn load_album(&mut self, id: app_core::AlbumId, cx: &mut Context<Self>) {
+        self.current_album = Loadable::Loading;
+        let catalog = self.services.catalog.clone();
+        self.load(
+            cx,
+            async move { catalog.album(id).await },
+            |shell, loaded| {
+                shell.current_album = loaded;
+            },
+        );
     }
 
     pub(crate) fn dispatch_player_action(
@@ -85,7 +131,12 @@ impl AppShell {
         cx.notify();
     }
 
-    pub(crate) fn handle_search_key(&mut self, event: &KeyDownEvent, clipboard: Option<String>) {
+    pub(crate) fn handle_search_key(
+        &mut self,
+        event: &KeyDownEvent,
+        clipboard: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let modifiers = event.keystroke.modifiers;
         match event.keystroke.key.as_str() {
             _ if crate::paste::is_paste(&event.keystroke) => {
@@ -108,9 +159,54 @@ impl AppShell {
                 }
             }
         }
-        self.search_results =
-            pollster::block_on(self.services.catalog.search(self.search_query.clone()))
-                .unwrap_or_default();
+        self.trigger_search(cx);
+    }
+
+    /// Debounces ~250ms after the last keystroke before calling `Catalog::search`,
+    /// and ignores the response if a newer search started in the meantime (a
+    /// `search_generation` counter bumped on every keystroke, captured here and
+    /// checked both before firing the request and before applying its result).
+    pub(crate) fn trigger_search(&mut self, cx: &mut Context<Self>) {
+        self.search_generation += 1;
+        let generation = self.search_generation;
+        let query = self.search_query.trim().to_string();
+        if query.is_empty() {
+            self.search_results = Loadable::NotRequested;
+            return;
+        }
+
+        let runtime = self.services.background.clone();
+        let catalog = self.services.catalog.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let still_current = this
+                .update(cx, |shell, _| shell.search_generation == generation)
+                .unwrap_or(false);
+            if !still_current {
+                return;
+            }
+            if this
+                .update(cx, |shell, cx| {
+                    shell.search_results = Loadable::Loading;
+                    cx.notify();
+                })
+                .is_err()
+            {
+                return;
+            }
+
+            let result =
+                run_through_background(runtime, async move { catalog.search(query).await }).await;
+            let _ = this.update(cx, |shell, cx| {
+                if shell.search_generation == generation {
+                    shell.search_results = Loadable::from_result(result);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn handle_redirect_url_key(
@@ -223,13 +319,6 @@ impl AppShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.catalog_available {
-            return div()
-                .p(theme.padding)
-                .text_color(theme.text_muted)
-                .child("Not available yet")
-                .into_any_element();
-        }
         match self.route.clone() {
             Route::Home => self.render_home(theme, cx).into_any_element(),
             Route::Search => self.render_search(theme, window, cx).into_any_element(),
