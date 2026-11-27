@@ -3,7 +3,6 @@ use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::badges::explicit_badge;
-use crate::components::cover::gradient_cover;
 use crate::components::status::{loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::nav::{NavAction, Route};
@@ -50,6 +49,13 @@ impl AppShell {
         for (index, track) in tracks.iter().enumerate() {
             track_rows.push(self.track_row(theme, track, tracks.clone(), index, cx));
         }
+        let cover = self.cover(
+            theme,
+            detail.album.id.as_str(),
+            detail.album.cover.as_ref(),
+            theme.cover_size,
+            cx,
+        );
 
         div()
             .flex()
@@ -61,13 +67,7 @@ impl AppShell {
                     .flex_row()
                     .gap(theme.gap)
                     .items_center()
-                    .child(
-                        div()
-                            .w(theme.cover_size)
-                            .h(theme.cover_size)
-                            .rounded(theme.radius)
-                            .bg(gradient_cover(detail.album.id.as_str())),
-                    )
+                    .child(cover)
                     .child(
                         div()
                             .flex()

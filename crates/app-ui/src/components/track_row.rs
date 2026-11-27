@@ -17,6 +17,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = SharedString::from(format!("track-{}", track.id));
+        let cover = self.cover(theme, track.id.as_str(), track.cover.as_ref(), px(32.0), cx);
         div()
             .id(id)
             .h(theme.row_height)
@@ -37,6 +38,7 @@ impl AppShell {
                     .text_color(theme.text_muted)
                     .child(track.track_number.to_string()),
             )
+            .child(cover)
             .child(
                 div()
                     .flex()

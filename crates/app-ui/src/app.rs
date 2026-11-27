@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use app_core::{
@@ -35,6 +37,7 @@ pub struct AppShell {
     pub(crate) collection: Loadable<CollectionData>,
     pub(crate) login_redirect_input: String,
     pub(crate) login_redirect_focus: FocusHandle,
+    pub(crate) cover_cache: HashMap<String, Loadable<PathBuf>>,
 }
 
 impl AppShell {
@@ -53,6 +56,7 @@ impl AppShell {
             collection: Loadable::NotRequested,
             login_redirect_input: String::new(),
             login_redirect_focus: cx.focus_handle(),
+            cover_cache: HashMap::new(),
         }
     }
 

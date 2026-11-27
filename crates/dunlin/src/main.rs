@@ -91,12 +91,18 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
     }
 
     let handle = session.handle();
+    let images: Arc<dyn app_core::ImageLoader> =
+        match app_images::real_loader("com", "dunlin", "dunlin") {
+            Ok(loader) => Arc::new(loader),
+            Err(_) => Arc::new(app_images::NullImageLoader),
+        };
     Services {
         catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
         library: Arc::new(tidal_api::TidalLibrary::new(handle)),
         player: Arc::new(stub_services::NotAvailablePlayer),
         session,
         background: bridge,
+        images,
     }
 }
 
