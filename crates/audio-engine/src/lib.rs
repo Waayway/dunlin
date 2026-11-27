@@ -1,0 +1,7 @@
+//! Pure audio library for Dunlin: decode, resample, output and transport.
+//! No TIDAL, no gpui, no tokio — phase 2b implements `app_core::Player` on
+//! top of this crate's `Engine`.
+
+pub mod error;
+
+pub use error::{AudioError, SinkError};
