@@ -3,5 +3,6 @@
 //! top of this crate's `Engine`.
 
 pub mod error;
+pub mod source;
 
 pub use error::{AudioError, SinkError};

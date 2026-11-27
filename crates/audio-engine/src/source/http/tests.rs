@@ -1,0 +1,255 @@
+use super::*;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Mutex as StdMutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn read_request(stream: &TcpStream) -> (String, Option<(u64, Option<u64>)>) {
+    let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+    let mut request_line = String::new();
+    reader
+        .read_line(&mut request_line)
+        .expect("read request line");
+    let mut range = None;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+        // Header names are case-insensitive on the wire; `http`/`hyper` send
+        // `range` in lowercase, not the `Range` of the RFC's example text.
+        if let Some(value) = line
+            .to_ascii_lowercase()
+            .strip_prefix("range: bytes=")
+            .map(str::trim)
+            .map(str::to_string)
+        {
+            let mut parts = value.splitn(2, '-');
+            let start: u64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+            let end: Option<u64> = parts.next().and_then(|s| s.parse().ok());
+            range = Some((start, end));
+        }
+    }
+    (request_line, range)
+}
+
+fn write_full(stream: &mut TcpStream, status: &str, headers: &str, body: &[u8]) {
+    let head = format!("HTTP/1.1 {status}\r\n{headers}Connection: close\r\n\r\n");
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn bind() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}/track", listener.local_addr().unwrap());
+    (listener, url)
+}
+
+type SeenRanges = Vec<Option<(u64, Option<u64>)>>;
+
+/// A server that honours `Range` precisely, serving `file`.
+fn spawn_range_server(
+    file: &'static [u8],
+    connections: usize,
+) -> (String, std::thread::JoinHandle<SeenRanges>) {
+    let (listener, url) = bind();
+    let handle = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for _ in 0..connections {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let (_, range) = read_request(&stream);
+            seen.push(range);
+            let (start, end) = range.unwrap_or((0, Some(file.len() as u64 - 1)));
+            let end = end
+                .unwrap_or(file.len() as u64 - 1)
+                .min(file.len() as u64 - 1);
+            let start = start.min(file.len() as u64);
+            let slice =
+                &file[start as usize..=(end as usize).max(start as usize).min(file.len() - 1)];
+            let headers = format!(
+                "Content-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\n",
+                start,
+                end,
+                file.len(),
+                slice.len()
+            );
+            write_full(&mut stream, "206 Partial Content", &headers, slice);
+        }
+        seen
+    });
+    (url, handle)
+}
+
+/// A server that drops the connection after a short, partial write once,
+/// then serves the retried request in full.
+fn spawn_flaky_range_server(file: &'static [u8]) -> String {
+    let (listener, url) = bind();
+    std::thread::spawn(move || {
+        // Probe request: bytes=0-, answered in full.
+        let (mut stream, _) = listener.accept().expect("accept probe");
+        let _ = read_request(&stream);
+        let headers = format!(
+            "Content-Range: bytes 0-{}/{}\r\nContent-Length: {}\r\n",
+            file.len() - 1,
+            file.len(),
+            file.len()
+        );
+        write_full(&mut stream, "206 Partial Content", &headers, file);
+
+        // First chunk request: promise the full body, then drop after a few bytes.
+        let (mut stream, _) = listener.accept().expect("accept first chunk");
+        let (_, range) = read_request(&stream);
+        let start = range.map(|(s, _)| s).unwrap_or(0) as usize;
+        let remaining = &file[start..];
+        let headers = format!(
+            "Content-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\n",
+            start,
+            file.len() - 1,
+            file.len(),
+            remaining.len()
+        );
+        let head = format!("HTTP/1.1 206 Partial Content\r\n{headers}Connection: close\r\n\r\n");
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(&remaining[..remaining.len().min(4)]);
+        let _ = stream.flush();
+        drop(stream); // connection dies mid-body
+
+        // Retried chunk request: serve it in full this time.
+        let (mut stream, _) = listener.accept().expect("accept retry");
+        let (_, range) = read_request(&stream);
+        let start = range.map(|(s, _)| s).unwrap_or(0) as usize;
+        let remaining = &file[start..];
+        let headers = format!(
+            "Content-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\n",
+            start,
+            file.len() - 1,
+            file.len(),
+            remaining.len()
+        );
+        write_full(&mut stream, "206 Partial Content", &headers, remaining);
+    });
+    url
+}
+
+/// A server that ignores `Range` entirely and always returns the whole body.
+fn spawn_no_range_server(file: &'static [u8]) -> (String, std::sync::Arc<AtomicUsize>) {
+    let (listener, url) = bind();
+    let count = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&count);
+    std::thread::spawn(move || {
+        for _ in 0..1 {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = read_request(&stream);
+            counted.fetch_add(1, Ordering::SeqCst);
+            let headers = format!("Content-Length: {}\r\n", file.len());
+            write_full(&mut stream, "200 OK", &headers, file);
+        }
+    });
+    (url, count)
+}
+
+/// A server that accepts the connection but never writes a response.
+fn spawn_stalling_server() -> String {
+    let (listener, url) = bind();
+    let held: std::sync::Arc<StdMutex<Vec<TcpStream>>> =
+        std::sync::Arc::new(StdMutex::new(Vec::new()));
+    std::thread::spawn(move || {
+        if let Ok((stream, _)) = listener.accept() {
+            // Keep the connection open and never respond; held for the
+            // process lifetime so the socket does not reset early.
+            held.lock().expect("lock").push(stream);
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    url
+}
+
+fn pattern_bytes(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i % 251) as u8).collect()
+}
+
+#[test]
+fn range_server_downloads_full_file_in_order() {
+    let file: &'static [u8] = Box::leak(pattern_bytes(50_000).into_boxed_slice());
+    let (url, handle) = spawn_range_server(file, 2);
+
+    let mut source = HttpSource::open(url).expect("open");
+    assert!(source.is_seekable());
+    assert_eq!(source.byte_len(), Some(file.len() as u64));
+
+    let mut out = Vec::new();
+    source.read_to_end(&mut out).expect("read all");
+    assert_eq!(out, file);
+
+    drop(source);
+    let seen = handle.join().expect("server thread");
+    assert_eq!(seen.len(), 2);
+}
+
+#[test]
+fn seek_jumps_without_rereading_whole_file() {
+    let file: &'static [u8] = Box::leak(pattern_bytes(10_000).into_boxed_slice());
+    let (url, _handle) = spawn_range_server(file, 2);
+
+    let mut source = HttpSource::open(url).expect("open");
+    source.seek(SeekFrom::Start(5_000)).expect("seek");
+    let mut out = vec![0u8; 100];
+    source.read_exact(&mut out).expect("read after seek");
+    assert_eq!(out, file[5_000..5_100]);
+}
+
+#[test]
+fn flaky_connection_is_retried_once_and_succeeds() {
+    let file: &'static [u8] = Box::leak(pattern_bytes(30_000).into_boxed_slice());
+    let url = spawn_flaky_range_server(file);
+
+    let mut source = HttpSource::open(url).expect("open");
+    let mut out = Vec::new();
+    source
+        .read_to_end(&mut out)
+        .expect("read all despite one dropped connection");
+    assert_eq!(out, file);
+}
+
+#[test]
+fn server_ignoring_range_is_reported_non_seekable() {
+    let file: &'static [u8] = Box::leak(pattern_bytes(20_000).into_boxed_slice());
+    let (url, count) = spawn_no_range_server(file);
+
+    let mut source = HttpSource::open(url).expect("open");
+    assert!(!source.is_seekable());
+
+    let mut out = Vec::new();
+    source.read_to_end(&mut out).expect("read all");
+    assert_eq!(out, file);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+
+    let err = source
+        .seek(SeekFrom::Start(123))
+        .expect_err("seek must fail");
+    assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+}
+
+#[test]
+fn stalled_server_times_out_instead_of_hanging() {
+    let url = spawn_stalling_server();
+    let config = HttpSourceConfig {
+        timeout: Duration::from_millis(300),
+        ..HttpSourceConfig::default()
+    };
+
+    let started = Instant::now();
+    let result = HttpSource::with_config(url, config);
+    assert!(
+        result.is_err(),
+        "expected a timeout error, got an open source instead"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "took too long to time out"
+    );
+}
