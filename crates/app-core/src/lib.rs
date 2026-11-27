@@ -1,5 +1,6 @@
 mod album;
 mod artist;
+mod background;
 mod boxed;
 mod catalog;
 mod duration;
@@ -16,6 +17,7 @@ mod track;
 
 pub use album::Album;
 pub use artist::Artist;
+pub use background::BackgroundRuntime;
 pub use boxed::BoxFuture;
 pub use catalog::{AlbumDetail, AlbumRow, ArtistDetail, Catalog, PlaylistDetail, SearchResults};
 pub use duration::TrackDuration;

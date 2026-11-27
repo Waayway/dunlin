@@ -9,14 +9,20 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+app-core = { path = "../app-core" }
 app-fakes = { path = "../app-fakes" }
+app-store = { path = "../app-store" }
 app-ui = { path = "../app-ui" }
+clap = { version = "4", features = ["derive"] }
 gpui = { package = "gpui-unofficial", version = "1.28" }
 gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "1.28", features = [
   "wayland",
   "x11",
   "font-kit",
 ] }
+pollster = "0.4"
+tidal-api = { path = "../tidal-api" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [[bin]]
 name = "tidal-app"

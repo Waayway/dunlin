@@ -1,5 +1,6 @@
 pub mod app;
 pub mod components;
+pub mod login_action;
 pub mod nav;
 pub mod pages;
 pub mod player_bar_state;
