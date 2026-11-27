@@ -122,6 +122,9 @@ impl TidalSession {
             .get_oauth_link()
             .await
             .map_err(|err| TidalApiError::Client(err.to_string()))?;
+        let link_url = with_scheme(&link.verification_uri_complete);
+        // Best effort: the link is also shown on screen, so a failed launch is not fatal.
+        let _ = self.browser.open(&link_url);
         *self.lock_client() = client;
         self.lock_inner().pending_device = Some(PendingDeviceLogin {
             device_code: link.device_code.clone(),
@@ -129,7 +132,7 @@ impl TidalSession {
             interval: link.interval,
         });
         self.apply(LoginEvent::DeviceCodeReceived {
-            url: link.verification_uri_complete,
+            url: link_url,
             user_code: link.user_code,
         });
         Ok(())
@@ -379,5 +382,37 @@ mod tests {
             receiver.try_recv().unwrap(),
             LoginState::AwaitingBrowser { .. }
         ));
+    }
+}
+
+/// TIDAL returns the device-login link without a scheme (`link.tidal.com/ABCDE`); a
+/// browser launcher and a clickable link both need one.
+fn with_scheme(link: &str) -> String {
+    if link.starts_with("http://") || link.starts_with("https://") {
+        link.to_string()
+    } else {
+        format!("https://{link}")
+    }
+}
+
+#[cfg(test)]
+mod scheme_tests {
+    use super::with_scheme;
+
+    #[test]
+    fn adds_https_when_missing() {
+        assert_eq!(
+            with_scheme("link.tidal.com/ABCDE"),
+            "https://link.tidal.com/ABCDE"
+        );
+    }
+
+    #[test]
+    fn keeps_an_existing_scheme() {
+        assert_eq!(
+            with_scheme("https://link.tidal.com/X"),
+            "https://link.tidal.com/X"
+        );
+        assert_eq!(with_scheme("http://localhost/X"), "http://localhost/X");
     }
 }

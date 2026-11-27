@@ -56,18 +56,18 @@ impl AppShell {
             .gap(theme.gap_small)
             .child(self.login_button(
                 theme,
-                "sign-in-browser",
+                "sign-in-device",
                 "Sign in with TIDAL",
                 true,
-                LoginAction::SignInBrowser,
+                LoginAction::SignInDevice,
                 cx,
             ))
             .child(self.login_button(
                 theme,
-                "sign-in-device",
-                "Use a code instead",
+                "sign-in-browser",
+                "Hi-res sign-in (paste a link)",
                 false,
-                LoginAction::SignInDevice,
+                LoginAction::SignInBrowser,
                 cx,
             ))
     }
@@ -280,7 +280,10 @@ impl AppShell {
                 this.login_redirect_focus.focus(window, cx);
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                this.handle_redirect_url_key(event);
+                let clipboard = crate::paste::is_paste(&event.keystroke)
+                    .then(|| cx.read_from_clipboard().and_then(|item| item.text()))
+                    .flatten();
+                this.handle_redirect_url_key(event, clipboard);
                 cx.stop_propagation();
                 cx.notify();
             }))

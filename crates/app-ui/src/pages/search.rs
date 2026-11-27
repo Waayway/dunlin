@@ -82,7 +82,10 @@ impl AppShell {
                 this.search_focus.focus(window, cx);
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                this.handle_search_key(event);
+                let clipboard = crate::paste::is_paste(&event.keystroke)
+                    .then(|| cx.read_from_clipboard().and_then(|item| item.text()))
+                    .flatten();
+                this.handle_search_key(event, clipboard);
                 cx.stop_propagation();
                 cx.notify();
             }))

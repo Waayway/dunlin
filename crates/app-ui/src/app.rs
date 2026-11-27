@@ -85,9 +85,15 @@ impl AppShell {
         cx.notify();
     }
 
-    pub(crate) fn handle_search_key(&mut self, event: &KeyDownEvent) {
+    pub(crate) fn handle_search_key(&mut self, event: &KeyDownEvent, clipboard: Option<String>) {
         let modifiers = event.keystroke.modifiers;
         match event.keystroke.key.as_str() {
+            _ if crate::paste::is_paste(&event.keystroke) => {
+                if let Some(text) = clipboard {
+                    self.search_query
+                        .push_str(&crate::paste::single_line(&text));
+                }
+            }
             "backspace" => {
                 self.search_query.pop();
             }
@@ -107,9 +113,19 @@ impl AppShell {
                 .unwrap_or_default();
     }
 
-    pub(crate) fn handle_redirect_url_key(&mut self, event: &KeyDownEvent) {
+    pub(crate) fn handle_redirect_url_key(
+        &mut self,
+        event: &KeyDownEvent,
+        clipboard: Option<String>,
+    ) {
         let modifiers = event.keystroke.modifiers;
         match event.keystroke.key.as_str() {
+            _ if crate::paste::is_paste(&event.keystroke) => {
+                if let Some(text) = clipboard {
+                    self.login_redirect_input
+                        .push_str(&crate::paste::single_line(&text));
+                }
+            }
             "backspace" => {
                 self.login_redirect_input.pop();
             }
