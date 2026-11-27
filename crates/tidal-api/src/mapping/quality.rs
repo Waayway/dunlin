@@ -16,9 +16,32 @@ pub fn map_quality(raw: &str) -> Quality {
     }
 }
 
+/// The reverse of [`map_quality`]: the wire string TIDAL expects back in a playback
+/// report's `actualQuality` field for a given `app-core` tier.
+pub fn quality_to_wire(quality: Quality) -> &'static str {
+    match quality {
+        Quality::Normal => "LOW",
+        Quality::High => "HIGH",
+        Quality::Lossless => "LOSSLESS",
+        Quality::HiRes => "HI_RES_LOSSLESS",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quality_to_wire_round_trips_through_map_quality() {
+        for quality in [
+            Quality::Normal,
+            Quality::High,
+            Quality::Lossless,
+            Quality::HiRes,
+        ] {
+            assert_eq!(map_quality(quality_to_wire(quality)), quality);
+        }
+    }
 
     #[test]
     fn maps_every_known_tier() {

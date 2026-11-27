@@ -4,6 +4,7 @@ mod client_handle;
 mod error;
 mod library;
 mod mapping;
+mod playback;
 mod session;
 
 pub use browser_opener::{BrowserOpener, SystemBrowserOpener};
@@ -11,4 +12,5 @@ pub use catalog::TidalCatalog;
 pub use client_handle::ClientHandle;
 pub use error::TidalApiError;
 pub use library::TidalLibrary;
+pub use playback::{TidalPlayReporter, TidalStreamResolver};
 pub use session::TidalSession;

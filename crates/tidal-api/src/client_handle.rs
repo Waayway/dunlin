@@ -55,7 +55,7 @@ impl ClientHandle {
     /// refresh token (device-code sessions do not always carry one) is not an error
     /// for an opportunistic (`force == false`) refresh: the call proceeds with
     /// whatever access token is already in hand.
-    async fn ensure_fresh_token(&self, force: bool) -> Result<(), CoreError> {
+    async fn ensure_fresh_token(&self, force: bool) -> Result<(), tidlers::TidalError> {
         let mut client = self.snapshot();
         match client.refresh_access_token(force).await {
             Ok(true) => {
@@ -70,7 +70,7 @@ impl ClientHandle {
                 tracing::debug!(error = %err, "skipped an opportunistic token refresh");
                 Ok(())
             }
-            Err(err) => Err(classify_tidal_error(err)),
+            Err(err) => Err(err),
         }
     }
 
@@ -82,15 +82,29 @@ impl ClientHandle {
         F: Fn(tidlers::TidalClient) -> Fut,
         Fut: std::future::Future<Output = Result<T, tidlers::TidalError>>,
     {
+        self.call_raw(f).await.map_err(classify_tidal_error)
+    }
+
+    /// Like [`Self::call`], but returns `tidlers`' own error untouched instead of the
+    /// classified `CoreError` — for callers that need to distinguish error shapes
+    /// `classify_tidal_error` collapses (the playback resolver, which treats "asset not
+    /// ready for playback" — a 401 with `subStatus: 4005` — as a different outcome than
+    /// a real auth failure, even though both arrive as a bare 401). Same retry-once-on-
+    /// auth-failure behavior as `call`.
+    pub async fn call_raw<T, F, Fut>(&self, f: F) -> Result<T, tidlers::TidalError>
+    where
+        F: Fn(tidlers::TidalClient) -> Fut,
+        Fut: std::future::Future<Output = Result<T, tidlers::TidalError>>,
+    {
         self.ensure_fresh_token(false).await?;
         match f(self.snapshot()).await {
             Ok(value) => Ok(value),
             Err(err) if is_auth_error(&err) => {
                 tracing::debug!("retrying a tidal api call after a forced token refresh");
                 self.ensure_fresh_token(true).await?;
-                f(self.snapshot()).await.map_err(classify_tidal_error)
+                f(self.snapshot()).await
             }
-            Err(err) => Err(classify_tidal_error(err)),
+            Err(err) => Err(err),
         }
     }
 }
