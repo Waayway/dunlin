@@ -3,6 +3,7 @@
 //! top of this crate's `Engine`.
 
 pub mod error;
+pub mod replaygain;
 pub mod sink;
 pub mod source;
 
