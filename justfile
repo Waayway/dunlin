@@ -4,7 +4,7 @@ check:
     cargo test --workspace
 
 run:
-    cargo run -p tidal-app
+    cargo run -p dunlin -- --fake
 
 shot path:
     scripts/shot.sh {{path}}

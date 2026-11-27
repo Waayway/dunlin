@@ -20,9 +20,18 @@ Discord presence, casting (Chromecast, DLNA), visualiser, music video.
 
 See [docs/plans](docs/plans) for the design and [docs/research](docs/research) for how other clients do it.
 
+## Run
+
+Needs Nix with flakes. The repo is private, so use the ssh form:
+
+    nix run git+ssh://git@github.com/Waayway/dunlin -- --fake     # UI on fake data, no login
+    nix run git+ssh://git@github.com/Waayway/dunlin               # real mode: sign in with TIDAL
+
+On a non-NixOS distribution the GPU driver may need [nixGL](https://github.com/nix-community/nixGL).
+
 ## Build
 
-Needs Nix with flakes (the dev shell carries the toolchain and system libraries):
+The dev shell carries the toolchain and system libraries:
 
     direnv allow          # or: nix develop
     just check            # fmt, clippy, tests
