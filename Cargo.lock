@@ -192,6 +192,7 @@ name = "app-ui"
 version = "0.0.0"
 dependencies = [
  "app-core",
+ "app-fakes",
  "gpui-unofficial",
  "pollster",
 ]
@@ -4913,6 +4914,7 @@ dependencies = [
 name = "tidal-app"
 version = "0.0.0"
 dependencies = [
+ "app-ui",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
 ]

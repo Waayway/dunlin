@@ -1,0 +1,73 @@
+use gpui::{Context, IntoElement, Styled, div, prelude::*};
+
+use crate::app::AppShell;
+use crate::components::cover::gradient_cover;
+use crate::theme::Theme;
+
+impl AppShell {
+    pub(crate) fn render_album(
+        &mut self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let Some(detail) = self.current_album.clone() else {
+            return div()
+                .p(theme.padding)
+                .text_color(theme.text_muted)
+                .child("Album not found");
+        };
+        let tracks = detail.tracks.clone();
+        let mut track_rows = Vec::new();
+        for (index, track) in tracks.iter().enumerate() {
+            track_rows.push(self.track_row(theme, track, tracks.clone(), index, cx));
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.gap)
+            .p(theme.padding)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(theme.gap)
+                    .items_center()
+                    .child(
+                        div()
+                            .w(theme.cover_size)
+                            .h(theme.cover_size)
+                            .rounded(theme.radius)
+                            .bg(gradient_cover(detail.album.id.as_str())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.gap_small)
+                            .child(
+                                div()
+                                    .text_color(theme.text)
+                                    .child(detail.album.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme.text_muted)
+                                    .child(detail.album.artist_name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme.text_muted)
+                                    .child(detail.album.year.to_string()),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.gap_small)
+                    .children(track_rows),
+            )
+    }
+}

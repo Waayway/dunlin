@@ -1,19 +1,19 @@
-use gpui::{App, Application, Context, Render, Window, WindowOptions, div, prelude::*};
+use app_ui::{AppShell, Theme};
+use gpui::{App, AppContext, Application, Focusable, WindowOptions};
 use gpui_platform::current_platform;
-
-struct EmptyWindow;
-
-impl Render for EmptyWindow {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
 
 fn main() {
     Application::with_platform(current_platform(false)).run(|cx: &mut App| {
-        if let Err(err) = cx.open_window(WindowOptions::default(), |_window, cx| {
-            cx.new(|_cx| EmptyWindow)
-        }) {
+        cx.set_global(Theme::default());
+
+        let window = cx.open_window(WindowOptions::default(), |window, cx| {
+            let shell = cx.new(AppShell::new);
+            let focus_handle = shell.read(cx).focus_handle(cx);
+            window.focus(&focus_handle, cx);
+            shell
+        });
+
+        if let Err(err) = window {
             eprintln!("failed to open window: {err}");
             cx.quit();
         }

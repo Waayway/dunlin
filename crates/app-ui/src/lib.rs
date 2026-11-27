@@ -4,3 +4,6 @@ pub mod nav;
 pub mod pages;
 pub mod player_bar_state;
 pub mod theme;
+
+pub use app::AppShell;
+pub use theme::Theme;

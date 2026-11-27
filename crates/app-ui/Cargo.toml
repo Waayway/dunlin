@@ -10,5 +10,6 @@ workspace = true
 
 [dependencies]
 app-core = { path = "../app-core" }
+app-fakes = { path = "../app-fakes" }
 gpui = { package = "gpui-unofficial", version = "1.28" }
 pollster = "0.4"
