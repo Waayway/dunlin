@@ -5,4 +5,7 @@
 pub mod error;
 pub mod source;
 
+mod decoder;
+
+pub use decoder::{AudioBuffer, Decoder, TrackFormat};
 pub use error::{AudioError, SinkError};
