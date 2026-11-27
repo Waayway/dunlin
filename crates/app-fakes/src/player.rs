@@ -1,7 +1,9 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use app_core::{BoxFuture, CoreError, PlaybackStatus, Player, PlayerState, Track, TrackDuration};
+use app_core::{
+    BoxFuture, CoreError, PlayContext, PlaybackStatus, Player, PlayerState, Track, TrackDuration,
+};
 
 struct Inner {
     state: PlayerState,
@@ -52,6 +54,7 @@ impl Player for FakePlayer {
         &self,
         tracks: Vec<Track>,
         start_index: usize,
+        _context: PlayContext,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             self.mutate(|state| {
@@ -159,7 +162,7 @@ mod tests {
         let tracks = build_tracks();
         let first = tracks[0].clone();
 
-        pollster::block_on(player.load_queue(tracks, 0)).unwrap();
+        pollster::block_on(player.load_queue(tracks, 0, PlayContext::None)).unwrap();
         pollster::block_on(player.play()).unwrap();
 
         let state = player.state();
@@ -170,7 +173,7 @@ mod tests {
     #[test]
     fn pause_after_play_sets_status_paused() {
         let player = FakePlayer::new();
-        pollster::block_on(player.load_queue(build_tracks(), 0)).unwrap();
+        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None)).unwrap();
         pollster::block_on(player.play()).unwrap();
         pollster::block_on(player.pause()).unwrap();
         assert_eq!(player.state().status, PlaybackStatus::Paused);
@@ -179,7 +182,7 @@ mod tests {
     #[test]
     fn next_and_previous_move_the_queue_index_and_reset_position() {
         let player = FakePlayer::new();
-        pollster::block_on(player.load_queue(build_tracks(), 0)).unwrap();
+        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None)).unwrap();
         pollster::block_on(player.seek(TrackDuration::from_secs(30))).unwrap();
 
         pollster::block_on(player.next()).unwrap();
@@ -196,7 +199,7 @@ mod tests {
         let player = FakePlayer::new();
         let tracks = build_tracks();
         let last = tracks.len() - 1;
-        pollster::block_on(player.load_queue(tracks, last)).unwrap();
+        pollster::block_on(player.load_queue(tracks, last, PlayContext::None)).unwrap();
         pollster::block_on(player.next()).unwrap();
         assert_eq!(player.state().queue_index, Some(last));
     }
@@ -206,7 +209,7 @@ mod tests {
         let player = FakePlayer::new();
         let tracks = build_tracks();
         let duration = tracks[0].duration;
-        pollster::block_on(player.load_queue(tracks, 0)).unwrap();
+        pollster::block_on(player.load_queue(tracks, 0, PlayContext::None)).unwrap();
 
         pollster::block_on(
             player.seek(
@@ -234,7 +237,7 @@ mod tests {
     fn subscribers_receive_state_after_mutation() {
         let player = FakePlayer::new();
         let receiver = player.subscribe();
-        pollster::block_on(player.load_queue(build_tracks(), 0)).unwrap();
+        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None)).unwrap();
         pollster::block_on(player.play()).unwrap();
 
         let mut last = None;

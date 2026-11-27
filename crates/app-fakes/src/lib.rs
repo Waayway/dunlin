@@ -1,10 +1,12 @@
 mod catalog;
 mod data;
 mod library;
+mod play_reporter;
 mod player;
 mod runtime;
 mod session;
 mod sim;
+mod stream_resolver;
 
 use std::sync::Arc;
 
@@ -13,10 +15,12 @@ use app_core::{LoginState, Services};
 pub use catalog::FakeCatalog;
 pub use data::{build_albums, build_artists, build_playlists, build_tracks};
 pub use library::FakeLibrary;
+pub use play_reporter::NoopPlayReporter;
 pub use player::FakePlayer;
 pub use runtime::ImmediateRuntime;
 pub use session::FakeSession;
 pub use sim::Sim;
+pub use stream_resolver::FakeStreamResolver;
 
 /// A `Services` built entirely from fakes, `LoggedIn` by default (so `--fake` mode looks
 /// like phase 0). Pass a different `LoginState` to drive another login screen, e.g. for
@@ -40,5 +44,6 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         player: Arc::new(FakePlayer::new()),
         session: Arc::new(FakeSession::with_state(state)),
         background: Arc::new(ImmediateRuntime),
+        resolver: Arc::new(FakeStreamResolver::new()),
     }
 }
