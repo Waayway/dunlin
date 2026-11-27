@@ -1,0 +1,10 @@
+check:
+    cargo fmt --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+
+run:
+    cargo run -p tidal-app
+
+shot path:
+    scripts/shot.sh {{path}}

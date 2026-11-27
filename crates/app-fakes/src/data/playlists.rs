@@ -1,0 +1,66 @@
+use app_core::{Playlist, PlaylistId, TrackId};
+
+/// (playlist id, name, track ids)
+const PLAYLISTS: [(&str, &str, &[&str]); 4] = [
+    (
+        "playlist-late-shift-mix",
+        "Late Shift Mix",
+        &[
+            "track-amber-static-01",
+            "track-low-tide-radio-02",
+            "track-analog-ghosts-03",
+            "track-nocturne-engines-01",
+            "track-gravel-hymn-02",
+            "track-bluebird-lane-04",
+        ],
+    ),
+    (
+        "playlist-sunday-reset",
+        "Sunday Reset",
+        &[
+            "track-bluebird-lane-01",
+            "track-paper-weather-05",
+            "track-low-tide-radio-05",
+            "track-sundown-freight-04",
+            "track-amber-static-04",
+        ],
+    ),
+    (
+        "playlist-commute-static",
+        "Commute Static",
+        &[
+            "track-sundown-freight-01",
+            "track-analog-ghosts-02",
+            "track-gravel-hymn-01",
+            "track-paper-weather-02",
+            "track-nocturne-engines-03",
+            "track-low-tide-radio-01",
+            "track-amber-static-03",
+        ],
+    ),
+    (
+        "playlist-deep-focus",
+        "Deep Focus",
+        &[
+            "track-nocturne-engines-04",
+            "track-amber-static-05",
+            "track-gravel-hymn-04",
+            "track-analog-ghosts-04",
+            "track-low-tide-radio-04",
+            "track-bluebird-lane-03",
+            "track-paper-weather-03",
+            "track-sundown-freight-03",
+        ],
+    ),
+];
+
+pub fn build_playlists() -> Vec<Playlist> {
+    PLAYLISTS
+        .into_iter()
+        .map(|(id, name, track_ids)| Playlist {
+            id: PlaylistId::new(id),
+            name: name.to_string(),
+            track_ids: track_ids.iter().map(|id| TrackId::new(*id)).collect(),
+        })
+        .collect()
+}
