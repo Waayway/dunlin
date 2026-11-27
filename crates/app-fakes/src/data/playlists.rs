@@ -1,4 +1,4 @@
-use app_core::{Playlist, PlaylistId, TrackId};
+use app_core::{ImageId, Playlist, PlaylistId, TrackId};
 
 /// (playlist id, name, track ids)
 const PLAYLISTS: [(&str, &str, &[&str]); 4] = [
@@ -61,6 +61,10 @@ pub fn build_playlists() -> Vec<Playlist> {
             id: PlaylistId::new(id),
             name: name.to_string(),
             track_ids: track_ids.iter().map(|id| TrackId::new(*id)).collect(),
+            cover: Some(ImageId::new(format!("{id}-0000-0000-0000-000000000000"))),
+            creator: "Fake User".to_string(),
+            track_count: track_ids.len() as u32,
+            description: None,
         })
         .collect()
 }

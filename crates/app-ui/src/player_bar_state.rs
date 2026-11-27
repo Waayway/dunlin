@@ -100,6 +100,8 @@ mod tests {
             track_number: 1,
             duration: TrackDuration::from_secs(200),
             quality: Quality::Lossless,
+            explicit: false,
+            cover: None,
         }
     }
 

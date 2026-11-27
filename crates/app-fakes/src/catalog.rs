@@ -1,6 +1,6 @@
 use app_core::{
-    Album, AlbumDetail, AlbumId, AlbumRow, Artist, ArtistDetail, ArtistId, BoxFuture, Catalog,
-    CoreError, Playlist, PlaylistDetail, PlaylistId, SearchResults, Track,
+    Album, AlbumDetail, AlbumId, Artist, ArtistDetail, ArtistId, BoxFuture, Catalog, CoreError,
+    HomeItem, HomeSection, Playlist, PlaylistDetail, PlaylistId, SearchResults, Track,
 };
 
 use crate::data::{build_albums, build_artists, build_playlists, build_tracks};
@@ -84,18 +84,24 @@ impl Catalog for FakeCatalog {
         })
     }
 
-    fn home(&self) -> BoxFuture<'_, Result<Vec<AlbumRow>, CoreError>> {
+    fn home(&self) -> BoxFuture<'_, Result<Vec<HomeSection>, CoreError>> {
         Box::pin(async move {
             let albums = build_albums();
-            let recent = albums.iter().filter(|a| a.year >= 2022).cloned().collect();
+            let recent: Vec<HomeItem> = albums
+                .iter()
+                .filter(|a| a.release_year.unwrap_or(0) >= 2022)
+                .cloned()
+                .map(HomeItem::Album)
+                .collect();
+            let all: Vec<HomeItem> = albums.into_iter().map(HomeItem::Album).collect();
             Ok(vec![
-                AlbumRow {
+                HomeSection {
                     title: "New Releases".to_string(),
-                    albums: recent,
+                    items: recent,
                 },
-                AlbumRow {
+                HomeSection {
                     title: "All Albums".to_string(),
-                    albums,
+                    items: all,
                 },
             ])
         })
@@ -166,10 +172,10 @@ mod tests {
     }
 
     #[test]
-    fn home_has_at_least_one_row_with_albums() {
+    fn home_has_at_least_one_section_with_items() {
         let catalog = FakeCatalog;
-        let rows = pollster::block_on(catalog.home()).unwrap();
-        assert!(!rows.is_empty());
-        assert!(rows.iter().any(|row| !row.albums.is_empty()));
+        let sections = pollster::block_on(catalog.home()).unwrap();
+        assert!(!sections.is_empty());
+        assert!(sections.iter().any(|section| !section.items.is_empty()));
     }
 }

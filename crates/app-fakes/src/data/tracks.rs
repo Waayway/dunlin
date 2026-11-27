@@ -1,4 +1,4 @@
-use app_core::{AlbumId, ArtistId, Quality, Track, TrackDuration, TrackId};
+use app_core::{AlbumId, ArtistId, ImageId, Quality, Track, TrackDuration, TrackId};
 
 struct AlbumTracks {
     album_id: &'static str,
@@ -6,6 +6,7 @@ struct AlbumTracks {
     artist_id: &'static str,
     artist_name: &'static str,
     quality: Quality,
+    explicit: bool,
     tracks: [(&'static str, &'static str, u32, u64); 5],
 }
 
@@ -16,6 +17,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-nova-fenwick",
         artist_name: "Nova Fenwick",
         quality: Quality::Lossless,
+        explicit: false,
         tracks: [
             ("track-amber-static-01", "Static Bloom", 1, 198),
             ("track-amber-static-02", "Halflight", 2, 221),
@@ -30,6 +32,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-nova-fenwick",
         artist_name: "Nova Fenwick",
         quality: Quality::Lossless,
+        explicit: false,
         tracks: [
             ("track-low-tide-radio-01", "Low Tide", 1, 210),
             ("track-low-tide-radio-02", "Radio Silence", 2, 245),
@@ -44,6 +47,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-marigold-sirens",
         artist_name: "The Marigold Sirens",
         quality: Quality::Normal,
+        explicit: false,
         tracks: [
             ("track-paper-weather-01", "Paper Weather", 1, 189),
             ("track-paper-weather-02", "Thin Ice", 2, 204),
@@ -58,6 +62,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-dustbowl-radio",
         artist_name: "Dustbowl Radio",
         quality: Quality::High,
+        explicit: false,
         tracks: [
             ("track-sundown-freight-01", "Sundown Freight", 1, 212),
             ("track-sundown-freight-02", "Boxcar Blues", 2, 198),
@@ -72,6 +77,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-dustbowl-radio",
         artist_name: "Dustbowl Radio",
         quality: Quality::HiRes,
+        explicit: true,
         tracks: [
             ("track-gravel-hymn-01", "Gravel Hymn", 1, 223),
             ("track-gravel-hymn-02", "Dust and Bone", 2, 201),
@@ -86,6 +92,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-kilo-static",
         artist_name: "Kilo Static",
         quality: Quality::Lossless,
+        explicit: false,
         tracks: [
             ("track-analog-ghosts-01", "Analog Ghosts", 1, 198),
             ("track-analog-ghosts-02", "Static Pulse", 2, 212),
@@ -100,6 +107,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-esme-carraway",
         artist_name: "Esme Carraway",
         quality: Quality::Normal,
+        explicit: false,
         tracks: [
             ("track-bluebird-lane-01", "Bluebird Lane", 1, 187),
             ("track-bluebird-lane-02", "Porch Light", 2, 201),
@@ -114,6 +122,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_id: "artist-glass-horizon",
         artist_name: "Glass Horizon",
         quality: Quality::HiRes,
+        explicit: false,
         tracks: [
             ("track-nocturne-engines-01", "Nocturne Engines", 1, 245),
             ("track-nocturne-engines-02", "Glasswork", 2, 198),
@@ -141,6 +150,11 @@ pub fn build_tracks() -> Vec<Track> {
                     track_number: *number,
                     duration: TrackDuration::from_secs(*secs),
                     quality: album.quality,
+                    explicit: album.explicit,
+                    cover: Some(ImageId::new(format!(
+                        "{}-0000-0000-0000-000000000000",
+                        album.album_id
+                    ))),
                 })
         })
         .collect()

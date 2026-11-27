@@ -2,6 +2,7 @@ use app_core::Track;
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
+use crate::components::badges::{explicit_badge, quality_badge};
 use crate::theme::Theme;
 
 impl AppShell {
@@ -41,21 +42,22 @@ impl AppShell {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .child(div().text_color(theme.text).child(track.title.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap_small)
+                            .child(div().text_color(theme.text).child(track.title.clone()))
+                            .when(track.explicit, |row| row.child(explicit_badge(theme))),
+                    )
                     .child(
                         div()
                             .text_color(theme.text_muted)
                             .child(track.artist_name.clone()),
                     ),
             )
-            .child(
-                div()
-                    .px(theme.gap_small)
-                    .rounded(theme.radius_small)
-                    .bg(theme.surface_active)
-                    .text_color(theme.text_muted)
-                    .child(track.quality.badge_label()),
-            )
+            .child(quality_badge(theme, track.quality.badge_label()))
             .child(
                 div()
                     .w(px(48.0))

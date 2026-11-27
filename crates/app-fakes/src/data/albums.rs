@@ -1,85 +1,115 @@
-use app_core::{Album, AlbumId, ArtistId};
+use app_core::{Album, AlbumId, ArtistId, ImageId, Quality};
 
-/// (album id, title, artist id, artist name, year, track count)
-pub const ALBUMS: [(&str, &str, &str, &str, u16, u32); 8] = [
-    (
-        "album-amber-static",
-        "Amber Static",
-        "artist-nova-fenwick",
-        "Nova Fenwick",
-        2021,
-        5,
-    ),
-    (
-        "album-low-tide-radio",
-        "Low Tide Radio",
-        "artist-nova-fenwick",
-        "Nova Fenwick",
-        2023,
-        5,
-    ),
-    (
-        "album-paper-weather",
-        "Paper Weather",
-        "artist-marigold-sirens",
-        "The Marigold Sirens",
-        2019,
-        5,
-    ),
-    (
-        "album-sundown-freight",
-        "Sundown Freight",
-        "artist-dustbowl-radio",
-        "Dustbowl Radio",
-        2022,
-        5,
-    ),
-    (
-        "album-gravel-hymn",
-        "Gravel Hymn",
-        "artist-dustbowl-radio",
-        "Dustbowl Radio",
-        2024,
-        5,
-    ),
-    (
-        "album-analog-ghosts",
-        "Analog Ghosts",
-        "artist-kilo-static",
-        "Kilo Static",
-        2020,
-        5,
-    ),
-    (
-        "album-bluebird-lane",
-        "Bluebird Lane",
-        "artist-esme-carraway",
-        "Esme Carraway",
-        2018,
-        5,
-    ),
-    (
-        "album-nocturne-engines",
-        "Nocturne Engines",
-        "artist-glass-horizon",
-        "Glass Horizon",
-        2025,
-        5,
-    ),
+struct AlbumFixture {
+    id: &'static str,
+    title: &'static str,
+    artist_id: &'static str,
+    artist_name: &'static str,
+    release_year: u16,
+    track_count: u32,
+    quality: Quality,
+    explicit: bool,
+}
+
+const ALBUMS: [AlbumFixture; 8] = [
+    AlbumFixture {
+        id: "album-amber-static",
+        title: "Amber Static",
+        artist_id: "artist-nova-fenwick",
+        artist_name: "Nova Fenwick",
+        release_year: 2021,
+        track_count: 5,
+        quality: Quality::Lossless,
+        explicit: false,
+    },
+    AlbumFixture {
+        id: "album-low-tide-radio",
+        title: "Low Tide Radio",
+        artist_id: "artist-nova-fenwick",
+        artist_name: "Nova Fenwick",
+        release_year: 2023,
+        track_count: 5,
+        quality: Quality::Lossless,
+        explicit: false,
+    },
+    AlbumFixture {
+        id: "album-paper-weather",
+        title: "Paper Weather",
+        artist_id: "artist-marigold-sirens",
+        artist_name: "The Marigold Sirens",
+        release_year: 2019,
+        track_count: 5,
+        quality: Quality::Normal,
+        explicit: false,
+    },
+    AlbumFixture {
+        id: "album-sundown-freight",
+        title: "Sundown Freight",
+        artist_id: "artist-dustbowl-radio",
+        artist_name: "Dustbowl Radio",
+        release_year: 2022,
+        track_count: 5,
+        quality: Quality::High,
+        explicit: false,
+    },
+    AlbumFixture {
+        id: "album-gravel-hymn",
+        title: "Gravel Hymn",
+        artist_id: "artist-dustbowl-radio",
+        artist_name: "Dustbowl Radio",
+        release_year: 2024,
+        track_count: 5,
+        quality: Quality::HiRes,
+        explicit: true,
+    },
+    AlbumFixture {
+        id: "album-analog-ghosts",
+        title: "Analog Ghosts",
+        artist_id: "artist-kilo-static",
+        artist_name: "Kilo Static",
+        release_year: 2020,
+        track_count: 5,
+        quality: Quality::Lossless,
+        explicit: false,
+    },
+    AlbumFixture {
+        id: "album-bluebird-lane",
+        title: "Bluebird Lane",
+        artist_id: "artist-esme-carraway",
+        artist_name: "Esme Carraway",
+        release_year: 2018,
+        track_count: 5,
+        quality: Quality::Normal,
+        explicit: false,
+    },
+    AlbumFixture {
+        id: "album-nocturne-engines",
+        title: "Nocturne Engines",
+        artist_id: "artist-glass-horizon",
+        artist_name: "Glass Horizon",
+        release_year: 2025,
+        track_count: 5,
+        quality: Quality::HiRes,
+        explicit: false,
+    },
 ];
 
 pub fn build_albums() -> Vec<Album> {
     ALBUMS
-        .into_iter()
-        .map(
-            |(id, title, artist_id, artist_name, year, track_count)| Album {
-                id: AlbumId::new(id),
-                title: title.to_string(),
-                artist_id: ArtistId::new(artist_id),
-                artist_name: artist_name.to_string(),
-                year,
-                track_count,
-            },
-        )
+        .iter()
+        .map(|album| Album {
+            id: AlbumId::new(album.id),
+            title: album.title.to_string(),
+            artist_id: ArtistId::new(album.artist_id),
+            artist_name: album.artist_name.to_string(),
+            release_year: Some(album.release_year),
+            track_count: album.track_count,
+            cover: Some(ImageId::new(format!(
+                "{}-0000-0000-0000-000000000000",
+                album.id
+            ))),
+            explicit: album.explicit,
+            quality: album.quality,
+        })
         .collect()
 }

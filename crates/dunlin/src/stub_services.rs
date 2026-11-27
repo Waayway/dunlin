@@ -4,8 +4,8 @@
 //! `Services`' trait-object fields.
 
 use app_core::{
-    AlbumDetail, AlbumId, AlbumRow, ArtistDetail, ArtistId, Catalog, CoreError, Library, Player,
-    PlayerState, Playlist, PlaylistDetail, PlaylistId, SearchResults, Track, TrackDuration,
+    AlbumDetail, AlbumId, Artist, ArtistDetail, ArtistId, Catalog, CoreError, HomeSection, Library,
+    Player, PlayerState, Playlist, PlaylistDetail, PlaylistId, SearchResults, Track, TrackDuration,
     TrackId,
 };
 
@@ -37,7 +37,7 @@ impl Catalog for NotAvailableCatalog {
         Box::pin(async move { not_available() })
     }
 
-    fn home(&self) -> app_core::BoxFuture<'_, Result<Vec<AlbumRow>, CoreError>> {
+    fn home(&self) -> app_core::BoxFuture<'_, Result<Vec<HomeSection>, CoreError>> {
         Box::pin(async move { not_available() })
     }
 }
@@ -50,6 +50,10 @@ impl Library for NotAvailableLibrary {
     }
 
     fn favorite_albums(&self) -> app_core::BoxFuture<'_, Result<Vec<app_core::Album>, CoreError>> {
+        Box::pin(async move { not_available() })
+    }
+
+    fn favorite_artists(&self) -> app_core::BoxFuture<'_, Result<Vec<Artist>, CoreError>> {
         Box::pin(async move { not_available() })
     }
 

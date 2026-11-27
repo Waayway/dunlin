@@ -1,6 +1,7 @@
 use gpui::{Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
+use crate::components::badges::explicit_badge;
 use crate::components::cover::gradient_cover;
 use crate::theme::Theme;
 
@@ -47,19 +48,30 @@ impl AppShell {
                             .gap(theme.gap_small)
                             .child(
                                 div()
-                                    .text_color(theme.text)
-                                    .child(detail.album.title.clone()),
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(theme.gap_small)
+                                    .child(
+                                        div()
+                                            .text_color(theme.text)
+                                            .child(detail.album.title.clone()),
+                                    )
+                                    .when(detail.album.explicit, |row| {
+                                        row.child(explicit_badge(theme))
+                                    }),
                             )
                             .child(
                                 div()
                                     .text_color(theme.text_muted)
                                     .child(detail.album.artist_name.clone()),
                             )
-                            .child(
-                                div()
-                                    .text_color(theme.text_muted)
-                                    .child(detail.album.year.to_string()),
-                            ),
+                            .child(div().text_color(theme.text_muted).child(
+                                match detail.album.release_year {
+                                    Some(year) => year.to_string(),
+                                    None => String::new(),
+                                },
+                            )),
                     ),
             )
             .child(

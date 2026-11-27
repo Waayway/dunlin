@@ -1,4 +1,4 @@
-use crate::{AlbumId, ArtistId, Quality, TrackDuration, TrackId};
+use crate::{AlbumId, ArtistId, ImageId, Quality, TrackDuration, TrackId};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
@@ -11,4 +11,6 @@ pub struct Track {
     pub track_number: u32,
     pub duration: TrackDuration,
     pub quality: Quality,
+    pub explicit: bool,
+    pub cover: Option<ImageId>,
 }

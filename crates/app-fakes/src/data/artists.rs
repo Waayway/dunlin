@@ -1,4 +1,4 @@
-use app_core::{Artist, ArtistId};
+use app_core::{Artist, ArtistId, ImageId};
 
 pub fn build_artists() -> Vec<Artist> {
     [
@@ -13,6 +13,7 @@ pub fn build_artists() -> Vec<Artist> {
     .map(|(id, name)| Artist {
         id: ArtistId::new(id),
         name: name.to_string(),
+        picture: Some(ImageId::new(format!("{id}-0000-0000-0000-000000000000"))),
     })
     .collect()
 }

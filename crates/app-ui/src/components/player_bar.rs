@@ -2,6 +2,7 @@ use app_core::PlaybackStatus;
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px, relative};
 
 use crate::app::AppShell;
+use crate::components::badges::quality_badge;
 use crate::components::cover::gradient_cover;
 use crate::player_bar_state::{self, PlayerBarAction};
 use crate::theme::Theme;
@@ -79,14 +80,7 @@ impl AppShell {
                             .child(vm.duration_label.clone()),
                     ),
             )
-            .child(
-                div()
-                    .px(theme.gap_small)
-                    .rounded(theme.radius_small)
-                    .bg(theme.surface_active)
-                    .text_color(theme.text_muted)
-                    .child(vm.quality_label),
-            )
+            .child(quality_badge(theme, vm.quality_label))
             .child(
                 div()
                     .w(px(48.0))

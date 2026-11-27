@@ -1,4 +1,7 @@
-use crate::{Album, AlbumId, Artist, ArtistId, BoxFuture, CoreError, Playlist, PlaylistId, Track};
+use crate::{
+    Album, AlbumId, Artist, ArtistId, BoxFuture, CoreError, HomeSection, Playlist, PlaylistId,
+    Track,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
@@ -25,13 +28,6 @@ pub struct PlaylistDetail {
     pub tracks: Vec<Track>,
 }
 
-/// A titled row of albums, e.g. for a home-page shelf.
-#[derive(Debug, Clone)]
-pub struct AlbumRow {
-    pub title: String,
-    pub albums: Vec<Album>,
-}
-
 /// Read access to the TIDAL catalog: search and browse albums, artists and playlists.
 ///
 /// Methods take owned ids/strings (not `&str`/`&AlbumId`) and return a boxed future tied
@@ -42,5 +38,5 @@ pub trait Catalog: Send + Sync {
     fn album(&self, id: AlbumId) -> BoxFuture<'_, Result<AlbumDetail, CoreError>>;
     fn artist(&self, id: ArtistId) -> BoxFuture<'_, Result<ArtistDetail, CoreError>>;
     fn playlist(&self, id: PlaylistId) -> BoxFuture<'_, Result<PlaylistDetail, CoreError>>;
-    fn home(&self) -> BoxFuture<'_, Result<Vec<AlbumRow>, CoreError>>;
+    fn home(&self) -> BoxFuture<'_, Result<Vec<HomeSection>, CoreError>>;
 }

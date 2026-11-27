@@ -1,8 +1,8 @@
 use std::sync::Mutex;
 
-use app_core::{Album, BoxFuture, CoreError, Library, Playlist, Track, TrackId};
+use app_core::{Album, Artist, BoxFuture, CoreError, Library, Playlist, Track, TrackId};
 
-use crate::data::{build_albums, build_playlists, build_tracks};
+use crate::data::{build_albums, build_artists, build_playlists, build_tracks};
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     match mutex.lock() {
@@ -51,6 +51,10 @@ impl Library for FakeLibrary {
 
     fn favorite_albums(&self) -> BoxFuture<'_, Result<Vec<Album>, CoreError>> {
         Box::pin(async move { Ok(build_albums().into_iter().take(3).collect()) })
+    }
+
+    fn favorite_artists(&self) -> BoxFuture<'_, Result<Vec<Artist>, CoreError>> {
+        Box::pin(async move { Ok(build_artists().into_iter().take(2).collect()) })
     }
 
     fn playlists(&self) -> BoxFuture<'_, Result<Vec<Playlist>, CoreError>> {
