@@ -48,11 +48,16 @@ pub(crate) fn spawn(services: &Services, settings: &Arc<SettingsHub>, cx: &mut C
             if !settings.current().restore_queue {
                 continue;
             }
-            let context = this
-                .read_with(cx, |shell, _| shell.play_context())
-                .unwrap_or_default();
-            match QueueSnapshot::capture(&state.queue, state.queue_index, state.position, &context)
-            {
+            // The context comes off the snapshot itself: `PlayerState` carries what the
+            // queue was started from (3c added it for the play history), and
+            // `restore_queue` sets it too, so a restored queue keeps its own context
+            // instead of reverting to `None` on the next save.
+            match QueueSnapshot::capture(
+                &state.queue,
+                state.queue_index,
+                state.position,
+                &state.context,
+            ) {
                 Some(snapshot) => {
                     let _ = settings.save_queue(&snapshot);
                 }

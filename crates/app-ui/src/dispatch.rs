@@ -101,6 +101,17 @@ impl AppShell {
         self.run_background_steps(vec![step], cx);
     }
 
+    /// Seeks to an exact position — a synced lyric line's timestamp, clicked in the
+    /// lyrics panel. Unlike `dispatch_seek` there is no fraction to convert: the line
+    /// already knows where in the track it belongs.
+    pub(crate) fn dispatch_seek_to(&mut self, position: TrackDuration, cx: &mut Context<Self>) {
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = player.seek(position).await;
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
     /// Hides the player bar's current error line until a different error (or none)
     /// replaces it.
     pub(crate) fn dismiss_player_error(&mut self, cx: &mut Context<Self>) {
@@ -116,9 +127,6 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.player_error_dismissed = None;
-        // Remembered so the queue snapshot (`queue_persist`) can record what the queue
-        // was started from: `PlayerState` itself does not carry the context.
-        self.last_play_context = context.clone();
         let player = self.services.player.clone();
         let step: BoxFuture<'static, ()> = Box::pin(async move {
             let _ = player.load_queue(tracks, index, context).await;

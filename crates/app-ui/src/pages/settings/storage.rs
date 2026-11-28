@@ -64,6 +64,25 @@ impl AppShell {
                     }),
                 ),
             ),
+            setting_row(
+                theme,
+                "Clear the play history",
+                Some(
+                    "Everything this computer has recorded listening to. Nothing is \
+                     removed from your TIDAL account."
+                        .into(),
+                ),
+                button(
+                    theme,
+                    "clear-play-history",
+                    "Clear history…",
+                    // The same confirmation the history page's own button opens — one
+                    // dialog, one `confirm_clear_history`, two ways in.
+                    cx.listener(|shell, _event, _window, cx| {
+                        shell.ask_clear_history(cx);
+                    }),
+                ),
+            ),
         ];
         section(theme, "Storage", rows)
     }

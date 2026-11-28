@@ -173,17 +173,41 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
 
     Services {
         catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
-        library: Arc::new(tidal_api::TidalLibrary::new(handle)),
+        library: Arc::new(tidal_api::TidalLibrary::new(handle.clone())),
         player: engine_player.clone(),
         session,
         background: bridge,
         resolver,
         images,
+        lyrics: Arc::new(tidal_api::TidalLyrics::new(handle)),
+        history: real_history(),
         player_settings: engine_player,
         devices: Arc::new(playback::CpalDevices),
         // Replaced in `main` once the integrations have started: they need the player,
         // which is built right here.
         integrations: Arc::new(app_core::NoIntegrations),
+    }
+}
+
+/// The local play history. A store that will not open is not worth refusing to start
+/// over: the page then stays empty and nothing is recorded.
+fn real_history() -> Arc<dyn app_core::PlayHistory> {
+    match app_history::SqliteHistory::in_app_data_dir("com", "dunlin", "dunlin") {
+        Ok(store) => Arc::new(store),
+        Err(err) => {
+            eprintln!("the play history is unavailable: {err}");
+            Arc::new(app_history::NoopPlayHistory)
+        }
+    }
+}
+
+/// Starts recording plays into the local history. The handle is leaked on purpose: the
+/// recorder lives exactly as long as the process, and there is no shutdown hook to hand
+/// it to (dropping it here would stop the thread immediately).
+fn start_history_recorder(services: &Services) {
+    match app_history::start(services.player.clone(), services.history.clone()) {
+        Ok(handle) => std::mem::forget(handle),
+        Err(err) => eprintln!("the play history is not being recorded: {err}"),
     }
 }
 
@@ -351,6 +375,7 @@ fn main() {
             let bridge = Arc::new(TokioRuntimeBridge::start());
             (real_services(Arc::clone(&bridge), &settings), Some(bridge))
         };
+        start_history_recorder(&services);
         restore_saved_queue(&services, &settings_hub);
 
         // MPRIS's Raise and Quit arrive on the D-Bus thread and have to be run on this

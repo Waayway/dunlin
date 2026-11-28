@@ -94,10 +94,11 @@ impl Player for FakePlayer {
         &self,
         tracks: Vec<Track>,
         start_index: usize,
-        _context: PlayContext,
+        context: PlayContext,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             self.edit(|edit| edit.load(tracks, start_index));
+            self.mutate(|state| state.context = context);
             Ok(())
         })
     }

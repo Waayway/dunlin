@@ -6,16 +6,18 @@ use std::time::Duration;
 
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, IntegrationKind,
-    IntegrationReport, LoginState, Playlist, PlaylistDetail, SearchResults, Services,
+    IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, RecordedPlay, SearchResults,
+    Services, TrackId,
 };
 use app_settings::SettingsHub;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    NavigationDirection, Render, Styled, Window, WindowAppearance, div, prelude::*,
+    NavigationDirection, Render, ScrollHandle, Styled, Window, WindowAppearance, div, prelude::*,
 };
 
 use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
+use crate::history_state::{HistoryTab, HistoryTop};
 use crate::inputs::ShellInputs;
 use crate::integration_watch;
 use crate::loadable::{Loadable, run_through_background};
@@ -42,7 +44,7 @@ pub struct AppShell {
     pub(crate) services: Services,
     pub(crate) home: Loadable<Vec<HomeSection>>,
     pub(crate) playlists: Loadable<Vec<Playlist>>,
-    /// The shell's three text boxes, all the same `TextInput` component.
+    /// The shell's four text boxes, all the same `TextInput` component.
     pub(crate) inputs: ShellInputs,
     pub(crate) search_results: Loadable<SearchResults>,
     pub(crate) search_generation: u64,
@@ -64,6 +66,26 @@ pub struct AppShell {
     /// The playlist a delete has been asked for but not yet confirmed.
     pub(crate) pending_delete: Option<app_core::PlaylistId>,
     pub(crate) playlist_error: Option<String>,
+    /// The lyrics panel (`pages/lyrics.rs`): the loaded lyrics, which track they are
+    /// for, and the auto-scroll's state.
+    pub(crate) lyrics: Loadable<Option<Lyrics>>,
+    pub(crate) lyrics_for: Option<TrackId>,
+    pub(crate) lyrics_scroll: ScrollHandle,
+    /// The eased scroll offset, in pixels (negative = scrolled down), kept here rather
+    /// than read back from `lyrics_scroll` so one frame's ease continues from the last.
+    pub(crate) lyrics_offset: f32,
+    /// Until when auto-scrolling stays out of the way after a manual scroll.
+    pub(crate) lyrics_manual_until: Option<std::time::Instant>,
+    /// The history page (`pages/history.rs`): which tab, the page, and each tab's loaded
+    /// data. `history_generation` drops a query whose result lands after a newer one's.
+    /// The filter text lives in `inputs.history_filter`, like every other text box.
+    pub(crate) history_tab: HistoryTab,
+    pub(crate) history_page: u32,
+    pub(crate) history_generation: u64,
+    pub(crate) history_recent: Loadable<Vec<RecordedPlay>>,
+    pub(crate) history_top: Loadable<HistoryTop>,
+    /// Whether the "clear the whole history" confirmation is open.
+    pub(crate) pending_history_clear: bool,
     /// The persisted settings, shared with the theme and the player. The settings page
     /// edits them through `AppShell::edit_settings`, never directly.
     pub(crate) settings: Arc<SettingsHub>,
@@ -77,8 +99,6 @@ pub struct AppShell {
     /// The image cache's measured size, kept until something invalidates it (walking
     /// the cache directory on every repaint would be silly).
     pub(crate) cache_usage_bytes: Option<u64>,
-    /// What the current queue was started from, for the saved-queue snapshot.
-    pub(crate) last_play_context: app_core::PlayContext,
     /// What each desktop integration is doing, kept up to date by `integration_watch`
     /// so the settings page never has to poll the integrations.
     pub(crate) integration_reports: Vec<IntegrationReport>,
@@ -129,21 +149,27 @@ impl AppShell {
             new_playlist: None,
             pending_delete: None,
             playlist_error: None,
+            lyrics: Loadable::NotRequested,
+            lyrics_for: None,
+            lyrics_scroll: ScrollHandle::new(),
+            lyrics_offset: 0.0,
+            lyrics_manual_until: None,
+            history_tab: HistoryTab::default(),
+            history_page: 0,
+            history_generation: 0,
+            history_recent: Loadable::NotRequested,
+            history_top: Loadable::NotRequested,
+            pending_history_clear: false,
             settings,
             settings_error: None,
             settings_save_generation: 0,
             system_appearance,
             cache_usage_bytes: None,
-            last_play_context: app_core::PlayContext::default(),
             integration_reports: reports,
             integration_notice: None,
             integration_busy: None,
             lastfm_authorize_url: None,
         }
-    }
-
-    pub(crate) fn play_context(&self) -> app_core::PlayContext {
-        self.last_play_context.clone()
     }
 
     pub(crate) fn route(&self) -> &Route {
@@ -194,6 +220,8 @@ impl AppShell {
                 | Route::Search
                 | Route::Collection
                 | Route::Queue
+                | Route::Lyrics
+                | Route::History
                 | Route::Settings => {}
             }
         }
@@ -357,6 +385,9 @@ impl AppShell {
             "p" if !modifiers.modified() && !typing => {
                 self.dispatch_player_action(PlayerBarAction::Previous, cx);
             }
+            "l" if !modifiers.modified() && !typing => {
+                self.toggle_lyrics(cx);
+            }
             "left" if modifiers.alt => {
                 self.navigate(NavAction::Back, cx);
             }
@@ -373,17 +404,38 @@ impl AppShell {
         }
     }
 
-    fn render_content(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// `window` is only here for the lyrics panel, which asks for the next animation
+    /// frame while its auto-scroll is still easing.
+    fn render_content(
+        &mut self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match self.route().clone() {
             Route::Home => self.render_home(theme, cx).into_any_element(),
             Route::Search => self.render_search(theme, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
+            Route::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
+            Route::History => self.render_history(theme, cx).into_any_element(),
             Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
             Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),
         }
+    }
+}
+
+/// The box every page renders into. It scrolls the page as a whole — except for the
+/// lyrics panel, which is a full-height view that scrolls its own line list (nesting one
+/// scroller in another would leave the inner one with no definite height to scroll
+/// within, and the panel's auto-scroll needs one).
+fn content_area(route: Route) -> gpui::Stateful<gpui::Div> {
+    let area = div().id("content-area").flex_1().min_h(gpui::px(0.0));
+    match route {
+        Route::Lyrics => area,
+        _ => area.overflow_y_scroll(),
     }
 }
 
@@ -451,11 +503,8 @@ impl Render for AppShell {
                     .min_h(gpui::px(0.0))
                     .child(self.render_sidebar(&theme, cx))
                     .child(
-                        div()
-                            .id("content-area")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .child(self.render_content(&theme, cx)),
+                        content_area(self.route().clone())
+                            .child(self.render_content(&theme, window, cx)),
                     ),
             )
             .child(self.render_player_bar(&theme, cx))

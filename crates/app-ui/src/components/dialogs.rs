@@ -19,7 +19,30 @@ impl AppShell {
         if let Some(playlist) = self.pending_delete.clone() {
             return Some(self.render_delete_dialog(theme, playlist.as_str().to_string(), cx));
         }
+        if self.pending_history_clear {
+            return Some(self.render_clear_history_dialog(theme, cx));
+        }
         None
+    }
+
+    /// The third dialog, on the same shared frame: clearing the local play history.
+    fn render_clear_history_dialog(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let body = vec![
+            div()
+                .text_color(theme.text_muted)
+                .child(
+                    "This deletes every play recorded on this computer. Nothing is removed \
+                     from your TIDAL account, and it cannot be undone.",
+                )
+                .into_any_element(),
+        ];
+        let buttons = vec![
+            self.dialog_button(theme, "clear-history-cancel", "Cancel", false, cx)
+                .into_any_element(),
+            self.dialog_button(theme, "clear-history-confirm", "Clear", true, cx)
+                .into_any_element(),
+        ];
+        dialog_frame(theme, "Clear play history?", body, buttons)
     }
 
     fn render_new_playlist_dialog(
@@ -112,6 +135,8 @@ impl AppShell {
                 "new-playlist-create" => this.submit_new_playlist(cx),
                 "new-playlist-cancel" => this.cancel_new_playlist(cx),
                 "delete-confirm" => this.confirm_delete_playlist(cx),
+                "clear-history-confirm" => this.confirm_clear_history(cx),
+                "clear-history-cancel" => this.cancel_clear_history(cx),
                 _ => this.cancel_delete_playlist(cx),
             }))
             .child(label)

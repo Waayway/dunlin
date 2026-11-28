@@ -143,6 +143,13 @@ impl AppShell {
                         NavAction::GoCollection,
                         cx,
                     ))
+                    .child(self.nav_row(
+                        theme,
+                        "History",
+                        matches!(self.route(), Route::History),
+                        NavAction::GoHistory,
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex()

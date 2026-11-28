@@ -74,7 +74,12 @@ impl AppShell {
                         div()
                             .flex()
                             .flex_col()
-                            .w(px(180.0))
+                            // A maximum, not a fixed width: with the mode buttons and the
+                            // volume control also on this row, a fixed 180px here left the
+                            // seek bar about 120px wide at 1280 — too short to aim at. The
+                            // title gives way first, the seek bar keeps its `min_w` below.
+                            .max_w(px(180.0))
+                            .overflow_hidden()
                             .child(div().text_color(theme.text).child(vm.title.clone()))
                             .child(div().text_color(theme.text_muted).child(vm.artist.clone())),
                     )
@@ -83,6 +88,7 @@ impl AppShell {
                         div()
                             .flex()
                             .flex_1()
+                            .min_w(px(260.0))
                             .items_center()
                             .gap(theme.gap_small)
                             .child(
@@ -301,8 +307,8 @@ impl AppShell {
             .child(self.transport_button(theme, "next", "Next", false, PlayerBarAction::Next, cx))
     }
 
-    /// Shuffle, repeat and the queue button. Shuffle and repeat show their state by
-    /// colour (accent when on) as well as by label, so neither depends on an icon font.
+    /// Shuffle, repeat, lyrics and the queue button. Shuffle and repeat show their state
+    /// by colour (accent when on) as well as by label, so neither depends on an icon font.
     fn mode_controls(
         &mut self,
         theme: &Theme,
@@ -312,6 +318,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let on_queue_page = matches!(self.route(), Route::Queue);
+        let on_lyrics_page = matches!(self.route(), Route::Lyrics);
         div()
             .flex()
             .flex_row()
@@ -337,6 +344,31 @@ impl AppShell {
             ))
             .child(
                 div()
+                    .id("lyrics-page")
+                    .px(theme.gap)
+                    .py(theme.gap_small)
+                    .rounded(theme.radius_small)
+                    .cursor_pointer()
+                    .bg(if on_lyrics_page {
+                        theme.accent
+                    } else {
+                        theme.surface_active
+                    })
+                    .text_color(if on_lyrics_page {
+                        theme.accent_text
+                    } else {
+                        theme.text
+                    })
+                    .when(!on_lyrics_page, |row| {
+                        row.hover(|row| row.bg(theme.surface_hover))
+                    })
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.toggle_lyrics(cx);
+                    }))
+                    .child("Lyrics"),
+            )
+            .child(
+                div()
                     .id("queue-page")
                     .px(theme.gap)
                     .py(theme.gap_small)
@@ -352,7 +384,9 @@ impl AppShell {
                     } else {
                         theme.text
                     })
-                    .hover(|row| row.bg(theme.surface_hover))
+                    .when(!on_queue_page, |row| {
+                        row.hover(|row| row.bg(theme.surface_hover))
+                    })
                     .on_click(cx.listener(|this, _event, _window, cx| {
                         this.navigate(NavAction::GoQueue, cx);
                     }))

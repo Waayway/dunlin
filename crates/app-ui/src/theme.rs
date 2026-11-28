@@ -34,6 +34,14 @@ pub struct Theme {
     /// this, which is fine: the box scrolls with the caret. Full width would make the
     /// card read as a form.
     pub field_width: Pixels,
+
+    /// Lyrics are read from across a room, so they get their own, much larger type size
+    /// and a matching line gap rather than the body size every other page uses.
+    pub lyrics_text: Pixels,
+    pub lyrics_line_gap: Pixels,
+    /// Blank space above the first and below the last lyric line, so either can still be
+    /// scrolled to the middle of the view.
+    pub lyrics_edge_pad: Pixels,
 }
 
 impl Theme {
@@ -65,6 +73,10 @@ impl Theme {
             gap_small: px(6.0),
             padding: px(16.0),
             field_width: px(360.0),
+
+            lyrics_text: px(24.0),
+            lyrics_line_gap: px(14.0),
+            lyrics_edge_pad: px(260.0),
         }
     }
 
@@ -94,6 +106,10 @@ impl Theme {
             gap_small: px(6.0),
             padding: px(16.0),
             field_width: px(360.0),
+
+            lyrics_text: px(24.0),
+            lyrics_line_gap: px(14.0),
+            lyrics_edge_pad: px(260.0),
         }
     }
 

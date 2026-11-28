@@ -1,9 +1,11 @@
 mod catalog;
 mod data;
 mod fake_queue;
+mod history;
 mod image_loader;
 mod integrations;
 mod library;
+mod lyrics;
 mod play_reporter;
 mod player;
 mod player_settings;
@@ -18,9 +20,11 @@ use app_core::{LoginState, Services};
 
 pub use catalog::FakeCatalog;
 pub use data::{build_albums, build_artists, build_playlists, build_tracks};
+pub use history::fake_history;
 pub use image_loader::image_loader;
 pub use integrations::{FakeIntegrations, FakeIntegrationsState};
 pub use library::FakeLibrary;
+pub use lyrics::FakeLyrics;
 pub use play_reporter::NoopPlayReporter;
 pub use player::{FakePlayer, PlayerSim};
 pub use player_settings::{AppliedSettings, FakeDevices, FakePlayerSettings};
@@ -28,6 +32,15 @@ pub use runtime::ImmediateRuntime;
 pub use session::FakeSession;
 pub use sim::Sim;
 pub use stream_resolver::FakeStreamResolver;
+
+/// Now, in Unix seconds — the only clock reading in the fakes, and only so the sample
+/// play history is laid out relative to today rather than to a frozen date.
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or_default()
+}
 
 /// A `Services` built entirely from fakes, `LoggedIn` by default (so `--fake` mode looks
 /// like phase 0). Pass a different `LoginState` to drive another login screen, e.g. for
@@ -53,6 +66,8 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         background: Arc::new(ImmediateRuntime),
         resolver: Arc::new(FakeStreamResolver::new()),
         images: image_loader(),
+        lyrics: Arc::new(FakeLyrics::with_sim(sim)),
+        history: fake_history(unix_now()),
         player_settings: Arc::new(FakePlayerSettings::new()),
         devices: Arc::new(FakeDevices::new()),
         integrations: Arc::new(FakeIntegrations::default()),

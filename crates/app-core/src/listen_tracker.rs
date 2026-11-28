@@ -50,6 +50,11 @@ impl ListenTracker {
         self.played >= self.threshold
     }
 
+    /// What the queue this listen belongs to was started from.
+    pub fn context(&self) -> PlayContext {
+        self.context.clone()
+    }
+
     /// Call when the track ends or the queue moves away from it. Reports at most once:
     /// returns `Some` only the first time the threshold has been crossed by this call,
     /// `None` otherwise (including on every call after the first qualifying one).

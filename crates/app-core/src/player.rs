@@ -31,6 +31,10 @@ pub struct PlayerState {
     /// internally, so turning shuffle off restores it (see `Player::set_shuffle`).
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    /// What the queue was started from, as passed to `load_queue`. Carried in the
+    /// snapshot so a consumer of `subscribe()` (the local play history) can record it
+    /// without the player having to tell it separately.
+    pub context: PlayContext,
 }
 
 impl PlayerState {
@@ -53,6 +57,7 @@ impl Default for PlayerState {
             error: None,
             shuffle: false,
             repeat: RepeatMode::default(),
+            context: PlayContext::default(),
         }
     }
 }

@@ -77,6 +77,7 @@
           ++ (with pkgs; [
             openssl
             dbus
+            sqlite
             xcbutil
             libxcb-keysyms
             libxcb-image
@@ -124,6 +125,7 @@
           ++ (with pkgs; [
             openssl
             dbus
+            sqlite
             fontconfig
             freetype
             alsa-lib
