@@ -95,11 +95,7 @@ impl FakeServer {
                 let Ok((stream, _)) = listener.accept() else {
                     return;
                 };
-                if let Some(request) = serve(stream, &canned)
-                    && let Ok(mut guard) = sink.lock()
-                {
-                    guard.push(request);
-                }
+                serve(stream, &canned, &sink);
             }
         });
         Self {
@@ -129,9 +125,16 @@ impl Drop for FakeServer {
     }
 }
 
-fn serve(mut stream: TcpStream, canned: &Canned) -> Option<Recorded> {
+/// Reads the request, records it, *then* answers — in that order, so that a client which
+/// has its response can rely on `requests()` already containing the request it made.
+fn serve(mut stream: TcpStream, canned: &Canned, sink: &Arc<Mutex<Vec<Recorded>>>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let request = read_request(&mut stream)?;
+    let Some(request) = read_request(&mut stream) else {
+        return;
+    };
+    if let Ok(mut guard) = sink.lock() {
+        guard.push(request);
+    }
     if let Some(delay) = canned.delay {
         thread::sleep(delay);
     }
@@ -144,7 +147,6 @@ fn serve(mut stream: TcpStream, canned: &Canned) -> Option<Recorded> {
     response.push_str(&canned.body);
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
-    Some(request)
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Recorded> {

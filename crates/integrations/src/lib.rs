@@ -16,6 +16,7 @@ mod http_testing;
 pub mod lastfm;
 pub mod listenbrainz;
 pub mod mpris;
+pub mod presence;
 pub mod scrobble;
 mod secrets;
 mod window;

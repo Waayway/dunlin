@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::lastfm::LastfmConfig;
 use crate::listenbrainz::ListenBrainzConfig;
 use crate::mpris::MprisConfig;
+use crate::presence::PresenceConfig;
 use crate::scrobble::ScrobbleConfig;
 
 /// Everything the integrations read from the app's config file. Each integration has its
@@ -16,6 +17,7 @@ pub struct IntegrationsConfig {
     pub scrobble: ScrobbleConfig,
     pub listenbrainz: ListenBrainzConfig,
     pub lastfm: LastfmConfig,
+    pub presence: PresenceConfig,
 }
 
 #[cfg(test)]

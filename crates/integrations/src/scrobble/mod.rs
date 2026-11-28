@@ -15,7 +15,7 @@ mod tracker;
 
 pub use config::ScrobbleConfig;
 pub use error::ScrobbleError;
-pub use listen::{Listen, ListenInfo};
+pub use listen::{Listen, ListenInfo, unix_secs};
 pub use queue::{ListenQueue, QueueError, QueuedListen};
 pub use scrobbler::Scrobbler;
 pub use service::{FlushOutcome, ScrobbleHandle, ScrobbleService, start};
