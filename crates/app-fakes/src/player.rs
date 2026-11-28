@@ -95,10 +95,14 @@ impl Player for FakePlayer {
         tracks: Vec<Track>,
         start_index: usize,
         context: PlayContext,
+        context_title: String,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             self.edit(|edit| edit.load(tracks, start_index));
-            self.mutate(|state| state.context = context);
+            self.mutate(|state| {
+                state.context = context;
+                state.context_title = (!context_title.is_empty()).then_some(context_title);
+            });
             Ok(())
         })
     }
@@ -108,6 +112,8 @@ impl Player for FakePlayer {
         tracks: Vec<Track>,
         start_index: usize,
         _context: PlayContext,
+        context_title: String,
+        user_queue: Vec<Track>,
         position: TrackDuration,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
@@ -115,7 +121,8 @@ impl Player for FakePlayer {
                 return Ok(());
             }
             self.edit(|edit| {
-                edit.load(tracks, start_index);
+                edit.restore(tracks, start_index, user_queue);
+                edit.state.context_title = (!context_title.is_empty()).then_some(context_title);
                 edit.state.position = position;
                 // Paused, not playing: coming back to the app must not start making
                 // noise on its own.
@@ -178,14 +185,18 @@ impl Player for FakePlayer {
 
     fn enqueue_next(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
-            self.edit(|edit| edit.enqueue_next(tracks));
+            self.edit(|edit| {
+                edit.enqueue_next(tracks);
+            });
             Ok(())
         })
     }
 
     fn enqueue_last(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
-            self.edit(|edit| edit.enqueue_last(tracks));
+            self.edit(|edit| {
+                edit.enqueue_last(tracks);
+            });
             Ok(())
         })
     }
@@ -232,6 +243,34 @@ impl Player for FakePlayer {
         })
     }
 
+    fn clear_user_queue(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.edit(|edit| edit.clear_user_queue());
+            Ok(())
+        })
+    }
+
+    fn remove_from_user_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.edit(|edit| edit.remove_from_user_queue(index));
+            Ok(())
+        })
+    }
+
+    fn move_in_user_queue(&self, from: usize, to: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.edit(|edit| edit.move_in_user_queue(from, to));
+            Ok(())
+        })
+    }
+
+    fn jump_to_user_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.edit(|edit| edit.jump_to_user_queue(index));
+            Ok(())
+        })
+    }
+
     fn state(&self) -> PlayerState {
         self.lock().state.clone()
     }
@@ -263,7 +302,7 @@ mod tests {
         let tracks = build_tracks();
         let first = tracks[0].clone();
 
-        pollster::block_on(player.load_queue(tracks, 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(tracks, 0, PlayContext::None, String::new())).unwrap();
         pollster::block_on(player.play()).unwrap();
 
         let state = player.state();
@@ -274,7 +313,8 @@ mod tests {
     #[test]
     fn pause_after_play_sets_status_paused() {
         let player = FakePlayer::new();
-        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None, String::new()))
+            .unwrap();
         pollster::block_on(player.play()).unwrap();
         pollster::block_on(player.pause()).unwrap();
         assert_eq!(player.state().status, PlaybackStatus::Paused);
@@ -283,7 +323,8 @@ mod tests {
     #[test]
     fn next_and_previous_move_the_queue_index_and_reset_position() {
         let player = FakePlayer::new();
-        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None, String::new()))
+            .unwrap();
         pollster::block_on(player.seek(TrackDuration::from_secs(30))).unwrap();
 
         pollster::block_on(player.next()).unwrap();
@@ -300,7 +341,8 @@ mod tests {
         let player = FakePlayer::new();
         let tracks = build_tracks();
         let last = tracks.len() - 1;
-        pollster::block_on(player.load_queue(tracks, last, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(tracks, last, PlayContext::None, String::new()))
+            .unwrap();
         pollster::block_on(player.next()).unwrap();
         assert_eq!(player.state().queue_index, Some(last));
     }
@@ -310,7 +352,7 @@ mod tests {
         let player = FakePlayer::new();
         let tracks = build_tracks();
         let duration = tracks[0].duration;
-        pollster::block_on(player.load_queue(tracks, 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(tracks, 0, PlayContext::None, String::new())).unwrap();
 
         pollster::block_on(
             player.seek(
@@ -335,27 +377,89 @@ mod tests {
     }
 
     #[test]
-    fn enqueue_next_and_last_land_in_the_right_place() {
+    fn enqueue_next_and_last_land_in_the_user_queue() {
         let player = FakePlayer::new();
         let tracks = build_tracks();
-        pollster::block_on(player.load_queue(tracks[..2].to_vec(), 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            tracks[..2].to_vec(),
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
 
         let extra = tracks[4].clone();
         pollster::block_on(player.enqueue_next(vec![extra.clone()])).unwrap();
         let state = player.state();
-        assert_eq!(state.queue[1], extra);
+        assert_eq!(state.user_queue, vec![extra]);
+        assert_eq!(state.queue, tracks[..2], "the context is untouched");
         assert_eq!(state.queue_index, Some(0));
 
         let tail = tracks[5].clone();
         pollster::block_on(player.enqueue_last(vec![tail.clone()])).unwrap();
-        assert_eq!(player.state().queue.last(), Some(&tail));
+        assert_eq!(player.state().user_queue.last(), Some(&tail));
+    }
+
+    #[test]
+    fn the_user_queue_plays_before_the_rest_of_the_context() {
+        let player = FakePlayer::new();
+        let tracks = build_tracks();
+        pollster::block_on(player.load_queue(
+            tracks[..2].to_vec(),
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        let extra = tracks[4].clone();
+        pollster::block_on(player.enqueue_last(vec![extra.clone()])).unwrap();
+
+        pollster::block_on(player.next()).unwrap();
+        let state = player.state();
+        assert_eq!(state.current_track(), Some(&extra));
+        assert!(state.user_queue.is_empty(), "it is removed once played");
+        assert_eq!(
+            state.queue_index,
+            Some(0),
+            "the context has not advanced yet"
+        );
+
+        pollster::block_on(player.next()).unwrap();
+        assert_eq!(player.state().current_track(), Some(&tracks[1]));
+        assert_eq!(player.state().queue_index, Some(1));
+    }
+
+    #[test]
+    fn jump_to_user_queue_plays_that_entry() {
+        let player = FakePlayer::new();
+        let tracks = build_tracks();
+        pollster::block_on(player.load_queue(
+            tracks[..2].to_vec(),
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        pollster::block_on(player.enqueue_last(vec![tracks[3].clone(), tracks[4].clone()]))
+            .unwrap();
+
+        pollster::block_on(player.jump_to_user_queue(1)).unwrap();
+        let state = player.state();
+        assert_eq!(state.current_track(), Some(&tracks[4]));
+        assert!(state.user_queue.is_empty());
     }
 
     #[test]
     fn removing_the_playing_track_moves_onto_the_next_one() {
         let player = FakePlayer::new();
         let tracks = build_tracks();
-        pollster::block_on(player.load_queue(tracks[..3].to_vec(), 1, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            tracks[..3].to_vec(),
+            1,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
 
         pollster::block_on(player.remove_from_queue(1)).unwrap();
         let state = player.state();
@@ -367,7 +471,13 @@ mod tests {
     fn moving_and_jumping_keep_the_queue_consistent() {
         let player = FakePlayer::new();
         let tracks = build_tracks();
-        pollster::block_on(player.load_queue(tracks[..3].to_vec(), 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            tracks[..3].to_vec(),
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
 
         pollster::block_on(player.move_in_queue(0, 2)).unwrap();
         assert_eq!(player.state().queue_index, Some(2));
@@ -380,7 +490,8 @@ mod tests {
     #[test]
     fn clear_after_current_leaves_only_the_playing_track() {
         let player = FakePlayer::new();
-        pollster::block_on(player.load_queue(build_tracks(), 1, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(build_tracks(), 1, PlayContext::None, String::new()))
+            .unwrap();
         pollster::block_on(player.clear_queue_after_current()).unwrap();
         let state = player.state();
         assert_eq!(state.queue.len(), 2);
@@ -391,7 +502,8 @@ mod tests {
     fn shuffle_keeps_the_current_track_and_unshuffle_restores_the_order() {
         let player = FakePlayer::new();
         let tracks = build_tracks();
-        pollster::block_on(player.load_queue(tracks.clone(), 2, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(tracks.clone(), 2, PlayContext::None, String::new()))
+            .unwrap();
 
         pollster::block_on(player.set_shuffle(true)).unwrap();
         let shuffled = player.state();
@@ -412,7 +524,8 @@ mod tests {
         let player = FakePlayer::new();
         let tracks = build_tracks();
         let last = tracks.len() - 1;
-        pollster::block_on(player.load_queue(tracks, last, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(tracks, last, PlayContext::None, String::new()))
+            .unwrap();
 
         pollster::block_on(player.next()).unwrap();
         assert_eq!(player.state().queue_index, Some(last));
@@ -429,7 +542,8 @@ mod tests {
     fn subscribers_receive_state_after_mutation() {
         let player = FakePlayer::new();
         let receiver = player.subscribe();
-        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None, String::new()))
+            .unwrap();
         pollster::block_on(player.play()).unwrap();
 
         let mut last = None;

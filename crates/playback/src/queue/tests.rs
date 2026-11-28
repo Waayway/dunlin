@@ -34,6 +34,14 @@ fn ids(queue: &Queue) -> Vec<String> {
         .collect()
 }
 
+fn user_ids(queue: &Queue) -> Vec<String> {
+    queue
+        .user_queue()
+        .iter()
+        .map(|t| t.id.as_str().to_string())
+        .collect()
+}
+
 fn current_id(queue: &Queue) -> Option<String> {
     queue.current().map(|t| t.id.as_str().to_string())
 }
@@ -181,55 +189,226 @@ fn repeat_never_resurrects_an_emptied_queue() {
     assert!(q.peek_next().is_none());
 }
 
-// --- enqueue ---
+// --- user queue: order of play ---
 
 #[test]
-fn enqueue_next_inserts_right_after_the_current_track() {
+fn the_user_queue_plays_before_the_rest_of_the_context() {
     let mut q = Queue::new(tracks(), 0);
-    assert!(!q.enqueue_next(vec![track("new")]));
-    assert_eq!(ids(&q), ["t1", "new", "t2", "t3"]);
-    assert_eq!(q.index(), Some(0), "the current track must not move");
-}
+    q.enqueue_last(vec![track("u1"), track("u2")]);
+    assert_eq!(next_id(&q).as_deref(), Some("u1"));
 
-#[test]
-fn enqueue_next_changes_what_the_prefetch_should_have_pre_opened() {
-    let mut q = Queue::new(tracks(), 0);
-    let already_prefetched = next_id(&q);
-    assert_eq!(already_prefetched.as_deref(), Some("t2"));
-
-    q.enqueue_next(vec![track("jumped-the-line")]);
-    assert_ne!(
-        next_id(&q),
-        already_prefetched,
-        "an enqueue-next must invalidate a prefetch of the old next track"
+    assert_eq!(q.advance().unwrap().id, TrackId::new("u1"));
+    assert_eq!(next_id(&q).as_deref(), Some("u2"));
+    assert_eq!(q.advance().unwrap().id, TrackId::new("u2"));
+    // The user queue has drained: the context resumes exactly where it left off.
+    assert_eq!(next_id(&q).as_deref(), Some("t2"));
+    assert_eq!(q.advance().unwrap().id, TrackId::new("t2"));
+    assert_eq!(
+        q.index(),
+        Some(1),
+        "the context index only moves once resumed"
     );
-    assert_eq!(next_id(&q).as_deref(), Some("jumped-the-line"));
 }
 
 #[test]
-fn enqueue_last_appends_and_only_disturbs_the_prefetch_at_the_end_of_the_queue() {
+fn play_next_twice_keeps_the_second_one_first() {
     let mut q = Queue::new(tracks(), 0);
-    let before = next_id(&q);
-    q.enqueue_last(vec![track("tail")]);
-    assert_eq!(ids(&q), ["t1", "t2", "t3", "tail"]);
-    assert_eq!(next_id(&q), before, "nothing about 'next' changed");
-
-    let mut last = Queue::new(tracks(), 2);
-    assert_eq!(next_id(&last), None);
-    last.enqueue_last(vec![track("tail")]);
-    assert_eq!(next_id(&last).as_deref(), Some("tail"));
+    q.enqueue_next(vec![track("first-called")]);
+    q.enqueue_next(vec![track("second-called")]);
+    assert_eq!(user_ids(&q), ["second-called", "first-called"]);
+    assert_eq!(next_id(&q).as_deref(), Some("second-called"));
 }
 
 #[test]
-fn enqueueing_into_an_empty_queue_makes_the_first_track_current() {
-    for mut q in [Queue::default(), Queue::default()] {
-        assert!(q.enqueue_next(tracks()));
-        assert_eq!(q.index(), Some(0));
-        assert_eq!(current_id(&q).as_deref(), Some("t1"));
+fn add_to_queue_twice_appends_in_call_order() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a")]);
+    q.enqueue_last(vec![track("b")]);
+    assert_eq!(user_ids(&q), ["a", "b"]);
+}
+
+#[test]
+fn a_user_queue_track_is_removed_once_played_and_never_repeats() {
+    for mode in [RepeatMode::Off, RepeatMode::All, RepeatMode::One] {
+        let mut q = Queue::new(tracks(), 2);
+        q.set_repeat(mode);
+        q.enqueue_last(vec![track("u1")]);
+        assert_eq!(q.advance().unwrap().id, TrackId::new("u1"), "{mode:?}");
+        assert!(
+            user_ids(&q).is_empty(),
+            "{mode:?}: a played user-queue track must be removed"
+        );
+        // It must not come back around even under repeat.
+        assert_ne!(next_id(&q).as_deref(), Some("u1"), "{mode:?}");
     }
+}
+
+#[test]
+fn a_user_queue_track_still_plays_at_the_end_of_the_context_with_repeat_off() {
+    let mut q = Queue::new(tracks(), 2);
+    q.enqueue_last(vec![track("u1")]);
+    assert_eq!(
+        next_id(&q).as_deref(),
+        Some("u1"),
+        "the user queue plays even though the context has nothing left under repeat off"
+    );
+    assert_eq!(q.advance().unwrap().id, TrackId::new("u1"));
+    // The user queue is now empty and repeat is off at the context's last track: done.
+    assert!(q.advance().is_none());
+}
+
+#[test]
+fn a_user_queue_track_at_the_end_of_the_context_with_repeat_all_is_followed_by_the_wrap() {
+    let mut q = Queue::new(tracks(), 2);
+    q.set_repeat(RepeatMode::All);
+    q.enqueue_last(vec![track("u1")]);
+    assert_eq!(q.advance().unwrap().id, TrackId::new("u1"));
+    assert_eq!(
+        q.advance().unwrap().id,
+        TrackId::new("t1"),
+        "once the user queue drains, repeat-all wraps the context back to the start"
+    );
+    assert_eq!(q.index(), Some(0));
+}
+
+#[test]
+fn peek_next_prefers_the_user_queue_over_the_context() {
+    let mut q = Queue::new(tracks(), 0);
+    assert_eq!(next_id(&q).as_deref(), Some("t2"));
+    q.enqueue_last(vec![track("u1")]);
+    assert_eq!(next_id(&q).as_deref(), Some("u1"));
+}
+
+// --- user queue: editing ---
+
+#[test]
+fn removing_a_user_queue_entry_does_not_disturb_the_others() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a"), track("b"), track("c")]);
+    q.remove_from_user_queue(1);
+    assert_eq!(user_ids(&q), ["a", "c"]);
+}
+
+#[test]
+fn removing_a_user_queue_entry_out_of_range_is_a_no_op() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a")]);
+    q.remove_from_user_queue(9);
+    assert_eq!(user_ids(&q), ["a"]);
+}
+
+#[test]
+fn moving_in_the_user_queue_reorders_it() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a"), track("b"), track("c")]);
+    q.move_in_user_queue(2, 0);
+    assert_eq!(user_ids(&q), ["c", "a", "b"]);
+}
+
+#[test]
+fn clearing_the_user_queue_leaves_the_context_untouched() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a"), track("b")]);
+    q.clear_user_queue();
+    assert!(user_ids(&q).is_empty());
+    assert_eq!(ids(&q), ["t1", "t2", "t3"]);
+}
+
+#[test]
+fn jumping_into_the_user_queue_plays_that_entry_and_discards_the_ones_before_it() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a"), track("b"), track("c")]);
+    assert_eq!(q.jump_to_user_queue(1).unwrap().id, TrackId::new("b"));
+    assert_eq!(current_id(&q).as_deref(), Some("b"));
+    assert_eq!(
+        user_ids(&q),
+        ["c"],
+        "entries skipped over by the jump are gone, the rest still follow"
+    );
+}
+
+#[test]
+fn jumping_into_the_user_queue_out_of_range_is_a_no_op() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a")]);
+    assert!(q.jump_to_user_queue(5).is_none());
+    assert_eq!(user_ids(&q), ["a"]);
+}
+
+#[test]
+fn jumping_into_the_context_abandons_a_playing_user_queue_track() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("a")]);
+    q.advance();
+    assert_eq!(current_id(&q).as_deref(), Some("a"));
+
+    assert_eq!(q.jump_to(2).unwrap().id, TrackId::new("t3"));
+    assert_eq!(current_id(&q).as_deref(), Some("t3"));
+}
+
+#[test]
+fn previous_during_a_user_queue_track_returns_to_the_context_resume_point() {
+    let mut q = Queue::new(tracks(), 1);
+    q.enqueue_next(vec![track("a")]);
+    q.advance();
+    assert_eq!(current_id(&q).as_deref(), Some("a"));
+
+    assert_eq!(
+        q.move_to_previous().unwrap().id,
+        TrackId::new("t2"),
+        "previous should resume the context where the user queue interrupted it"
+    );
+    assert_eq!(
+        q.index(),
+        Some(1),
+        "the context index must not move further back"
+    );
+}
+
+#[test]
+fn removing_the_context_resume_point_does_not_interrupt_a_playing_user_queue_track() {
+    let mut q = Queue::new(tracks(), 1);
+    q.enqueue_next(vec![track("a")]);
+    q.advance();
+    assert_eq!(current_id(&q).as_deref(), Some("a"));
+
+    assert!(
+        !q.remove(1),
+        "removing the context's resume point must not report the current track as dropped"
+    );
+    assert_eq!(
+        current_id(&q).as_deref(),
+        Some("a"),
+        "playback is undisturbed"
+    );
+}
+
+#[test]
+fn shuffle_leaves_the_user_queue_alone() {
+    let mut q = Queue::new(many(10), 0);
+    q.enqueue_last(vec![track("u1"), track("u2")]);
+    q.set_shuffle(true, 0xfeed);
+    assert_eq!(user_ids(&q), ["u1", "u2"]);
+    q.set_shuffle(false, 0);
+    assert_eq!(user_ids(&q), ["u1", "u2"]);
+}
+
+#[test]
+fn enqueueing_into_a_truly_empty_queue_makes_the_first_track_current() {
+    let mut q = Queue::default();
+    assert!(q.enqueue_next(tracks()));
+    assert_eq!(
+        q.index(),
+        None,
+        "there is no context loaded, so the context index stays empty"
+    );
+    assert_eq!(current_id(&q).as_deref(), Some("t1"));
+    assert_eq!(user_ids(&q), ["t2", "t3"]);
+
     let mut q = Queue::default();
     assert!(q.enqueue_last(tracks()));
     assert_eq!(current_id(&q).as_deref(), Some("t1"));
+    assert_eq!(user_ids(&q), ["t2", "t3"]);
 }
 
 #[test]
@@ -238,9 +417,27 @@ fn enqueueing_nothing_is_a_no_op() {
     assert!(!q.enqueue_next(Vec::new()));
     assert!(!q.enqueue_last(Vec::new()));
     assert_eq!(ids(&q), ["t1", "t2", "t3"]);
+    assert!(user_ids(&q).is_empty());
 }
 
-// --- remove / move while playing ---
+#[test]
+fn loading_a_new_context_clears_the_user_queue() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("stale")]);
+    q.load(many(3), 0, 0);
+    assert!(user_ids(&q).is_empty());
+}
+
+#[test]
+fn restoring_a_queue_puts_the_user_queue_back_too() {
+    let mut q = Queue::default();
+    q.restore(tracks(), 1, vec![track("u1")], 0);
+    assert_eq!(q.index(), Some(1));
+    assert_eq!(user_ids(&q), ["u1"]);
+    assert_eq!(current_id(&q).as_deref(), Some("t2"));
+}
+
+// --- remove / move while playing (context) ---
 
 #[test]
 fn removing_a_track_before_the_current_one_keeps_playback_on_it() {
@@ -343,7 +540,7 @@ fn an_out_of_range_or_null_move_is_a_no_op() {
     assert_eq!(q.index(), Some(1));
 }
 
-// --- clear / jump ---
+// --- clear / jump (context) ---
 
 #[test]
 fn clear_after_current_keeps_the_current_track_only() {
@@ -352,6 +549,14 @@ fn clear_after_current_keeps_the_current_track_only() {
     assert_eq!(ids(&q), ["t0", "t1"]);
     assert_eq!(q.index(), Some(1));
     assert_eq!(next_id(&q), None);
+}
+
+#[test]
+fn clear_after_current_does_not_touch_the_user_queue() {
+    let mut q = Queue::new(many(5), 1);
+    q.enqueue_last(vec![track("u1")]);
+    q.clear_after_current();
+    assert_eq!(user_ids(&q), ["u1"]);
 }
 
 #[test]
@@ -478,18 +683,6 @@ fn loading_a_new_queue_while_shuffled_shuffles_it_too() {
         Some("t0"),
         "the requested start track must still be the one playing"
     );
-}
-
-#[test]
-fn tracks_enqueued_while_shuffled_survive_turning_shuffle_off() {
-    let mut q = Queue::new(tracks(), 0);
-    q.set_shuffle(true, 3);
-    q.enqueue_next(vec![track("added")]);
-    assert_eq!(next_id(&q).as_deref(), Some("added"));
-
-    q.set_shuffle(false, 0);
-    assert!(ids(&q).contains(&"added".to_string()));
-    assert_eq!(ids(&q).len(), 4);
 }
 
 #[test]

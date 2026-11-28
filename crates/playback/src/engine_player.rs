@@ -144,6 +144,7 @@ impl Player for EnginePlayer {
         tracks: Vec<Track>,
         start_index: usize,
         context: PlayContext,
+        context_title: String,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             let seed = queue_ops::seed();
@@ -152,9 +153,11 @@ impl Player for EnginePlayer {
                 crate::events::finish_current_listen(inner, position, self.reporter.as_ref());
                 // `load` keeps the shuffle setting and repeat mode: starting a new
                 // album with shuffle on shuffles that album rather than silently
-                // turning shuffle off.
+                // turning shuffle off. It also clears the user queue: a manual "play
+                // next" list belongs to the context it was built against.
                 inner.queue.load(tracks, start_index, seed);
                 inner.context = context;
+                inner.context_title = (!context_title.is_empty()).then_some(context_title);
                 inner.consecutive_failures = 0;
                 inner.prefetch_attempted_for_index = None;
                 inner.expecting_gapless_continue = false;
@@ -218,6 +221,8 @@ impl Player for EnginePlayer {
         tracks: Vec<Track>,
         start_index: usize,
         context: PlayContext,
+        context_title: String,
+        user_queue: Vec<Track>,
         position: TrackDuration,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
@@ -225,8 +230,11 @@ impl Player for EnginePlayer {
                 return Ok(());
             }
             self.hub.mutate(|inner| {
-                inner.queue.load(tracks, start_index, queue_ops::seed());
+                inner
+                    .queue
+                    .restore(tracks, start_index, user_queue, queue_ops::seed());
                 inner.context = context;
+                inner.context_title = (!context_title.is_empty()).then_some(context_title);
                 inner.state.position = position;
                 inner.state.status = PlaybackStatus::Paused;
                 // Nothing has been resolved or sent to the engine: the first `play()`
@@ -354,6 +362,22 @@ impl Player for EnginePlayer {
 
     fn set_repeat(&self, repeat: RepeatMode) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move { self.ops().set_repeat(repeat).await })
+    }
+
+    fn clear_user_queue(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().clear_user_queue().await })
+    }
+
+    fn remove_from_user_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().remove_from_user_queue(index).await })
+    }
+
+    fn move_in_user_queue(&self, from: usize, to: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().move_in_user_queue(from, to).await })
+    }
+
+    fn jump_to_user_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().jump_to_user_queue(index).await })
     }
 
     fn state(&self) -> PlayerState {
@@ -695,7 +719,13 @@ mod tests {
             FixtureResolver::default().with_fixture("t1", &path),
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 2)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         let state = wait_until(&player, Duration::from_secs(3), |s| {
             s.status == PlaybackStatus::Playing
         });
@@ -724,6 +754,7 @@ mod tests {
             vec![track("t1", 3), track("t2", 3)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         wait_until(&player, Duration::from_secs(3), |s| {
@@ -750,7 +781,13 @@ mod tests {
             FixtureResolver::default().with_fixture("t1", &path),
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 3)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 3)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         wait_until(&player, Duration::from_secs(3), |s| {
             s.status == PlaybackStatus::Playing
         });
@@ -778,7 +815,13 @@ mod tests {
             FixtureResolver::default().with_fixture("t1", &path),
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 6)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         let past_three = wait_until(&player, Duration::from_secs(6), |s| {
             s.position.as_secs() > 3
         });
@@ -825,6 +868,7 @@ mod tests {
             vec![track("t1", 1), track("t2", 1)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         let state = wait_until(&player, Duration::from_secs(5), |s| {
@@ -866,6 +910,7 @@ mod tests {
             vec![track("t1", 1), track("t2", 1), track("t3", 1)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         let state = wait_until(&player, Duration::from_secs(5), |s| {
@@ -906,6 +951,7 @@ mod tests {
             vec![track("t1", 6), track("t2", 1)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         // A 6s track is inside the 10s-remaining prefetch window from its first
@@ -929,9 +975,18 @@ mod tests {
                 .iter()
                 .map(|t| t.id.as_str())
                 .collect::<Vec<_>>(),
-            ["t1", "t3", "t2"]
+            ["t1", "t2"],
+            "enqueue_next goes to the user queue, not the context"
         );
         assert_eq!(state.queue_index, Some(0));
+        assert_eq!(
+            state
+                .user_queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["t3"]
+        );
 
         cleanup(&dir);
     }
@@ -961,6 +1016,7 @@ mod tests {
             vec![track("t1", 2), track("t2", 2)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         // A 2s track is inside the 10s-remaining prefetch window from its first
@@ -995,9 +1051,18 @@ mod tests {
                 .iter()
                 .map(|t| t.id.as_str())
                 .collect::<Vec<_>>(),
-            ["t1", "t3", "t2"]
+            ["t1", "t2"],
+            "enqueue_next goes to the user queue, not the context"
         );
         assert_eq!(state.queue_index, Some(0));
+        assert_eq!(
+            state
+                .user_queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["t3"]
+        );
 
         // The engine keeps exactly one pre-opened track, so applying the `QueueNext`
         // for t3 drops the t2 source, and `DashSource::drop` joins its fetch thread
@@ -1034,6 +1099,7 @@ mod tests {
             vec![track("t1", 6), track("t2", 6), track("t3", 6)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         wait_until(&player, Duration::from_secs(3), |s| {
@@ -1070,6 +1136,7 @@ mod tests {
             vec![track("t1", 6), track("t2", 6)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         wait_until(&player, Duration::from_secs(3), |s| {
@@ -1103,7 +1170,13 @@ mod tests {
             FixtureResolver::default().with_fixture("t1", &path),
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 6)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         wait_until(&player, Duration::from_secs(3), |s| {
             s.status == PlaybackStatus::Playing
         });
@@ -1132,6 +1205,7 @@ mod tests {
             vec![track("t1", 6), track("t2", 6), track("t3", 6)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         pollster::block_on(player.set_shuffle(true)).unwrap();
@@ -1146,7 +1220,13 @@ mod tests {
             "shuffling must leave the playing track in place"
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 6)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         let state = player.state();
         assert!(state.shuffle, "shuffle must survive loading a new queue");
         assert_eq!(state.repeat, RepeatMode::All);
@@ -1173,6 +1253,7 @@ mod tests {
             vec![track("t1", 6), track("t2", 6), track("t3", 6)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         pollster::block_on(player.clear_queue_after_current()).unwrap();
@@ -1200,6 +1281,7 @@ mod tests {
             vec![track("t1", 6), track("t2", 6), track("t3", 6)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         pollster::block_on(player.move_in_queue(0, 2)).unwrap();
@@ -1219,6 +1301,67 @@ mod tests {
     }
 
     #[test]
+    fn jumping_into_the_user_queue_plays_that_entry_and_keeps_the_context_resume_point() {
+        let dir = fixture_dir("jump-user-queue");
+        let path = dir.join("a.wav");
+        let path_u1 = dir.join("u1.wav");
+        let path_u2 = dir.join("u2.wav");
+        write_fixture(&path, 6.0, 440.0);
+        write_fixture(&path_u1, 6.0, 550.0);
+        write_fixture(&path_u2, 6.0, 660.0);
+
+        let sink = PacedSink::default();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default()
+                .with_fixture("t1", &path)
+                .with_fixture("u1", &path_u1)
+                .with_fixture("u2", &path_u2),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6), track("t2", 6)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+
+        pollster::block_on(player.enqueue_last(vec![track("u1", 6), track("u2", 6)])).unwrap();
+        pollster::block_on(player.jump_to_user_queue(1)).unwrap();
+
+        let state = player.state();
+        assert_eq!(
+            state.current_track().map(|t| t.id.as_str()),
+            Some("u2"),
+            "jumping to position 1 should play u2, discarding u1"
+        );
+        assert!(
+            state.user_queue.is_empty(),
+            "u1 was skipped over and u2 was taken out to play"
+        );
+        assert_eq!(
+            state
+                .queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["t1", "t2"],
+            "the context is untouched by a user-queue jump"
+        );
+        assert_eq!(
+            state.queue_index,
+            Some(0),
+            "still the context's resume point"
+        );
+
+        cleanup(&dir);
+    }
+
+    #[test]
     fn a_hi_res_dash_track_plays_through_the_player() {
         let server = crate::dash_fixture::DashFixtureServer::start();
         let player = player_with(
@@ -1226,7 +1369,13 @@ mod tests {
             FixtureResolver::default().with_dash("t1", server.stream()),
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 2)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         let state = wait_until(&player, Duration::from_secs(10), |s| {
             s.status == PlaybackStatus::Playing && s.position.as_secs() >= 1
         });
@@ -1259,6 +1408,7 @@ mod tests {
             vec![track("t1", 2), track("t2", 2)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         let state = wait_until(&player, Duration::from_secs(15), |s| {
@@ -1284,7 +1434,13 @@ mod tests {
             FixtureResolver::default().with_dash("t1", server.stream()),
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 2)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         wait_until(&player, Duration::from_secs(10), |s| {
             s.status == PlaybackStatus::Playing
         });
@@ -1317,6 +1473,7 @@ mod tests {
             vec![track("t1", 1), track("t2", 1), track("t3", 1)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         let state = wait_until(&player, Duration::from_secs(20), |s| {
@@ -1354,6 +1511,7 @@ mod tests {
             vec![track("t1", 1), track("t2", 1), track("t3", 1)],
             0,
             PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         let state = wait_until(&player, Duration::from_secs(20), |s| {
@@ -1386,7 +1544,13 @@ mod tests {
             FixtureResolver::default().with_fixture("t1", &path),
         );
 
-        pollster::block_on(player.load_queue(vec![track("t1", 2)], 0, PlayContext::None)).unwrap();
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
         wait_until(&player, Duration::from_secs(3), |s| {
             s.status == PlaybackStatus::Playing
         });

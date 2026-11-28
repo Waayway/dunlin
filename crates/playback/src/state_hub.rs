@@ -13,6 +13,7 @@ pub(crate) struct Inner {
     pub(crate) state: PlayerState,
     pub(crate) queue: Queue,
     pub(crate) context: PlayContext,
+    pub(crate) context_title: Option<String>,
     pub(crate) listen_tracker: Option<ListenTracker>,
     /// The quality/codec of the track currently loaded, as resolved (not yet confirmed
     /// by a `FormatChanged`) — combined with the last known sample rate/bit depth to
@@ -72,19 +73,23 @@ impl StateHub {
 
     /// Mutates `Inner` and broadcasts the resulting `PlayerState` snapshot to every
     /// subscriber, dropping any whose receiver has gone away. Always re-syncs
-    /// `state.queue`/`state.queue_index`/`state.shuffle`/`state.repeat` from `queue` and
-    /// `state.context` from `context` first, so nothing that mutates the internal
-    /// `Queue` or the context (`load_queue`, `next`,
-    /// `previous`, the queue edits in `queue_ops`, the event thread's gapless/
-    /// failed-track advances) has to remember to do it itself.
+    /// `state.queue`/`state.queue_index`/`state.user_queue`/`state.shuffle`/
+    /// `state.repeat` from `queue` and `state.context`/`state.context_title` from
+    /// `context`/`context_title` first, so nothing that mutates the internal `Queue` or
+    /// the context (`load_queue`, `next`, `previous`, the queue edits in `queue_ops`,
+    /// the event thread's gapless/failed-track advances) has to remember to do it
+    /// itself.
     pub(crate) fn mutate<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> R {
         let mut inner = self.lock();
         let result = f(&mut inner);
         inner.state.queue = inner.queue.tracks().to_vec();
         inner.state.queue_index = inner.queue.index();
+        inner.state.user_queue = inner.queue.user_queue().to_vec();
+        inner.state.current_user_track = inner.queue.current_user_track().cloned();
         inner.state.shuffle = inner.queue.shuffle();
         inner.state.repeat = inner.queue.repeat();
         inner.state.context = inner.context.clone();
+        inner.state.context_title = inner.context_title.clone();
         let snapshot = inner.state.clone();
         inner
             .subscribers

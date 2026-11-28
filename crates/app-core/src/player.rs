@@ -14,8 +14,21 @@ pub enum PlaybackStatus {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerState {
+    /// The remaining tracks of the context the queue was started from (the album,
+    /// playlist, artist, mix, search list, favorites list, ...), in play order. Does
+    /// **not** include the user queue — see `user_queue`. Shuffling only ever reorders
+    /// this list.
     pub queue: Vec<Track>,
     pub queue_index: Option<usize>,
+    /// Tracks the user added by hand ("Play next" / "Add to queue"), FIFO: these play
+    /// *before* the rest of `queue` and are removed the moment they have played (they
+    /// are never repeated, even under `RepeatMode::All`).
+    pub user_queue: Vec<Track>,
+    /// Set exactly when the currently-playing track came from `user_queue` rather than
+    /// from `queue[queue_index]` — `current_track()` prefers this, and `queue_index`
+    /// keeps pointing at the context track play will resume from once `user_queue`
+    /// drains.
+    pub current_user_track: Option<Track>,
     pub status: PlaybackStatus,
     pub position: TrackDuration,
     pub volume: f32,
@@ -28,18 +41,35 @@ pub struct PlayerState {
     /// The last transport/resolver/engine error, if any. Dismissible by the UI.
     pub error: Option<String>,
     /// Whether `queue` is in a shuffled order. The order it was loaded in is kept
-    /// internally, so turning shuffle off restores it (see `Player::set_shuffle`).
+    /// internally, so turning shuffle off restores it (see `Player::set_shuffle`). The
+    /// user queue is never shuffled.
     pub shuffle: bool,
     pub repeat: RepeatMode,
     /// What the queue was started from, as passed to `load_queue`. Carried in the
     /// snapshot so a consumer of `subscribe()` (the local play history) can record it
     /// without the player having to tell it separately.
     pub context: PlayContext,
+    /// A display name for `context` (e.g. "Battle Undertale", "Shayfer James") — what
+    /// the queue page's "Next from <title>" section heading reads. `None` for an empty
+    /// or context-less queue.
+    pub context_title: Option<String>,
 }
 
 impl PlayerState {
     pub fn current_track(&self) -> Option<&Track> {
-        self.queue_index.and_then(|index| self.queue.get(index))
+        self.current_user_track
+            .as_ref()
+            .or_else(|| self.queue_index.and_then(|index| self.queue.get(index)))
+    }
+
+    /// The total number of tracks still to play: the user queue plus the rest of the
+    /// context — what the player bar's `Queue (n)` button counts.
+    pub fn remaining_count(&self) -> usize {
+        self.user_queue.len()
+            + self
+                .queue
+                .len()
+                .saturating_sub(self.queue_index.map_or(self.queue.len(), |index| index + 1))
     }
 }
 
@@ -48,6 +78,8 @@ impl Default for PlayerState {
         Self {
             queue: Vec::new(),
             queue_index: None,
+            user_queue: Vec::new(),
+            current_user_track: None,
             status: PlaybackStatus::default(),
             position: TrackDuration::ZERO,
             volume: 1.0,
@@ -58,19 +90,24 @@ impl Default for PlayerState {
             shuffle: false,
             repeat: RepeatMode::default(),
             context: PlayContext::default(),
+            context_title: None,
         }
     }
 }
 
 /// Transport control over the current queue, plus a push stream of state snapshots.
 pub trait Player: Send + Sync {
-    /// `context` is what the queue was started from (album/playlist/search/...), passed
-    /// through unchanged to play reporting.
+    /// `context`/`context_title` are what the queue was started from
+    /// (album/playlist/search/...) and its display name; `context` is passed through
+    /// unchanged to play reporting, `context_title` is only for display (the queue
+    /// page's "Next from <title>" heading). Starting a new context clears the user
+    /// queue — a manual "play next" list belongs to the context it was built against.
     fn load_queue(
         &self,
         tracks: Vec<Track>,
         start_index: usize,
         context: PlayContext,
+        context_title: String,
     ) -> BoxFuture<'_, Result<(), CoreError>>;
     /// Puts a saved queue back, **paused and unresolved**: no stream is fetched and
     /// nothing is sent to the audio device, so restoring at startup costs no network
@@ -79,11 +116,14 @@ pub trait Player: Send + Sync {
     /// Separate from `load_queue` because `load_queue` means "the user picked this, play
     /// it"; this means "this is where you were". Defaulted to `load_queue`'s behaviour
     /// minus the position for implementations with nothing to be lazy about.
+    #[allow(clippy::too_many_arguments)]
     fn restore_queue(
         &self,
         tracks: Vec<Track>,
         start_index: usize,
         context: PlayContext,
+        context_title: String,
+        user_queue: Vec<Track>,
         position: TrackDuration,
     ) -> BoxFuture<'_, Result<(), CoreError>>;
 
@@ -94,26 +134,41 @@ pub trait Player: Send + Sync {
     fn seek(&self, position: TrackDuration) -> BoxFuture<'_, Result<(), CoreError>>;
     fn set_volume(&self, volume: f32) -> BoxFuture<'_, Result<(), CoreError>>;
 
-    /// Inserts `tracks` directly after the current one. With an empty queue this
-    /// behaves like `load_queue` (the tracks become the queue and start playing),
-    /// since "play next" with nothing playing has no other sensible meaning.
+    /// Inserts `tracks` at the **front** of the user queue, so they play right after
+    /// the current track and ahead of anything already in it — a second "Play next"
+    /// ends up ahead of the first. With nothing playing at all this behaves like
+    /// `load_queue` (there is no "next" to insert before).
     fn enqueue_next(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>>;
-    /// Appends `tracks` to the end of the queue (same empty-queue behaviour as
+    /// Appends `tracks` to the **end** of the user queue (same empty-queue behaviour as
     /// `enqueue_next`).
     fn enqueue_last(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>>;
-    /// Drops the queue entry at `index`; out-of-range indices are a no-op. Removing
-    /// the track that is playing moves playback onto whatever takes its place.
+    /// Drops the **context** queue entry at `index`; out-of-range indices are a no-op.
+    /// Removing the track that is playing moves playback onto whatever takes its place
+    /// (a user-queue track if any are pending, otherwise the next context track).
     fn remove_from_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>>;
-    /// Reorders the queue, keeping playback on the same track it was on.
+    /// Reorders the **context** queue, keeping playback on the same track it was on.
     fn move_in_queue(&self, from: usize, to: usize) -> BoxFuture<'_, Result<(), CoreError>>;
-    /// Drops everything after the current track, which keeps playing.
+    /// Drops everything after the current track in the **context** queue (the user
+    /// queue is untouched), which keeps playing.
     fn clear_queue_after_current(&self) -> BoxFuture<'_, Result<(), CoreError>>;
-    /// Starts playing the queue entry at `index`; out-of-range indices are a no-op.
+    /// Starts playing the **context** queue entry at `index`; out-of-range indices are
+    /// a no-op.
     fn jump_to(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>>;
-    /// Shuffles the pending queue (the current track stays put, at the front of the
-    /// new order) or restores the order the queue was loaded in.
+    /// Shuffles the pending **context** queue (the current track stays put, at the
+    /// front of the new order) or restores the order it was loaded in. The user queue
+    /// is never shuffled.
     fn set_shuffle(&self, shuffle: bool) -> BoxFuture<'_, Result<(), CoreError>>;
     fn set_repeat(&self, repeat: RepeatMode) -> BoxFuture<'_, Result<(), CoreError>>;
+
+    /// Empties the user queue, leaving the context queue untouched.
+    fn clear_user_queue(&self) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Drops the user-queue entry at `index`; out-of-range indices are a no-op.
+    fn remove_from_user_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Reorders the user queue.
+    fn move_in_user_queue(&self, from: usize, to: usize) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Starts playing the user-queue entry at `index` right now (it is removed from the
+    /// user queue, same as if it had played normally); out-of-range indices are a no-op.
+    fn jump_to_user_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>>;
 
     /// A snapshot of the current state.
     fn state(&self) -> PlayerState;

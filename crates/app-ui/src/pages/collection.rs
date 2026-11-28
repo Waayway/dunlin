@@ -155,6 +155,7 @@ impl AppShell {
                         data.favorite_tracks.clone(),
                         index,
                         PlayContext::Favorites,
+                        "Favorites".to_string(),
                         cx,
                     ));
                 }

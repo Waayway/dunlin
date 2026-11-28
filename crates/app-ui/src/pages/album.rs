@@ -56,6 +56,7 @@ impl AppShell {
                 tracks.clone(),
                 index,
                 context.clone(),
+                detail.album.title.clone(),
                 cx,
             ));
         }

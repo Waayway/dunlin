@@ -417,6 +417,7 @@ mod tests {
             app_fakes::build_tracks(),
             0,
             app_core::PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         pollster::block_on(player.play()).unwrap();

@@ -18,6 +18,7 @@ pub(crate) enum TrackRowClick {
         tracks: Vec<Track>,
         index: usize,
         context: PlayContext,
+        context_title: String,
     },
     JumpInQueue(usize),
 }
@@ -42,6 +43,7 @@ impl TrackRowOptions {
         tracks: Vec<Track>,
         index: usize,
         context: PlayContext,
+        context_title: impl Into<String>,
     ) -> Self {
         Self {
             key: track.id.as_str().to_string(),
@@ -49,6 +51,7 @@ impl TrackRowOptions {
                 tracks,
                 index,
                 context,
+                context_title: context_title.into(),
             },
             trailing: Vec::new(),
             highlight: false,
@@ -58,9 +61,10 @@ impl TrackRowOptions {
 
 impl AppShell {
     /// A single clickable track row. Clicking it loads `tracks` into the player, starting at
-    /// `index`, so Next/Previous move through the same list the row came from. `context` is
-    /// what that queue is being started from (album/playlist/search/...), passed straight
-    /// through to `Player::load_queue` for play reporting.
+    /// `index`, so Next/Previous move through the same list the row came from. `context`/
+    /// `context_title` are what that queue is being started from (album/playlist/search/...)
+    /// and its display name, passed straight through to `Player::load_queue`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn track_row(
         &mut self,
         theme: &Theme,
@@ -68,12 +72,13 @@ impl AppShell {
         tracks: Vec<Track>,
         index: usize,
         context: PlayContext,
+        context_title: String,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         self.track_row_with(
             theme,
             track,
-            TrackRowOptions::play_from(track, tracks, index, context),
+            TrackRowOptions::play_from(track, tracks, index, context, context_title),
             cx,
         )
     }
@@ -135,7 +140,8 @@ impl AppShell {
                         tracks,
                         index,
                         context,
-                    } => this.play_track_now(tracks, index, context, cx),
+                        context_title,
+                    } => this.play_track_now(tracks, index, context, context_title, cx),
                     TrackRowClick::JumpInQueue(index) => this.dispatch_queue_jump(index, cx),
                 }),
             )

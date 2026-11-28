@@ -98,6 +98,41 @@ impl Ops<'_> {
         Ok(())
     }
 
+    pub(crate) async fn clear_user_queue(&self) -> Result<(), CoreError> {
+        self.edit(Queue::clear_user_queue).await;
+        Ok(())
+    }
+
+    pub(crate) async fn remove_from_user_queue(&self, index: usize) -> Result<(), CoreError> {
+        self.edit(|queue| queue.remove_from_user_queue(index)).await;
+        Ok(())
+    }
+
+    pub(crate) async fn move_in_user_queue(&self, from: usize, to: usize) -> Result<(), CoreError> {
+        self.edit(|queue| queue.move_in_user_queue(from, to)).await;
+        Ok(())
+    }
+
+    /// Like [`Self::jump_to`], but for the user queue: the entry becomes current right
+    /// away (and is removed from it, same as if it had played normally).
+    pub(crate) async fn jump_to_user_queue(&self, index: usize) -> Result<(), CoreError> {
+        let track = self.hub.mutate(|inner| {
+            let track = inner.queue.jump_to_user_queue(index).cloned();
+            if track.is_some() {
+                let position = inner.state.position;
+                finish_current_listen(inner, position, self.reporter);
+                inner.expecting_gapless_continue = false;
+                inner.pending_next = None;
+                inner.prefetch_attempted_for_index = None;
+            }
+            track
+        });
+        match track {
+            Some(track) => self.load(track).await,
+            None => Ok(()),
+        }
+    }
+
     /// Applies `edit` to the queue and then redoes the gapless prefetch when the edit
     /// changed which track comes next *after* a `QueueNext` had already been sent for
     /// the old one. The engine holds exactly one pre-opened track, so a fresh

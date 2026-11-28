@@ -75,7 +75,13 @@ impl AppShell {
                 track,
                 TrackRowOptions {
                     trailing: vec![remove],
-                    ..TrackRowOptions::play_from(track, tracks.clone(), index, context.clone())
+                    ..TrackRowOptions::play_from(
+                        track,
+                        tracks.clone(),
+                        index,
+                        context.clone(),
+                        detail.playlist.name.clone(),
+                    )
                 },
                 cx,
             ));

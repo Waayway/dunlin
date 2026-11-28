@@ -329,8 +329,8 @@ macro_rules! ok {
 }
 
 impl Player for SnapshotPlayer {
-    ok!(load_queue(Vec<Track>, usize, PlayContext));
-    ok!(restore_queue(Vec<Track>, usize, PlayContext, TrackDuration));
+    ok!(load_queue(Vec<Track>, usize, PlayContext, String));
+    ok!(restore_queue(Vec<Track>, usize, PlayContext, String, Vec<Track>, TrackDuration));
     ok!(play());
     ok!(pause());
     ok!(next());
@@ -345,6 +345,10 @@ impl Player for SnapshotPlayer {
     ok!(set_shuffle(bool));
     ok!(set_repeat(RepeatMode));
     ok!(move_in_queue(usize, usize));
+    ok!(clear_user_queue());
+    ok!(remove_from_user_queue(usize));
+    ok!(move_in_user_queue(usize, usize));
+    ok!(jump_to_user_queue(usize));
 
     fn state(&self) -> PlayerState {
         self.lock_state().clone()

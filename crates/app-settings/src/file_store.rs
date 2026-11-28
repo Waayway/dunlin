@@ -290,6 +290,8 @@ mod tests {
             position_secs: 12,
             context: "album".to_string(),
             context_id: Some("al1".to_string()),
+            context_title: Some("Album".to_string()),
+            user_queue: Vec::new(),
         };
         store.save_queue(&snapshot).unwrap();
         assert_eq!(store.load_queue(), Some(snapshot));

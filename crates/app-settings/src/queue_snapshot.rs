@@ -71,8 +71,14 @@ impl SnapshotTrack {
 /// rewritten every few seconds.
 pub const MAX_SNAPSHOT_TRACKS: usize = 500;
 
-/// The queue to come back to at startup: what was in it, where the playhead was, and
-/// what it was started from (so play reporting still attributes the listen correctly).
+/// The current snapshot format. v1 had no `context_title`/`user_queue`; both are
+/// `#[serde(default)]` so a v1 file on disk still loads cleanly (an empty user queue
+/// and no title, rather than a refused file — see `migrate_v1_keeps_loading`).
+pub const CURRENT_VERSION: u32 = 2;
+
+/// The queue to come back to at startup: what was in it, where the playhead was, what
+/// it was started from (so play reporting still attributes the listen correctly), its
+/// display title, and the user queue pending ahead of the rest of the context.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QueueSnapshot {
     pub version: u32,
@@ -84,16 +90,26 @@ pub struct QueueSnapshot {
     pub context: String,
     #[serde(default)]
     pub context_id: Option<String>,
+    /// Added in v2. A v1 file has none, so `None` — the restored queue just shows no
+    /// "Next from <title>" heading until it plays and gets a fresh title.
+    #[serde(default)]
+    pub context_title: Option<String>,
+    /// Added in v2. A v1 file predates the user queue entirely, so empty is the correct
+    /// reading of it, not a loss of data.
+    #[serde(default)]
+    pub user_queue: Vec<SnapshotTrack>,
 }
 
 impl QueueSnapshot {
     /// Builds a snapshot, or `None` when there is nothing worth restoring (an empty
-    /// queue, or one whose playhead is nowhere).
+    /// queue and user queue both, or a context whose playhead is nowhere).
     pub fn capture(
         tracks: &[Track],
         index: Option<usize>,
         position: TrackDuration,
         context: &PlayContext,
+        context_title: Option<&str>,
+        user_queue: &[Track],
     ) -> Option<Self> {
         let index = index?;
         if tracks.is_empty() || index >= tracks.len() {
@@ -105,7 +121,7 @@ impl QueueSnapshot {
         let end = (start + MAX_SNAPSHOT_TRACKS).min(tracks.len());
         let (context, context_id) = context_tag(context);
         Some(Self {
-            version: 1,
+            version: CURRENT_VERSION,
             tracks: tracks[start..end]
                 .iter()
                 .map(SnapshotTrack::from_track)
@@ -114,11 +130,20 @@ impl QueueSnapshot {
             position_secs: position.as_secs(),
             context,
             context_id,
+            context_title: context_title.map(str::to_string),
+            user_queue: user_queue.iter().map(SnapshotTrack::from_track).collect(),
         })
     }
 
     pub fn to_tracks(&self) -> Vec<Track> {
         self.tracks.iter().map(SnapshotTrack::to_track).collect()
+    }
+
+    pub fn to_user_queue_tracks(&self) -> Vec<Track> {
+        self.user_queue
+            .iter()
+            .map(SnapshotTrack::to_track)
+            .collect()
     }
 
     /// The index to resume at, clamped into the tracks actually restored.
@@ -201,15 +226,19 @@ mod tests {
     }
 
     #[test]
-    fn capture_keeps_the_playhead_and_its_context() {
+    fn capture_keeps_the_playhead_its_context_and_the_user_queue() {
         let tracks = vec![track("t1"), track("t2"), track("t3")];
+        let user_queue = vec![track("u1")];
         let snapshot = QueueSnapshot::capture(
             &tracks,
             Some(1),
             TrackDuration::from_secs(42),
             &PlayContext::Album(AlbumId::new("album-9")),
+            Some("Battle Undertale"),
+            &user_queue,
         )
         .unwrap();
+        assert_eq!(snapshot.version, CURRENT_VERSION);
         assert_eq!(snapshot.tracks.len(), 3);
         assert_eq!(snapshot.safe_index(), 1);
         assert_eq!(snapshot.position().as_secs(), 42);
@@ -217,18 +246,38 @@ mod tests {
             snapshot.play_context(),
             PlayContext::Album(AlbumId::new("album-9"))
         );
+        assert_eq!(snapshot.context_title.as_deref(), Some("Battle Undertale"));
         assert_eq!(snapshot.to_tracks()[1].id, TrackId::new("t2"));
+        assert_eq!(snapshot.to_user_queue_tracks()[0].id, TrackId::new("u1"));
     }
 
     #[test]
     fn nothing_is_captured_for_an_empty_or_unstarted_queue() {
         let position = TrackDuration::ZERO;
-        assert!(QueueSnapshot::capture(&[], Some(0), position, &PlayContext::None).is_none());
         assert!(
-            QueueSnapshot::capture(&[track("t1")], None, position, &PlayContext::None).is_none()
+            QueueSnapshot::capture(&[], Some(0), position, &PlayContext::None, None, &[]).is_none()
         );
         assert!(
-            QueueSnapshot::capture(&[track("t1")], Some(9), position, &PlayContext::None).is_none()
+            QueueSnapshot::capture(
+                &[track("t1")],
+                None,
+                position,
+                &PlayContext::None,
+                None,
+                &[]
+            )
+            .is_none()
+        );
+        assert!(
+            QueueSnapshot::capture(
+                &[track("t1")],
+                Some(9),
+                position,
+                &PlayContext::None,
+                None,
+                &[]
+            )
+            .is_none()
         );
     }
 
@@ -240,6 +289,8 @@ mod tests {
             Some(900),
             TrackDuration::ZERO,
             &PlayContext::Search,
+            None,
+            &[],
         )
         .unwrap();
         assert_eq!(snapshot.tracks.len(), MAX_SNAPSHOT_TRACKS);
@@ -262,9 +313,15 @@ mod tests {
             PlayContext::Favorites,
             PlayContext::None,
         ] {
-            let snapshot =
-                QueueSnapshot::capture(&[track("t1")], Some(0), TrackDuration::ZERO, &context)
-                    .unwrap();
+            let snapshot = QueueSnapshot::capture(
+                &[track("t1")],
+                Some(0),
+                TrackDuration::ZERO,
+                &context,
+                None,
+                &[],
+            )
+            .unwrap();
             assert_eq!(snapshot.play_context(), context);
         }
     }
@@ -276,12 +333,45 @@ mod tests {
             Some(1),
             TrackDuration::from_secs(7),
             &PlayContext::Playlist(PlaylistId::new("p1")),
+            Some("Focus"),
+            &[track("u1")],
         )
         .unwrap();
         let text = serde_json::to_string(&snapshot).unwrap();
         assert_eq!(
             serde_json::from_str::<QueueSnapshot>(&text).unwrap(),
             snapshot
+        );
+    }
+
+    /// A v1 file (written before `context_title`/`user_queue` existed) must still load:
+    /// the two new fields default to "nothing to restore" rather than refusing the file.
+    #[test]
+    fn migrate_v1_keeps_loading() {
+        let v1_json = serde_json::json!({
+            "version": 1,
+            "tracks": [{
+                "id": "t1",
+                "title": "Title t1",
+                "artist_id": "artist-1",
+                "artist_name": "Artist",
+                "album_id": "album-1",
+                "album_title": "Album",
+                "duration_secs": 210,
+            }],
+            "index": 0,
+            "position_secs": 12,
+            "context": "album",
+            "context_id": "album-9",
+        });
+        let snapshot: QueueSnapshot = serde_json::from_value(v1_json).unwrap();
+        assert_eq!(snapshot.version, 1);
+        assert_eq!(snapshot.context_title, None);
+        assert!(snapshot.user_queue.is_empty());
+        assert_eq!(snapshot.to_tracks()[0].id, TrackId::new("t1"));
+        assert_eq!(
+            snapshot.play_context(),
+            PlayContext::Album(AlbumId::new("album-9"))
         );
     }
 
@@ -294,6 +384,8 @@ mod tests {
             position_secs: 0,
             context: "none".to_string(),
             context_id: None,
+            context_title: None,
+            user_queue: Vec::new(),
         };
         assert_eq!(snapshot.safe_index(), 0);
     }

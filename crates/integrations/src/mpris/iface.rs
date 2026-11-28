@@ -99,6 +99,7 @@ mod tests {
             app_fakes::build_tracks(),
             0,
             app_core::PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         let (sender, receiver) = sync_channel(4);

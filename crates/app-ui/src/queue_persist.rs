@@ -21,17 +21,31 @@ use crate::app::AppShell;
 /// file every 250 ms.
 const POSITION_GRANULARITY_SECS: u64 = 5;
 
+/// What is worth writing a snapshot over: the context queue's track ids and position
+/// within it, the user queue's track ids, and the position bucket.
+type DedupKey = (
+    Vec<app_core::TrackId>,
+    Option<usize>,
+    Vec<app_core::TrackId>,
+    u64,
+);
+
 pub(crate) fn spawn(services: &Services, settings: &Arc<SettingsHub>, cx: &mut Context<AppShell>) {
     let receiver = services.player.subscribe();
     let settings = settings.clone();
     let (tx, mut rx) = futures_channel::mpsc::unbounded();
     std::thread::spawn(move || {
-        let mut last: Option<(Vec<app_core::TrackId>, Option<usize>, u64)> = None;
+        let mut last: Option<DedupKey> = None;
         while let Ok(state) = receiver.recv() {
             let ids: Vec<app_core::TrackId> =
                 state.queue.iter().map(|track| track.id.clone()).collect();
+            let user_ids: Vec<app_core::TrackId> = state
+                .user_queue
+                .iter()
+                .map(|track| track.id.clone())
+                .collect();
             let bucket = state.position.as_secs() / POSITION_GRANULARITY_SECS;
-            let key = (ids, state.queue_index, bucket);
+            let key = (ids, state.queue_index, user_ids, bucket);
             if last.as_ref() == Some(&key) {
                 continue;
             }
@@ -57,6 +71,8 @@ pub(crate) fn spawn(services: &Services, settings: &Arc<SettingsHub>, cx: &mut C
                 state.queue_index,
                 state.position,
                 &state.context,
+                state.context_title.as_deref(),
+                &state.user_queue,
             ) {
                 Some(snapshot) => {
                     let _ = settings.save_queue(&snapshot);

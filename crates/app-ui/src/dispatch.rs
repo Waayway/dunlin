@@ -124,12 +124,16 @@ impl AppShell {
         tracks: Vec<Track>,
         index: usize,
         context: PlayContext,
+        context_title: impl Into<String>,
         cx: &mut Context<Self>,
     ) {
         self.player_error_dismissed = None;
+        let context_title = context_title.into();
         let player = self.services.player.clone();
         let step: BoxFuture<'static, ()> = Box::pin(async move {
-            let _ = player.load_queue(tracks, index, context).await;
+            let _ = player
+                .load_queue(tracks, index, context, context_title)
+                .await;
             let _ = player.play().await;
         });
         self.run_background_steps(vec![step], cx);

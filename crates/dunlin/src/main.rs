@@ -209,6 +209,8 @@ fn restore_saved_queue(services: &Services, settings: &SettingsHub) {
         tracks,
         snapshot.safe_index(),
         snapshot.play_context(),
+        snapshot.context_title.clone().unwrap_or_default(),
+        snapshot.to_user_queue_tracks(),
         snapshot.position(),
     ));
 }

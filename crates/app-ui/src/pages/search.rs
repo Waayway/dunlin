@@ -43,6 +43,7 @@ impl AppShell {
                         results.tracks.clone(),
                         index,
                         app_core::PlayContext::Search,
+                        "Search results".to_string(),
                         cx,
                     ));
                 }

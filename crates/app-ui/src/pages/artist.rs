@@ -67,6 +67,7 @@ impl AppShell {
                 top_tracks.clone(),
                 index,
                 context.clone(),
+                detail.artist.name.clone(),
                 cx,
             ));
         }

@@ -3,9 +3,10 @@ use app_core::{PlayerState, RepeatMode, Track, TrackDuration};
 /// The queue edits `FakePlayer` offers, as plain functions over a `PlayerState` plus
 /// the order it had before shuffle was turned on. `playback`'s real `Queue` cannot be
 /// reused here (that crate already dev-depends on this one, so depending back would be
-/// a cycle), so this mirrors its rules — current track first when shuffling, the loaded
-/// order restored when unshuffling, the index following the track that is playing —
-/// in the few lines the fake needs.
+/// a cycle), so this mirrors its rules — the user queue plays before the rest of the
+/// context and is removed once played, current track first when shuffling the context,
+/// the loaded order restored when unshuffling, the index following the track that is
+/// playing — in the few lines the fake needs.
 pub(crate) struct Edit<'a> {
     pub(crate) state: &'a mut PlayerState,
     /// `Some` exactly while shuffle is on.
@@ -18,36 +19,88 @@ impl Edit<'_> {
         *self.unshuffled = None;
         self.state.queue_index = (!tracks.is_empty()).then(|| start_index.min(tracks.len() - 1));
         self.state.queue = tracks;
+        self.state.user_queue.clear();
+        self.state.current_user_track = None;
         self.state.position = TrackDuration::ZERO;
         if shuffled {
             self.shuffle_on();
         }
     }
 
-    pub(crate) fn enqueue_next(&mut self, tracks: Vec<Track>) {
+    pub(crate) fn restore(
+        &mut self,
+        tracks: Vec<Track>,
+        start_index: usize,
+        user_queue: Vec<Track>,
+    ) {
+        self.load(tracks, start_index);
+        self.state.user_queue = user_queue;
+    }
+
+    /// Inserts `tracks` at the front of the user queue (or starts them immediately when
+    /// nothing is playing at all).
+    pub(crate) fn enqueue_next(&mut self, mut tracks: Vec<Track>) -> bool {
         if tracks.is_empty() {
-            return;
+            return false;
         }
-        match self.state.queue_index {
-            Some(index) => self.insert_at(index + 1, tracks),
-            None => {
-                self.insert_at(0, tracks);
-                self.state.queue_index = Some(0);
-            }
+        if self.state.current_track().is_none() {
+            let first = tracks.remove(0);
+            self.state.user_queue.splice(0..0, tracks);
+            self.state.current_user_track = Some(first);
+            self.state.position = TrackDuration::ZERO;
+            return true;
+        }
+        self.state.user_queue.splice(0..0, tracks);
+        false
+    }
+
+    /// Appends `tracks` to the end of the user queue. Same return value as
+    /// [`Self::enqueue_next`].
+    pub(crate) fn enqueue_last(&mut self, mut tracks: Vec<Track>) -> bool {
+        if tracks.is_empty() {
+            return false;
+        }
+        if self.state.current_track().is_none() {
+            let first = tracks.remove(0);
+            self.state.user_queue.extend(tracks);
+            self.state.current_user_track = Some(first);
+            self.state.position = TrackDuration::ZERO;
+            return true;
+        }
+        self.state.user_queue.extend(tracks);
+        false
+    }
+
+    pub(crate) fn clear_user_queue(&mut self) {
+        self.state.user_queue.clear();
+    }
+
+    pub(crate) fn remove_from_user_queue(&mut self, index: usize) {
+        if index < self.state.user_queue.len() {
+            self.state.user_queue.remove(index);
         }
     }
 
-    pub(crate) fn enqueue_last(&mut self, tracks: Vec<Track>) {
-        if tracks.is_empty() {
+    pub(crate) fn move_in_user_queue(&mut self, from: usize, to: usize) {
+        let len = self.state.user_queue.len();
+        if from >= len || to >= len || from == to {
             return;
         }
-        let at = self.state.queue.len();
-        self.insert_at(at, tracks);
-        if self.state.queue_index.is_none() {
-            self.state.queue_index = Some(0);
-        }
+        let track = self.state.user_queue.remove(from);
+        self.state.user_queue.insert(to, track);
     }
 
+    pub(crate) fn jump_to_user_queue(&mut self, index: usize) {
+        if index >= self.state.user_queue.len() {
+            return;
+        }
+        let taken: Vec<Track> = self.state.user_queue.drain(0..=index).collect();
+        self.state.current_user_track = taken.into_iter().next_back();
+        self.state.position = TrackDuration::ZERO;
+    }
+
+    /// Removes the context entry at `index` (out of range: a no-op). Never interrupts a
+    /// user-queue track that is actually playing.
     pub(crate) fn remove(&mut self, index: usize) {
         if index >= self.state.queue.len() {
             return;
@@ -67,7 +120,9 @@ impl Edit<'_> {
             self.state.queue_index = Some(current - 1);
         } else if index == current {
             self.state.queue_index = Some(current.min(self.state.queue.len() - 1));
-            self.state.position = TrackDuration::ZERO;
+            if self.state.current_user_track.is_none() {
+                self.state.position = TrackDuration::ZERO;
+            }
         }
     }
 
@@ -91,6 +146,8 @@ impl Edit<'_> {
         }
     }
 
+    /// Drops everything in the context after the current track; the user queue is
+    /// untouched.
     pub(crate) fn clear_after_current(&mut self) {
         match self.state.queue_index {
             Some(current) => self.state.queue.truncate(current + 1),
@@ -102,16 +159,26 @@ impl Edit<'_> {
         }
     }
 
+    /// Jumps within the context, abandoning a playing user-queue track without
+    /// marking it played.
     pub(crate) fn jump_to(&mut self, index: usize) {
         if index < self.state.queue.len() {
             self.state.queue_index = Some(index);
+            self.state.current_user_track = None;
             self.state.position = TrackDuration::ZERO;
         }
     }
 
-    /// Advances as an explicit skip would: `RepeatMode::One` is ignored (a skip should
-    /// reach a different track), the end wraps whenever repeat is on at all.
+    /// Advances as an explicit skip would: a pending user-queue track always goes next;
+    /// otherwise `RepeatMode::One` is ignored (a skip should reach a different track),
+    /// and the end wraps whenever repeat is on at all.
     pub(crate) fn skip_next(&mut self) {
+        if !self.state.user_queue.is_empty() {
+            self.state.current_user_track = Some(self.state.user_queue.remove(0));
+            self.state.position = TrackDuration::ZERO;
+            return;
+        }
+        self.state.current_user_track = None;
         let Some(current) = self.state.queue_index else {
             return;
         };
@@ -125,7 +192,13 @@ impl Edit<'_> {
         self.state.position = TrackDuration::ZERO;
     }
 
+    /// A user-queue track playing never gets "played again": previous instead returns
+    /// to the context track it interrupted, without moving further back into it.
     pub(crate) fn previous(&mut self) {
+        if self.state.current_user_track.take().is_some() {
+            self.state.position = TrackDuration::ZERO;
+            return;
+        }
         let Some(current) = self.state.queue_index else {
             return;
         };
@@ -165,19 +238,17 @@ impl Edit<'_> {
         let Some(unshuffled) = self.unshuffled.take() else {
             return;
         };
-        let playing = self.state.current_track().map(|track| track.id.clone());
+        // The context track to re-find — never the user-queue track that might
+        // actually be playing, which would not appear in `unshuffled` at all.
+        let playing = self
+            .state
+            .queue_index
+            .and_then(|index| self.state.queue.get(index))
+            .map(|track| track.id.clone());
         self.state.queue = unshuffled;
         self.state.queue_index = playing
             .and_then(|id| self.state.queue.iter().position(|track| track.id == id))
             .or_else(|| (!self.state.queue.is_empty()).then_some(0));
-    }
-
-    fn insert_at(&mut self, at: usize, tracks: Vec<Track>) {
-        if let Some(unshuffled) = self.unshuffled.as_mut() {
-            unshuffled.extend(tracks.iter().cloned());
-        }
-        let at = at.min(self.state.queue.len());
-        self.state.queue.splice(at..at, tracks);
     }
 }
 

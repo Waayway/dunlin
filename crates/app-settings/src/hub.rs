@@ -237,6 +237,8 @@ mod tests {
             position_secs: 5,
             context: "none".to_string(),
             context_id: None,
+            context_title: None,
+            user_queue: Vec::new(),
         };
         hub.save_queue(&snapshot).unwrap();
         assert_eq!(hub.saved_queue(), Some(snapshot));
@@ -271,6 +273,8 @@ mod tests {
             Some(0),
             TrackDuration::from_secs(30),
             &PlayContext::Album(app_core::AlbumId::new("al1")),
+            Some("Album"),
+            &[],
         )
         .unwrap();
         hub.save_queue(&snapshot).unwrap();

@@ -149,7 +149,7 @@ impl AppShell {
             // A replay starts a one-track queue with no context: it was not started from
             // an album or a playlist, it was started from a history row.
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.play_track_now(vec![replay.to_track()], 0, PlayContext::None, cx);
+                this.play_track_now(vec![replay.to_track()], 0, PlayContext::None, "", cx);
             }))
             .child(cover)
             .child(

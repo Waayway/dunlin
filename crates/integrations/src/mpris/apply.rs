@@ -30,6 +30,7 @@ mod tests {
             app_fakes::build_tracks(),
             index,
             app_core::PlayContext::None,
+            String::new(),
         ))
         .unwrap();
         player
