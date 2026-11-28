@@ -320,7 +320,9 @@ impl AppShell {
             .child(self.transport_button(
                 theme,
                 "shuffle",
-                "⤮ Shuffle",
+                // Plain Arrows-block glyphs only: the fancier shuffle symbols (U+2928
+                // and friends) are missing from the fonts on a bare headless box.
+                "⇄ Shuffle",
                 shuffle,
                 PlayerBarAction::ToggleShuffle,
                 cx,

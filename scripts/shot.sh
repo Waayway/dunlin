@@ -40,13 +40,14 @@ display_num="${TIDAL_SHOT_DISPLAY:-93}"
 display=":${display_num}"
 
 case "$page" in
-  home | search | album | artist | playlist | playing | seeking | collection)
+  home | search | album | artist | playlist | playing | seeking | collection | queue | \
+    track-menu | playlist-submenu | new-playlist)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -155,6 +156,38 @@ case "$page" in
     ;;
   collection)
     DISPLAY="$display" xdotool mousemove --sync 100 167 click 1
+    sleep 1
+    ;;
+  queue)
+    # Start an album playing, then open the queue page with Ctrl+Q.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    ;;
+  track-menu)
+    # Right-click the first track row on an album page.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
+    sleep 1
+    ;;
+  playlist-submenu)
+    # As track-menu, then pick "Add to playlist…" (the third row of the menu).
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 578 396 click 1
+    sleep 1
+    ;;
+  new-playlist)
+    # The "+" next to the sidebar's Playlists heading opens the new-playlist dialog.
+    DISPLAY="$display" xdotool mousemove --sync 191 217 click 1
+    sleep 1
+    DISPLAY="$display" xdotool type --delay 50 "Night Drive"
     sleep 1
     ;;
 esac
