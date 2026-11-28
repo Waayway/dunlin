@@ -274,7 +274,7 @@ impl Library for FakeLibrary {
                 name: title,
                 track_ids: Vec::new(),
                 cover: None,
-                creator: "Fake User".to_string(),
+                creator: Some("Fake User".to_string()),
                 track_count: 0,
                 description: (!description.is_empty()).then_some(description),
             };
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn playlists_match_the_fixture_count() {
         let library = FakeLibrary::new();
-        assert_eq!(pollster::block_on(library.playlists()).unwrap().len(), 5);
+        assert_eq!(pollster::block_on(library.playlists()).unwrap().len(), 7);
     }
 
     #[test]

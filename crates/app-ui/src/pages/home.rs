@@ -149,13 +149,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = playlist.id.clone();
-        let cover = self.cover(
-            theme,
-            playlist.id.as_str(),
-            playlist.cover.as_ref(),
-            theme.cover_size,
-            cx,
-        );
+        let cover = self.playlist_cover(theme, &playlist, theme.cover_size, None, cx);
         div()
             .id(SharedString::from(format!("playlist-{}", playlist.id)))
             .flex()

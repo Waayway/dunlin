@@ -52,11 +52,11 @@ impl AppShell {
         detail: PlaylistDetail,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let cover = self.cover(
+        let cover = self.playlist_cover(
             theme,
-            detail.playlist.id.as_str(),
-            detail.playlist.cover.as_ref(),
+            &detail.playlist,
             theme.cover_size,
+            Some(&detail.tracks),
             cx,
         );
 
@@ -127,11 +127,13 @@ impl AppShell {
                                     .child(favorite)
                                     .child(menu),
                             )
-                            .child(
-                                div()
-                                    .text_color(theme.text_muted)
-                                    .child(format!("By {}", detail.playlist.creator)),
-                            )
+                            .when_some(detail.playlist.creator.clone(), |column, creator| {
+                                column.child(
+                                    div()
+                                        .text_color(theme.text_muted)
+                                        .child(format!("By {creator}")),
+                                )
+                            })
                             .child(
                                 div()
                                     .text_color(theme.text_muted)

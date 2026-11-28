@@ -6,6 +6,11 @@ use app_core::{
 use crate::data::{build_albums, build_artists, build_playlists, build_tracks};
 use crate::sim::Sim;
 
+/// `playlist_preview_tracks` only fetches this many tracks — a real "first page"
+/// request, not the whole playlist, matching the one-small-request-per-playlist rule
+/// the mosaic cover fetch is bound by.
+const PREVIEW_PAGE_SIZE: usize = 20;
+
 /// An in-memory `Catalog` over the fixture tracks/albums/artists/playlists, with an
 /// optional simulated delay/failure (see `Sim`) for screenshotting loading/error UI.
 #[derive(Debug, Default, Clone, Copy)]
@@ -115,6 +120,28 @@ impl Catalog for FakeCatalog {
         })
     }
 
+    fn playlist_preview_tracks(
+        &self,
+        id: PlaylistId,
+    ) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            let playlist: Playlist = build_playlists()
+                .into_iter()
+                .find(|p| p.id == id)
+                .ok_or_else(|| CoreError::NotFound(format!("playlist {id}")))?;
+            let all_tracks = build_tracks();
+            let tracks = playlist
+                .track_ids
+                .iter()
+                .take(PREVIEW_PAGE_SIZE)
+                .filter_map(|id| all_tracks.iter().find(|t| &t.id == id).cloned())
+                .collect();
+            Ok(tracks)
+        })
+    }
+
     fn home(&self) -> BoxFuture<'_, Result<Vec<HomeSection>, CoreError>> {
         let sim = self.sim;
         Box::pin(async move {
@@ -202,6 +229,16 @@ mod tests {
         let id = PlaylistId::new("playlist-deep-focus");
         let detail = pollster::block_on(catalog.playlist(id)).unwrap();
         assert_eq!(detail.tracks.len(), 8);
+    }
+
+    #[test]
+    fn preview_tracks_is_bounded_and_matches_the_playlist_order() {
+        let catalog = FakeCatalog::default();
+        let id = PlaylistId::new("playlist-commute-static");
+        let full = pollster::block_on(catalog.playlist(id.clone())).unwrap();
+        let preview = pollster::block_on(catalog.playlist_preview_tracks(id)).unwrap();
+        assert!(preview.len() <= PREVIEW_PAGE_SIZE);
+        assert_eq!(preview, full.tracks[..preview.len()]);
     }
 
     #[test]

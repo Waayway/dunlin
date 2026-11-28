@@ -148,6 +148,7 @@ mod tests {
             album_id: AlbumId::new("album-1"),
             album_title: "Amber Static".to_string(),
             track_number: 1,
+            disc_number: 1,
             duration: TrackDuration::from_secs(200),
             quality: Quality::Lossless,
             explicit: false,
@@ -161,7 +162,7 @@ mod tests {
             name: "Deep Focus".to_string(),
             track_ids: Vec::new(),
             cover: None,
-            creator: "Fake User".to_string(),
+            creator: Some("Fake User".to_string()),
             track_count: 3,
             description: None,
         }

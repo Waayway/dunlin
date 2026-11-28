@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use app_core::{ImageId, ImageSize};
+use app_core::{ImageId, ImageSize, ImageSource, Playlist, Track};
 use gpui::{
     AnyElement, Background, Context, IntoElement, Pixels, Styled, div, hsla, img,
-    linear_color_stop, linear_gradient, prelude::*,
+    linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use crate::app::AppShell;
@@ -79,7 +79,33 @@ impl AppShell {
         radius: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let path = image.and_then(|id| self.cover_path(id.url(size_for(size)), cx));
+        let url = image.map(|id| id.url(size_for(size)));
+        self.cover_from_url(seed, url, size, radius, cx)
+    }
+
+    /// As [`Self::cover_with_radius`], but for an [`ImageSource`] — a playlist cover
+    /// may be a complete URL (`customImageUrl`) rather than a TIDAL uuid.
+    fn cover_from_source(
+        &mut self,
+        seed: &str,
+        source: Option<&ImageSource>,
+        size: Pixels,
+        radius: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let url = source.map(|source| source.url(size_for(size)));
+        self.cover_from_url(seed, url, size, radius, cx)
+    }
+
+    fn cover_from_url(
+        &mut self,
+        seed: &str,
+        url: Option<String>,
+        size: Pixels,
+        radius: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let path = url.and_then(|url| self.cover_path(url, cx));
         let base = div().w(size).h(size).rounded(radius).overflow_hidden();
         match path {
             Some(path) => base
@@ -118,5 +144,223 @@ impl AppShell {
         })
         .detach();
         None
+    }
+
+    /// The one function every playlist cover goes through — the playlist page header,
+    /// playlist cards on Home/Collection/Search, sidebar entries and "Add to playlist"
+    /// submenu rows all call this, never `cover`/`cover_with_radius` directly for a
+    /// playlist. Handles, in order: a `customImageUrl`/`squareImage`/`image` the
+    /// playlist already carries; a 2x2 mosaic built from its first four distinct track
+    /// covers (what the TIDAL apps do for a cover-less, typically user-made playlist);
+    /// a neutral note-glyph placeholder when nothing at all is available.
+    ///
+    /// `known_tracks` is `Some` only where the caller already has the playlist's tracks
+    /// loaded (the playlist detail page) — everywhere else (a sidebar row, a card) only
+    /// the `Playlist` object is in hand, so the mosaic's source tracks are fetched
+    /// lazily in the background and cached per playlist id for the session.
+    pub(crate) fn playlist_cover(
+        &mut self,
+        theme: &Theme,
+        playlist: &Playlist,
+        size: Pixels,
+        known_tracks: Option<&[Track]>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(source) = &playlist.cover {
+            return self.cover_from_source(
+                playlist.id.as_str(),
+                Some(source),
+                size,
+                theme.radius,
+                cx,
+            );
+        }
+        let mosaic_sources = match known_tracks {
+            Some(tracks) => Some(distinct_covers(tracks.iter())),
+            None => self.playlist_mosaic_sources(playlist, cx),
+        };
+        match mosaic_sources {
+            Some(sources) => self.render_mosaic(theme, playlist.id.as_str(), &sources, size, cx),
+            // Still fetching the preview page: the ordinary gradient placeholder, same
+            // as any other cover mid-load — the neutral placeholder is reserved for a
+            // *confirmed* "nothing at all", not a transient loading state.
+            None => self.cover_from_source(playlist.id.as_str(), None, size, theme.radius, cx),
+        }
+    }
+
+    /// The cached (or freshly, lazily fetched) list of up to four distinct track
+    /// covers for `playlist`'s mosaic. `None` while the fetch is still in flight.
+    fn playlist_mosaic_sources(
+        &mut self,
+        playlist: &Playlist,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<ImageId>> {
+        match self.playlist_mosaic_cache.get(&playlist.id) {
+            Some(Loadable::Ready(sources)) => return Some(sources.clone()),
+            Some(_) => return None,
+            None => {}
+        }
+
+        self.playlist_mosaic_cache
+            .insert(playlist.id.clone(), Loadable::Loading);
+        let catalog = self.services.catalog.clone();
+        let runtime = self.services.background.clone();
+        let id = playlist.id.clone();
+        let id_for_task = id.clone();
+        cx.spawn(async move |this, cx| {
+            let result = run_through_background(runtime, async move {
+                catalog.playlist_preview_tracks(id_for_task).await
+            })
+            .await;
+            let sources = result.map(|tracks| distinct_covers(tracks.iter()));
+            let _ = this.update(cx, |shell, cx| {
+                shell
+                    .playlist_mosaic_cache
+                    .insert(id, Loadable::from_result(sources));
+                cx.notify();
+            });
+        })
+        .detach();
+        None
+    }
+
+    /// Renders `sources` (0 to 4 distinct covers): nothing at all gets the neutral
+    /// placeholder; exactly one is shown full-size rather than quartered; two or three
+    /// fill the remaining quadrants by repeating, same as the TIDAL apps do; four fill
+    /// one quadrant each. Composed as plain `Cover`s in a clipped, flex-wrapped square —
+    /// no image-compositing library needed.
+    fn render_mosaic(
+        &mut self,
+        theme: &Theme,
+        seed: &str,
+        sources: &[ImageId],
+        size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match sources.len() {
+            0 => playlist_placeholder(theme, size),
+            1 => self.cover_from_source(
+                seed,
+                Some(&ImageSource::Tidal(sources[0].clone())),
+                size,
+                theme.radius,
+                cx,
+            ),
+            _ => {
+                let half = size * 0.5;
+                let mut quadrants = Vec::new();
+                for (i, source) in (0..4).zip(sources.iter().cycle()) {
+                    quadrants.push(self.cover_from_source(
+                        &format!("{seed}-{i}"),
+                        Some(&ImageSource::Tidal(source.clone())),
+                        half,
+                        px(0.0),
+                        cx,
+                    ));
+                }
+                div()
+                    .w(size)
+                    .h(size)
+                    .rounded(theme.radius)
+                    .overflow_hidden()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .children(quadrants)
+                    .into_any_element()
+            }
+        }
+    }
+}
+
+/// The first (up to) four *distinct* track covers, in track order.
+fn distinct_covers<'a>(tracks: impl Iterator<Item = &'a Track>) -> Vec<ImageId> {
+    let mut covers: Vec<ImageId> = Vec::new();
+    for track in tracks {
+        if covers.len() >= 4 {
+            break;
+        }
+        if let Some(cover) = &track.cover
+            && !covers.contains(cover)
+        {
+            covers.push(cover.clone());
+        }
+    }
+    covers
+}
+
+/// A neutral placeholder for a playlist with no cover, no custom image and no track
+/// covers to build a mosaic from — a note glyph on the theme surface, deliberately not
+/// the colorful per-id gradient every other "no art yet" cover shows, so it reads as
+/// "this playlist truly has nothing" rather than "still loading".
+fn playlist_placeholder(theme: &Theme, size: Pixels) -> AnyElement {
+    div()
+        .w(size)
+        .h(size)
+        .rounded(theme.radius)
+        .bg(theme.surface)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(theme.text_muted)
+        .child("♪")
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::{AlbumId, ArtistId, Quality, TrackDuration, TrackId};
+
+    use super::*;
+
+    fn track(id: &str, cover: Option<&str>) -> Track {
+        Track {
+            id: TrackId::new(id),
+            title: "A Track".to_string(),
+            artist_id: ArtistId::new("artist-1"),
+            artist_name: "An Artist".to_string(),
+            album_id: AlbumId::new("album-1"),
+            album_title: "An Album".to_string(),
+            track_number: 1,
+            disc_number: 1,
+            duration: TrackDuration::from_secs(200),
+            quality: Quality::Lossless,
+            explicit: false,
+            cover: cover.map(ImageId::new),
+        }
+    }
+
+    #[test]
+    fn collects_up_to_four_distinct_covers_in_order() {
+        let tracks = [
+            track("t1", Some("a")),
+            track("t2", Some("b")),
+            track("t3", Some("a")), // a repeat — must not count twice
+            track("t4", Some("c")),
+            track("t5", Some("d")),
+            track("t6", Some("e")), // past the cap — must not appear
+        ];
+        let covers = distinct_covers(tracks.iter());
+        assert_eq!(
+            covers,
+            vec![
+                ImageId::new("a"),
+                ImageId::new("b"),
+                ImageId::new("c"),
+                ImageId::new("d"),
+            ]
+        );
+    }
+
+    #[test]
+    fn tracks_with_no_cover_are_skipped() {
+        let tracks = [track("t1", None), track("t2", Some("a")), track("t3", None)];
+        assert_eq!(distinct_covers(tracks.iter()), vec![ImageId::new("a")]);
+    }
+
+    #[test]
+    fn no_tracks_at_all_is_no_covers() {
+        let tracks: Vec<Track> = Vec::new();
+        assert!(distinct_covers(tracks.iter()).is_empty());
     }
 }

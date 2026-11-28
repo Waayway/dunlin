@@ -7,6 +7,7 @@ use tidlers::client::models::home::{
 };
 
 use super::dates::parse_release_year;
+use super::playlist::resolve_playlist_image;
 use super::quality::map_quality;
 
 /// Maps the home feed's shelves. Each module becomes a `HomeSection`; track, mix
@@ -119,18 +120,19 @@ fn map_home_album(data: &HomeAlbumData) -> Album {
 }
 
 /// `HomePlaylistData.creator` carries a display name, unlike `get_playlist`'s bare
-/// id-only creator, so a home-page playlist card can show "by <name>".
+/// id-only creator, so a home-page playlist card can show "by <name>" — but never a
+/// raw id when TIDAL doesn't supply one.
 fn map_home_playlist(data: &HomePlaylistData) -> Playlist {
     Playlist {
         id: PlaylistId::new(data.uuid.clone()),
         name: data.title.clone(),
         track_ids: Vec::new(),
-        cover: data.image.clone().map(ImageId::new),
-        creator: data
-            .creator
-            .name
-            .clone()
-            .unwrap_or_else(|| format!("user {}", data.creator.id)),
+        cover: resolve_playlist_image(
+            data.image.as_deref().unwrap_or(""),
+            data.square_image.as_deref().unwrap_or(""),
+            None,
+        ),
+        creator: data.creator.name.clone(),
         track_count: data.number_of_tracks,
         description: (!data.description.is_empty()).then(|| data.description.clone()),
     }
@@ -174,6 +176,43 @@ mod tests {
         assert_eq!(mapped.release_year, Some(2024));
         assert!(mapped.explicit);
         assert_eq!(mapped.quality, app_core::Quality::HiRes);
+    }
+
+    fn playlist_data_json() -> serde_json::Value {
+        serde_json::json!({
+            "uuid": "11111111-2222-3333-4444-555555555555", "type": "USER",
+            "creator": {"id": 42, "name": null, "picture": null, "type": "USER"},
+            "curators": [], "contentBehavior": "UNRESTRICTED", "sharingLevel": "PRIVATE",
+            "status": "READY", "source": "USER", "title": "A Playlist", "description": "",
+            "image": "img-uuid", "squareImage": null, "artworkId": null,
+            "url": "https://tidal.com/playlist/x", "created": "2026-01-01T00:00:00.000+0000",
+            "lastUpdated": "2026-01-01T00:00:00.000+0000",
+            "lastItemAddedAt": "2026-01-01T00:00:00.000+0000",
+            "duration": 0, "numberOfTracks": 3, "numberOfVideos": 0,
+            "promotedArtists": [], "trn": "trn:playlist:x"
+        })
+    }
+
+    #[test]
+    fn a_home_playlist_with_no_creator_name_shows_no_by_line_not_a_raw_id() {
+        let data: HomePlaylistData = serde_json::from_value(playlist_data_json()).unwrap();
+        let mapped = map_home_playlist(&data);
+
+        assert_eq!(mapped.creator, None);
+        assert_eq!(
+            mapped.cover,
+            Some(app_core::ImageSource::Tidal(ImageId::new("img-uuid")))
+        );
+    }
+
+    #[test]
+    fn a_home_playlist_creator_name_is_kept_when_present() {
+        let mut value = playlist_data_json();
+        value["creator"]["name"] = serde_json::json!("Thijs");
+        let data: HomePlaylistData = serde_json::from_value(value).unwrap();
+        let mapped = map_home_playlist(&data);
+
+        assert_eq!(mapped.creator, Some("Thijs".to_string()));
     }
 
     #[test]

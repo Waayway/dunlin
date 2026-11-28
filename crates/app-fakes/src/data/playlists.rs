@@ -1,7 +1,15 @@
-use app_core::{ImageId, Playlist, PlaylistId, TrackId};
+use app_core::{ImageId, ImageSource, Playlist, PlaylistId, TrackId};
 
-/// (playlist id, name, track ids)
-const PLAYLISTS: [(&str, &str, &[&str]); 5] = [
+/// Whether a fixture playlist carries its own cover, a custom image URL, or neither
+/// (the "typical user-made playlist" case `playlist_cover` builds a mosaic for).
+enum Cover {
+    Tidal,
+    Url,
+    None,
+}
+
+/// (playlist id, name, track ids, cover)
+const PLAYLISTS: [(&str, &str, &[&str], Cover); 6] = [
     (
         "playlist-late-shift-mix",
         "Late Shift Mix",
@@ -13,6 +21,7 @@ const PLAYLISTS: [(&str, &str, &[&str]); 5] = [
             "track-gravel-hymn-02",
             "track-bluebird-lane-04",
         ],
+        Cover::Tidal,
     ),
     (
         "playlist-sunday-reset",
@@ -24,6 +33,8 @@ const PLAYLISTS: [(&str, &str, &[&str]); 5] = [
             "track-sundown-freight-04",
             "track-amber-static-04",
         ],
+        // Demonstrates `customImageUrl`: a complete URL, not a TIDAL uuid.
+        Cover::Url,
     ),
     (
         "playlist-commute-static",
@@ -37,6 +48,9 @@ const PLAYLISTS: [(&str, &str, &[&str]); 5] = [
             "track-low-tide-radio-01",
             "track-amber-static-03",
         ],
+        // No playlist-level cover: `playlist_cover` builds a 2x2 mosaic from this
+        // playlist's first four distinct track covers (7 distinct albums here).
+        Cover::None,
     ),
     (
         "playlist-deep-focus",
@@ -51,6 +65,7 @@ const PLAYLISTS: [(&str, &str, &[&str]); 5] = [
             "track-paper-weather-03",
             "track-sundown-freight-03",
         ],
+        Cover::Tidal,
     ),
     (
         "playlist-clair-obscur",
@@ -62,22 +77,63 @@ const PLAYLISTS: [(&str, &str, &[&str]); 5] = [
             "track-low-tide-radio-03",
             "track-paper-weather-04",
         ],
+        Cover::Tidal,
+    ),
+    (
+        "playlist-empty",
+        "Empty Playlist",
+        // No tracks and no cover: `playlist_cover` has nothing to build a mosaic
+        // from, so it falls back to the neutral note-glyph placeholder.
+        &[],
+        Cover::None,
     ),
 ];
 
 pub fn build_playlists() -> Vec<Playlist> {
-    PLAYLISTS
-        .into_iter()
-        .map(|(id, name, track_ids)| Playlist {
-            id: PlaylistId::new(id),
+    let mut playlists: Vec<Playlist> = PLAYLISTS
+        .iter()
+        .map(|(id, name, track_ids, cover)| Playlist {
+            id: PlaylistId::new(*id),
             name: name.to_string(),
             track_ids: track_ids.iter().map(|id| TrackId::new(*id)).collect(),
-            cover: Some(ImageId::new(format!("{id}-0000-0000-0000-000000000000"))),
-            creator: "Fake User".to_string(),
+            cover: match cover {
+                Cover::Tidal => Some(ImageSource::Tidal(ImageId::new(format!(
+                    "{id}-0000-0000-0000-000000000000"
+                )))),
+                Cover::Url => Some(ImageSource::Url(format!(
+                    "https://resources.tidal.com/images/{id}-custom/750x750.jpg"
+                ))),
+                Cover::None => None,
+            },
+            creator: Some("Fake User".to_string()),
             track_count: track_ids.len() as u32,
             description: None,
         })
-        .collect()
+        .collect();
+    playlists.push(build_long_playlist());
+    playlists
+}
+
+/// A single playlist long enough to show both 2- and 3-digit row positions (the
+/// owner's real "Current obsessions" playlist had 103 tracks) — cycles through the 40
+/// fixture tracks so every id still resolves to a real track.
+fn build_long_playlist() -> Playlist {
+    const TRACK_COUNT: usize = 103;
+    let base_ids: Vec<&str> = super::tracks::fixture_track_ids();
+    let track_ids: Vec<TrackId> = (0..TRACK_COUNT)
+        .map(|i| TrackId::new(base_ids[i % base_ids.len()]))
+        .collect();
+    Playlist {
+        id: PlaylistId::new("playlist-current-obsessions"),
+        name: "Current obsessions".to_string(),
+        track_ids,
+        cover: Some(ImageSource::Tidal(ImageId::new(
+            "playlist-current-obsessions-0000-0000-0000-000000000000",
+        ))),
+        creator: Some("Fake User".to_string()),
+        track_count: TRACK_COUNT as u32,
+        description: None,
+    }
 }
 
 /// `count` synthetic playlists, each with one (valid) track id borrowed round-robin
@@ -87,7 +143,7 @@ pub fn build_playlists() -> Vec<Playlist> {
 pub fn build_many_playlists(count: usize) -> Vec<Playlist> {
     let track_ids: Vec<&str> = PLAYLISTS
         .iter()
-        .flat_map(|(_, _, ids)| ids.iter())
+        .flat_map(|(_, _, ids, _)| ids.iter())
         .copied()
         .collect();
     (0..count)
@@ -98,7 +154,7 @@ pub fn build_many_playlists(count: usize) -> Vec<Playlist> {
                 name: format!("Generated Playlist {i}"),
                 track_ids: vec![TrackId::new(track_id)],
                 cover: None,
-                creator: "Fake User".to_string(),
+                creator: Some("Fake User".to_string()),
                 track_count: 1,
                 description: None,
             }

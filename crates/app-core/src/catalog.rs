@@ -40,4 +40,13 @@ pub trait Catalog: Send + Sync {
     fn artist(&self, id: ArtistId) -> BoxFuture<'_, Result<ArtistDetail, CoreError>>;
     fn playlist(&self, id: PlaylistId) -> BoxFuture<'_, Result<PlaylistDetail, CoreError>>;
     fn home(&self) -> BoxFuture<'_, Result<Vec<HomeSection>, CoreError>>;
+    /// A small, first-page-only fetch of a playlist's tracks — enough to find distinct
+    /// cover art for a mosaic without loading the whole playlist. Used by
+    /// `playlist_cover` (`app-ui`) when a playlist carries no cover of its own and only
+    /// the playlist object (not its tracks) is already in hand, e.g. a sidebar row or a
+    /// playlist card.
+    fn playlist_preview_tracks(
+        &self,
+        id: PlaylistId,
+    ) -> BoxFuture<'_, Result<Vec<Track>, CoreError>>;
 }

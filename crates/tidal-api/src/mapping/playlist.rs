@@ -1,38 +1,65 @@
-use app_core::{ImageId, Playlist, PlaylistId, Track};
+use app_core::{ImageId, ImageSource, Playlist, PlaylistId, Track};
 use tidlers::client::models::collection::playlist::CollectionPlaylistEntry;
 use tidlers::client::models::playlist::{PlaylistItem, PlaylistMedia, PlaylistResponse};
 
 use super::track::map_track;
 
+/// Picks a playlist's cover from TIDAL's three (possibly-empty) image fields:
+/// `customImageUrl` (a complete URL) first, then `squareImage` (a square crop, so
+/// preferred over the non-square `image`), then `image`, then nothing — `map_playlist`
+/// used to build `ImageId::new(playlist.image)` even when `image` was `""`, which
+/// produced a URL that could never load.
+pub fn resolve_playlist_image(
+    image: &str,
+    square_image: &str,
+    custom_image_url: Option<&str>,
+) -> Option<ImageSource> {
+    if let Some(url) = custom_image_url.filter(|url| !url.is_empty()) {
+        return Some(ImageSource::Url(url.to_string()));
+    }
+    if !square_image.is_empty() {
+        return Some(ImageSource::Tidal(ImageId::new(square_image)));
+    }
+    if !image.is_empty() {
+        return Some(ImageSource::Tidal(ImageId::new(image)));
+    }
+    None
+}
+
 /// `get_playlist`/`list_playlists` only return the creator's numeric id, never a
-/// display name, so the best we can show without a separate user lookup is this.
+/// display name; `creator` is left `None` here and resolved by the caller (`TidalCatalog`,
+/// which can see the session's own user and look up anyone else's name) — this function
+/// never fabricates a "user <id>" string.
 pub fn map_playlist(playlist: &PlaylistResponse) -> Playlist {
     Playlist {
         id: PlaylistId::new(playlist.uuid.clone()),
         name: playlist.title.clone(),
         track_ids: Vec::new(),
-        cover: Some(ImageId::new(playlist.image.clone())),
-        creator: format!("user {}", playlist.creator.id),
+        cover: resolve_playlist_image(
+            &playlist.image,
+            &playlist.square_image,
+            playlist.custom_image_url.as_deref(),
+        ),
+        creator: None,
         track_count: playlist.number_of_tracks as u32,
         description: (!playlist.description.is_empty()).then(|| playlist.description.clone()),
     }
 }
 
 /// Maps what `create_playlist` hands back. The create response carries the creator's
-/// display name when TIDAL knows one, unlike `get_playlist`, and a freshly created
-/// playlist has no cover image yet (`image` is an empty string, not `null`).
+/// display name when TIDAL knows one, unlike `get_playlist` — never a raw id otherwise.
 pub fn map_created_playlist(entry: &CollectionPlaylistEntry) -> Playlist {
     let data = &entry.data;
     Playlist {
         id: PlaylistId::new(data.uuid.clone()),
         name: data.title.clone(),
         track_ids: Vec::new(),
-        cover: (!data.image.is_empty()).then(|| ImageId::new(data.image.clone())),
-        creator: data
-            .creator
-            .name
-            .clone()
-            .unwrap_or_else(|| format!("user {}", data.creator.id)),
+        cover: resolve_playlist_image(
+            &data.image,
+            &data.square_image,
+            data.custom_image_url.as_deref(),
+        ),
+        creator: data.creator.name.clone(),
         track_count: data.number_of_tracks.max(0) as u32,
         description: (!data.description.is_empty()).then(|| data.description.clone()),
     }
@@ -78,6 +105,28 @@ mod tests {
     }"#;
 
     #[test]
+    fn resolve_playlist_image_prefers_custom_then_square_then_plain_then_none() {
+        assert_eq!(
+            resolve_playlist_image("img", "square", Some("https://x/custom.jpg")),
+            Some(ImageSource::Url("https://x/custom.jpg".to_string()))
+        );
+        assert_eq!(
+            resolve_playlist_image("img", "square", None),
+            Some(ImageSource::Tidal(ImageId::new("square")))
+        );
+        assert_eq!(
+            resolve_playlist_image("img", "", None),
+            Some(ImageSource::Tidal(ImageId::new("img")))
+        );
+        assert_eq!(resolve_playlist_image("", "", None), None);
+        // An empty `customImageUrl` string (not `null`) must not win over a real image.
+        assert_eq!(
+            resolve_playlist_image("img", "", Some("")),
+            Some(ImageSource::Tidal(ImageId::new("img")))
+        );
+    }
+
+    #[test]
     fn empty_description_maps_to_none() {
         let playlist: PlaylistResponse = serde_json::from_str(PLAYLIST_RESPONSE).unwrap();
         let mapped = map_playlist(&playlist);
@@ -87,10 +136,43 @@ mod tests {
             PlaylistId::new("11111111-2222-3333-4444-555555555555")
         );
         assert_eq!(mapped.name, "Late Shift Mix");
-        assert_eq!(mapped.creator, "user 42");
+        assert_eq!(
+            mapped.creator, None,
+            "get_playlist never carries a name — never fabricate one from the raw id"
+        );
         assert_eq!(mapped.track_count, 6);
-        assert_eq!(mapped.cover.unwrap().as_str(), "cover-uuid");
+        assert_eq!(
+            mapped.cover,
+            Some(ImageSource::Tidal(ImageId::new("square-uuid"))),
+            "squareImage is preferred over the non-square image"
+        );
         assert_eq!(mapped.description, None);
+    }
+
+    #[test]
+    fn custom_image_url_wins_over_square_and_plain_image() {
+        let mut value: serde_json::Value = serde_json::from_str(PLAYLIST_RESPONSE).unwrap();
+        value["customImageUrl"] = serde_json::json!("https://resources.tidal.com/custom.jpg");
+        let playlist: PlaylistResponse = serde_json::from_value(value).unwrap();
+        let mapped = map_playlist(&playlist);
+
+        assert_eq!(
+            mapped.cover,
+            Some(ImageSource::Url(
+                "https://resources.tidal.com/custom.jpg".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn an_empty_image_is_not_turned_into_a_broken_url() {
+        let mut value: serde_json::Value = serde_json::from_str(PLAYLIST_RESPONSE).unwrap();
+        value["image"] = serde_json::json!("");
+        value["squareImage"] = serde_json::json!("");
+        let playlist: PlaylistResponse = serde_json::from_value(value).unwrap();
+        let mapped = map_playlist(&playlist);
+
+        assert_eq!(mapped.cover, None);
     }
 
     #[test]
@@ -183,7 +265,7 @@ mod tests {
             PlaylistId::new("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
         );
         assert_eq!(mapped.name, "Night Drive");
-        assert_eq!(mapped.creator, "Thijs");
+        assert_eq!(mapped.creator, Some("Thijs".to_string()));
         assert_eq!(mapped.track_count, 0);
         assert_eq!(mapped.description, None);
         assert_eq!(
@@ -193,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn a_created_playlist_without_a_creator_name_falls_back_to_the_user_id() {
+    fn a_created_playlist_without_a_creator_name_shows_no_by_line() {
         let mut value: serde_json::Value = serde_json::from_str(CREATED_ENTRY).unwrap();
         value["data"]["creator"]["name"] = serde_json::Value::Null;
         value["data"]["image"] = serde_json::json!("cover-uuid");
@@ -201,8 +283,14 @@ mod tests {
         let entry: CollectionPlaylistEntry = serde_json::from_value(value).unwrap();
         let mapped = map_created_playlist(&entry);
 
-        assert_eq!(mapped.creator, "user 42");
-        assert_eq!(mapped.cover.unwrap().as_str(), "cover-uuid");
+        assert_eq!(
+            mapped.creator, None,
+            "never a raw id — the UI shows no \"By ...\" line instead"
+        );
+        assert_eq!(
+            mapped.cover,
+            Some(ImageSource::Tidal(ImageId::new("cover-uuid")))
+        );
         assert_eq!(mapped.description, Some("Late night only.".to_string()));
     }
 

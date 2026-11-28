@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_core::{
-    AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, IntegrationKind,
-    IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, RecordedPlay, SearchResults,
-    Services, TrackId,
+    AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, ImageId, IntegrationKind,
+    IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, PlaylistId, RecordedPlay,
+    SearchResults, Services, TrackId,
 };
 use app_settings::SettingsHub;
 use gpui::{
@@ -58,6 +58,9 @@ pub struct AppShell {
     /// dismissing is a UI-local concern, not a transport action.
     pub(crate) player_error_dismissed: Option<String>,
     pub(crate) cover_cache: HashMap<String, Loadable<PathBuf>>,
+    /// A cover-less playlist's mosaic source covers (`components/cover.rs`), fetched
+    /// lazily and at most once per playlist id per session.
+    pub(crate) playlist_mosaic_cache: HashMap<PlaylistId, Loadable<Vec<ImageId>>>,
     pub(crate) favorite_ids: Loadable<FavoriteIds>,
     pub(crate) favorite_error: Option<String>,
     /// The open context menu, if any (`components/context_menu.rs`).
@@ -147,6 +150,7 @@ impl AppShell {
             collection_tab: CollectionTab::default(),
             player_error_dismissed: None,
             cover_cache: HashMap::new(),
+            playlist_mosaic_cache: HashMap::new(),
             favorite_ids: Loadable::NotRequested,
             favorite_error: None,
             menu: None,

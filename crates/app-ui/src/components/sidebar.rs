@@ -49,13 +49,8 @@ impl AppShell {
                 let mut rows = Vec::new();
                 for playlist in playlists {
                     let id = playlist.id.clone();
-                    let cover = self.cover(
-                        theme,
-                        playlist.id.as_str(),
-                        playlist.cover.as_ref(),
-                        px(24.0),
-                        cx,
-                    );
+                    let cover =
+                        self.playlist_cover(theme, &playlist, theme.small_cover_size, None, cx);
                     // Right-click opens the shared context menu. No tracks are loaded
                     // for a sidebar row, so the menu shows the rows that do not need
                     // them (favorite, share link, delete).

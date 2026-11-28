@@ -202,18 +202,46 @@ impl AppShell {
             );
         }
         for playlist in playlists {
-            rows.push(
-                self.menu_row(
-                    theme,
-                    &format!("add-to-{}", playlist.id),
-                    &playlist.name,
-                    MenuAction::AddToPlaylist(playlist.id.clone()),
-                    cx,
-                )
-                .into_any_element(),
-            );
+            rows.push(self.playlist_menu_row(theme, &playlist, cx));
         }
         rows
+    }
+
+    /// An "Add to playlist" submenu row: a small cover plus the name, unlike the
+    /// plain-text `menu_row` every other menu entry uses.
+    fn playlist_menu_row(
+        &mut self,
+        theme: &Theme,
+        playlist: &Playlist,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let cover = self.playlist_cover(theme, playlist, theme.small_cover_size, None, cx);
+        let action = MenuAction::AddToPlaylist(playlist.id.clone());
+        div()
+            .id(SharedString::from(format!(
+                "menu-row-add-to-{}",
+                playlist.id
+            )))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.gap_small)
+            .px(theme.gap_small)
+            .py(theme.gap_small)
+            .rounded(theme.radius_small)
+            .cursor_pointer()
+            .text_color(theme.text)
+            .hover(|row| row.bg(theme.surface_hover))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _event, _window, cx| {
+                    cx.stop_propagation();
+                    this.apply_menu_action(action.clone(), cx);
+                }),
+            )
+            .child(cover)
+            .child(SharedString::from(playlist.name.clone()))
+            .into_any_element()
     }
 
     fn menu_row(

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use app_core::{
     AlbumDetail, AlbumId, ArtistDetail, ArtistId, BoxFuture, Catalog, CoreError, HomeSection,
-    PlaylistDetail, PlaylistId, SearchResults,
+    PlaylistDetail, PlaylistId, SearchResults, Track,
 };
 use tidlers::client::models::search::config::SearchConfig;
 
@@ -13,6 +13,9 @@ use crate::mapping;
 /// the page size (exhausted) or once this many items have been collected.
 const PAGE_CAP: usize = 500;
 const PAGE_SIZE: u32 = 100;
+/// `playlist_preview_tracks` only needs enough of the first page to find 4 distinct
+/// covers for a mosaic — one small request, not the whole playlist.
+const PREVIEW_PAGE_SIZE: u32 = 20;
 
 /// `app_core::Catalog` over `tidlers`, sharing a `ClientHandle` with `TidalSession`
 /// (and `TidalLibrary`) so it always sees the session's current access token.
@@ -199,6 +202,34 @@ impl Catalog for TidalCatalog {
             playlist.track_ids = tracks.iter().map(|track| track.id.clone()).collect();
 
             Ok(PlaylistDetail { playlist, tracks })
+        })
+    }
+
+    fn playlist_preview_tracks(
+        &self,
+        id: PlaylistId,
+    ) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
+        Box::pin(async move {
+            let playlist_id = id.as_str().to_string();
+            tracing::info!(playlist_id = %playlist_id, "tidal get_playlist_items preview");
+            let page = self
+                .handle
+                .call(|client| {
+                    let playlist_id = playlist_id.clone();
+                    async move {
+                        client
+                            .get_playlist_items(
+                                playlist_id,
+                                Some(PREVIEW_PAGE_SIZE),
+                                Some(0),
+                                None,
+                                None,
+                            )
+                            .await
+                    }
+                })
+                .await?;
+            Ok(mapping::playlist::map_playlist_items(&page.items))
         })
     }
 
