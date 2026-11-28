@@ -26,7 +26,12 @@ mod tests {
 
     fn player_at(index: usize) -> FakePlayer {
         let player = FakePlayer::new();
-        pollster::block_on(player.load_queue(app_fakes::build_tracks(), index)).unwrap();
+        pollster::block_on(player.load_queue(
+            app_fakes::build_tracks(),
+            index,
+            app_core::PlayContext::None,
+        ))
+        .unwrap();
         player
     }
 

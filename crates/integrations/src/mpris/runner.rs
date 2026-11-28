@@ -52,7 +52,12 @@ mod tests {
 
     fn player() -> Arc<FakePlayer> {
         let player = Arc::new(FakePlayer::new());
-        pollster::block_on(player.load_queue(app_fakes::build_tracks(), 0)).unwrap();
+        pollster::block_on(player.load_queue(
+            app_fakes::build_tracks(),
+            0,
+            app_core::PlayContext::None,
+        ))
+        .unwrap();
         player
     }
 

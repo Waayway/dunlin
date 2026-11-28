@@ -402,7 +402,7 @@ mod tests {
         let mut tracks = app_fakes::build_tracks();
         tracks.truncate(1);
         tracks[0].duration = TrackDuration::from_secs(60);
-        pollster::block_on(player.load_queue(tracks, 0)).unwrap();
+        pollster::block_on(player.load_queue(tracks, 0, app_core::PlayContext::None)).unwrap();
         pollster::block_on(player.play()).unwrap();
         for second in 0..=31 {
             pollster::block_on(player.seek(TrackDuration::from_secs(second))).unwrap();

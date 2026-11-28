@@ -450,7 +450,12 @@ mod tests {
         )
         .unwrap();
 
-        pollster::block_on(player.load_queue(app_fakes::build_tracks(), 0)).unwrap();
+        pollster::block_on(player.load_queue(
+            app_fakes::build_tracks(),
+            0,
+            app_core::PlayContext::None,
+        ))
+        .unwrap();
         pollster::block_on(player.play()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while scrobbler.now_playing_count() == 0 {

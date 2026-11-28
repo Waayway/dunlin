@@ -38,7 +38,8 @@ fn fixture(label: &str) -> Option<Fixture> {
         return None;
     }
     let player = Arc::new(FakePlayer::new());
-    block_on(player.load_queue(app_fakes::build_tracks(), 0)).expect("the fake queue loads");
+    block_on(player.load_queue(app_fakes::build_tracks(), 0, app_core::PlayContext::None))
+        .expect("the fake queue loads");
 
     // A bus name only one process can own, so a parallel test run does not collide.
     let suffix = format!("dunlin.test{}.{label}", std::process::id());

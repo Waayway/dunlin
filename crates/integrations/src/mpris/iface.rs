@@ -95,7 +95,12 @@ mod tests {
 
     fn iface() -> (Arc<FakePlayer>, MprisPlayer, Receiver<MprisCommand>) {
         let player = Arc::new(FakePlayer::new());
-        pollster::block_on(player.load_queue(app_fakes::build_tracks(), 0)).unwrap();
+        pollster::block_on(player.load_queue(
+            app_fakes::build_tracks(),
+            0,
+            app_core::PlayContext::None,
+        ))
+        .unwrap();
         let (sender, receiver) = sync_channel(4);
         let iface = MprisPlayer::new(
             player.clone(),
