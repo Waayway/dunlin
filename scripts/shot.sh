@@ -2,7 +2,8 @@
 # Headless screenshot of dunlin on fake data: Xvfb + Mesa lavapipe (no GPU needed).
 #
 # Usage: scripts/shot.sh <output.png> \
-#          [home|search|album|artist|playlist|playing|seeking|collection|login|login-device] \
+#          [home|search|album|artist|playlist|playing|seeking|collection|queue|track-menu| \
+#           playlist-submenu|new-playlist|settings|text-input|login|login-device] \
 #          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>] \
 #          [--fake-player-error] [--fake-player-buffering]
 #   home          (default) screenshot of the Home page, nothing else.
@@ -13,6 +14,10 @@
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   collection    clicks "My Collection" in the sidebar.
+#   settings      opens the settings page with Ctrl+, (which also proves the shortcut).
+#   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
+#   text-input    the search box focused and typed into, with a three-character selection
+#                 (Home, then Shift+Right three times): the TextInput caret and selection.
 #   login         the logged-out login screen (primary/secondary sign-in buttons).
 #   login-device  the device-code screen (link + code + copy button).
 #   --fake-login-state <name> overrides the fake session's starting state (one of
@@ -41,13 +46,13 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playing | seeking | collection | queue | \
-    track-menu | playlist-submenu | new-playlist)
+    track-menu | playlist-submenu | new-playlist | settings | settings-bottom | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, settings, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -188,6 +193,32 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 191 217 click 1
     sleep 1
     DISPLAY="$display" xdotool type --delay 50 "Night Drive"
+    sleep 1
+    ;;
+  settings)
+    # Ctrl+, opens the settings page (which also proves the shortcut).
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    ;;
+  settings-bottom)
+    # The same page scrolled to the sections below the fold (Storage onwards).
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 700 400
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  text-input)
+    # The search box, focused, with text typed and part of it selected: Ctrl+F to
+    # focus, type, then Home followed by three Shift+Right to select "gra".
+    DISPLAY="$display" xdotool key ctrl+f
+    sleep 1
+    DISPLAY="$display" xdotool type --delay 50 "gravity"
+    sleep 1
+    DISPLAY="$display" xdotool key Home
+    DISPLAY="$display" xdotool key shift+Right shift+Right shift+Right
     sleep 1
     ;;
 esac

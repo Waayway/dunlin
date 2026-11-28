@@ -23,8 +23,13 @@ pub(crate) fn section(
         .into_any_element()
 }
 
-/// A label on the left, a control on the right, and an optional explanation under the
-/// label — the shape every row on this page has.
+/// A label, an optional explanation under it, and the control under that — the shape
+/// every row on this page has.
+///
+/// Stacked rather than label-left/control-right on purpose: a radio group of five rate
+/// choices is wider than half a 1280px window, and a side-by-side row either pushes it
+/// off the right edge or wraps it into a ragged column. Stacking lets the group use the
+/// full width and wrap predictably at any window size.
 pub(crate) fn setting_row(
     theme: &Theme,
     label: impl Into<SharedString>,
@@ -33,19 +38,15 @@ pub(crate) fn setting_row(
 ) -> AnyElement {
     div()
         .flex()
-        .flex_row()
+        .flex_col()
+        // Without this a lone control (a toggle, the Clear cache button) stretches to
+        // the full width of the card, because a flex column stretches its children by
+        // default — a full-width "On" pill reads as a banner, not as a switch.
         .items_start()
-        .justify_between()
-        .gap(theme.gap)
+        .gap(theme.gap_small)
         .py(theme.gap_small)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme.gap_small)
-                .child(div().text_color(theme.text).child(label.into()))
-                .children(hint.map(|hint| div().text_color(theme.text_muted).child(hint))),
-        )
+        .child(div().text_color(theme.text).child(label.into()))
+        .children(hint.map(|hint| div().text_color(theme.text_muted).child(hint)))
         .child(control)
         .into_any_element()
 }
@@ -77,7 +78,12 @@ pub(crate) fn radio_row(
         } else {
             theme.text
         })
-        .hover(|row| row.bg(theme.surface_hover))
+        // Only an *unselected* pill lightens on hover: hovering a selected one used to
+        // replace its accent fill with `surface_hover`, leaving `accent_text` on a near
+        // background colour, i.e. unreadable and looking unselected.
+        .when(!selected, |row| {
+            row.hover(|row| row.bg(theme.surface_hover))
+        })
         .on_click(on_click)
         .child(label.into())
         .into_any_element()

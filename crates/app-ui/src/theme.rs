@@ -16,6 +16,9 @@ pub struct Theme {
     pub text_muted: Rgba,
     pub accent: Rgba,
     pub accent_text: Rgba,
+    /// Behind selected text in a `TextInput`. Darker/lighter than `accent` so the text
+    /// on top of it stays readable — a selection must not look like a filled button.
+    pub selection: Rgba,
     pub danger: Rgba,
 
     pub sidebar_width: Pixels,
@@ -45,6 +48,7 @@ impl Theme {
             text_muted: rgb(0x9a9a9a),
             accent: rgb(0x3ba7e0),
             accent_text: rgb(0x061219),
+            selection: rgb(0x1d4f6b),
             danger: rgb(0xe05a4f),
 
             sidebar_width: px(220.0),
@@ -72,6 +76,7 @@ impl Theme {
             text_muted: rgb(0x5a5a57),
             accent: rgb(0x0f6fa3),
             accent_text: rgb(0xffffff),
+            selection: rgb(0x9ecbea),
             danger: rgb(0x9c2b22),
 
             sidebar_width: px(220.0),
@@ -172,6 +177,18 @@ mod tests {
             contrast_ratio(theme.accent_text, theme.accent) >= BODY_TEXT_MIN,
             "{label}: accent_text on accent is only {:.2}:1",
             contrast_ratio(theme.accent_text, theme.accent)
+        );
+        // Selected text in a `TextInput` still has to be readable.
+        assert!(
+            contrast_ratio(theme.text, theme.selection) >= BODY_TEXT_MIN,
+            "{label}: text on selection is only {:.2}:1",
+            contrast_ratio(theme.text, theme.selection)
+        );
+        // And the selection has to be visibly different from the box it sits in.
+        assert!(
+            contrast_ratio(theme.selection, theme.surface) >= 1.5,
+            "{label}: selection on surface is only {:.2}:1",
+            contrast_ratio(theme.selection, theme.surface)
         );
     }
 

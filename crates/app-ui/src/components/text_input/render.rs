@@ -234,14 +234,12 @@ fn paint(bounds: Bounds<Pixels>, prepaint: Prepaint, window: &mut Window, cx: &m
     let origin = point(bounds.origin.x - prepaint.scroll_x, bounds.origin.y);
 
     if let Some((start, end)) = prepaint.selection {
-        // The same fill a selected row uses, so a selection reads as "selected" rather
-        // than as a second caret.
         window.paint_quad(fill(
             Bounds::new(
                 point(origin.x + start, bounds.origin.y),
                 size(end - start, prepaint.line_height),
             ),
-            theme.surface_active,
+            theme.selection,
         ));
     }
 
