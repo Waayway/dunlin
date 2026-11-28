@@ -9,10 +9,15 @@ use crate::playback::error::classify_playback_error;
 use crate::playback::manifest::{ManifestOutcome, map_manifest, quality_rank};
 
 /// TIDAL's own quality tiers, highest first. A resolve attempt starts at the tier its
-/// `QualityPreference` asks for and walks down this chain whenever a tier comes back as
-/// a DASH manifest (hi-res — out of scope this slice, see
-/// `docs/research/audio-engine-notes.md`) or at a lower quality than that attempt asked
-/// for (TIDAL can silently downgrade for account/content reasons).
+/// `QualityPreference` asks for and walks down this chain only when a tier fails to
+/// answer with something playable: an error, no manifest, a DASH manifest too thin to
+/// play (see `playback::dash`), or a quality below what that attempt asked for (TIDAL
+/// can silently downgrade for account/content reasons). A hi-res DASH answer is now
+/// played, not walked past — that is the whole point of this slice.
+///
+/// So `QualityPreference::Max` gives the owner's "max available per track, auto fallback
+/// to Lossless", and `QualityPreference::Lossless` is the escape hatch that skips the
+/// hi-res tier (and therefore DASH) altogether.
 const CHAIN: [AudioQuality; 4] = [
     AudioQuality::HiResLossless,
     AudioQuality::Lossless,
@@ -76,11 +81,11 @@ impl StreamResolver for TidalStreamResolver {
                     .map_err(classify_playback_error)?;
 
                 match map_manifest(&response) {
-                    Some(ManifestOutcome::Dash) => {
-                        tracing::info!(
+                    Some(ManifestOutcome::UnusableDash) => {
+                        tracing::warn!(
                             tier = %tier,
-                            "dash manifest for this tier; hi-res playback lands in a later \
-                             phase, falling back to the next tier"
+                            "dash manifest did not describe its segments well enough to \
+                             play; falling back to the next tier"
                         );
                     }
                     Some(ManifestOutcome::Resolved(resolved)) => {

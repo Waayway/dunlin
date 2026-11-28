@@ -1,3 +1,4 @@
+mod dash;
 mod error;
 mod manifest;
 mod reporter;

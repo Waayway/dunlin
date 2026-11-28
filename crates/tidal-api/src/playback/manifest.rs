@@ -2,20 +2,42 @@ use app_core::{Quality, ReplayGainTags, ResolvedStream, StreamSource};
 use tidlers::client::models::track::playback::{ParsedTrackManifest, TrackPlaybackInfoResponse};
 
 use crate::mapping::quality::map_quality;
+use crate::playback::dash::to_dash_stream;
 
-/// What a playback-info response resolves to: a playable BTS stream, or a DASH manifest
-/// (hi-res — out of scope this slice, see `docs/research/audio-engine-notes.md`; the
-/// resolver falls back past it instead of returning it).
+/// What a playback-info response resolves to: a playable stream (BTS one-URL or hi-res
+/// DASH, both as a `ResolvedStream`), or a DASH manifest that did not describe enough to
+/// play, which the resolver falls back past.
 pub(crate) enum ManifestOutcome {
     Resolved(ResolvedStream),
-    Dash,
+    UnusableDash,
 }
 
 /// `None` only when TIDAL answers 200 with no manifest at all (an unexpected response
 /// shape, not something observed — the resolver logs and moves on to the next tier).
 pub(crate) fn map_manifest(response: &TrackPlaybackInfoResponse) -> Option<ManifestOutcome> {
     match response.manifest_parsed.as_ref()? {
-        ParsedTrackManifest::Dash(_) => Some(ManifestOutcome::Dash),
+        ParsedTrackManifest::Dash(dash) => {
+            let Some(stream) = to_dash_stream(
+                dash,
+                response.manifest_raw.as_deref(),
+                response.sample_rate,
+            ) else {
+                return Some(ManifestOutcome::UnusableDash);
+            };
+            // `sample_rate` comes from the manifest's own `audioSamplingRate` when it
+            // has one (the response's `sampleRate` has been seen to be absent on the
+            // hi-res tiers); `bit_depth` only exists on the response. Either way the
+            // engine corrects both from the decoded init segment's `FormatChanged`
+            // once the stream actually opens.
+            Some(ManifestOutcome::Resolved(ResolvedStream {
+                source: StreamSource::Dash(stream.clone()),
+                quality: map_quality(&response.audio_quality),
+                codec: dash.codecs.clone(),
+                sample_rate: stream.sample_rate,
+                bit_depth: response.bit_depth.and_then(|bits| u8::try_from(bits).ok()),
+                replay_gain: replay_gain_tags(response),
+            }))
+        }
         ParsedTrackManifest::Json(json) => {
             let url = json.urls.first()?.clone();
             Some(ManifestOutcome::Resolved(ResolvedStream {
@@ -110,25 +132,71 @@ mod tests {
         assert_eq!(resolved.bit_depth, Some(16));
     }
 
-    #[test]
-    fn dash_manifest_is_reported_as_dash_not_resolved() {
-        let mut response = base_response();
-        response.audio_quality = "HI_RES_LOSSLESS".to_string();
-        response.manifest_parsed = Some(ParsedTrackManifest::Dash(DashManifest {
+    fn dash_manifest() -> DashManifest {
+        DashManifest {
             mime_type: "audio/mp4".to_string(),
             codecs: "flac".to_string(),
             urls: vec!["https://example.com/init.mp4".to_string()],
             bitrate: None,
             initialization_url: Some("https://example.com/init.mp4".to_string()),
             media_url_template: Some("https://example.com/seg_$Number$.mp4".to_string()),
-            timescale: None,
+            timescale: Some(96_000),
             duration: None,
-            start_number: None,
-        }));
+            start_number: Some(1),
+        }
+    }
 
+    /// A hi-res response as TIDAL sends it: the parsed manifest plus the raw XML
+    /// `tidlers` hands back untouched, which is where the segment timeline lives.
+    fn hires_response() -> TrackPlaybackInfoResponse {
+        let mut response = base_response();
+        response.audio_quality = "HI_RES_LOSSLESS".to_string();
+        response.manifest_mime_type = "application/dash+xml".to_string();
+        response.bit_depth = Some(24);
+        response.sample_rate = None;
+        response.manifest_parsed = Some(ParsedTrackManifest::Dash(dash_manifest()));
+        response.manifest_raw = Some(
+            r#"<MPD mediaPresentationDuration="PT6S"><Period><AdaptationSet mimeType="audio/mp4">
+<Representation codecs="flac" audioSamplingRate="96000">
+<SegmentTemplate timescale="96000" initialization="https://example.com/init.mp4"
+                 media="https://example.com/seg_$Number$.mp4" startNumber="1">
+<SegmentTimeline><S t="0" d="384000" r="1" /><S d="192000" /></SegmentTimeline>
+</SegmentTemplate></Representation></AdaptationSet></Period></MPD>"#
+                .to_string(),
+        );
+        response
+    }
+
+    #[test]
+    fn a_hi_res_dash_manifest_maps_to_a_resolved_dash_stream() {
+        let outcome = map_manifest(&hires_response()).expect("a manifest was present");
+        let ManifestOutcome::Resolved(resolved) = outcome else {
+            panic!("expected a resolved DASH stream")
+        };
+        let StreamSource::Dash(stream) = &resolved.source else {
+            panic!("expected a DASH source, got {:?}", resolved.source)
+        };
+        assert_eq!(stream.init_url, "https://example.com/init.mp4");
+        assert_eq!(stream.segment_durations.len(), 3);
+        assert_eq!(
+            stream.total_duration,
+            Some(std::time::Duration::from_secs(6))
+        );
+        assert_eq!(resolved.quality, Quality::HiRes);
+        assert_eq!(resolved.codec, "flac");
+        // What the quality badge needs for "FLAC 24/96": the rate off the
+        // manifest (the response had none), the depth off the response.
+        assert_eq!(resolved.sample_rate, Some(96_000));
+        assert_eq!(resolved.bit_depth, Some(24));
+    }
+
+    #[test]
+    fn a_dash_manifest_without_a_timeline_is_unusable_not_resolved() {
+        let mut response = hires_response();
+        response.manifest_raw = None;
         assert!(matches!(
             map_manifest(&response),
-            Some(ManifestOutcome::Dash)
+            Some(ManifestOutcome::UnusableDash)
         ));
     }
 
