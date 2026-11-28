@@ -4,12 +4,12 @@ use gpui::Context;
 use crate::app::AppShell;
 use crate::loadable::{Loadable, run_through_background};
 
-/// The new-playlist dialog's state: the title being typed plus the tracks to put in the
-/// playlist once it exists (empty when the dialog was opened from the sidebar rather
-/// than from a track's "Add to playlist" submenu).
+/// The new-playlist dialog's state: the tracks to put in the playlist once it exists
+/// (empty when the dialog was opened from the sidebar rather than from a track's "Add to
+/// playlist" submenu). The title lives in the dialog's `TextInput`, which owns its own
+/// text — this struct no longer shadows it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NewPlaylistDraft {
-    pub(crate) title: String,
     pub(crate) tracks: Vec<TrackId>,
 }
 
@@ -23,8 +23,10 @@ impl AppShell {
 
     pub(crate) fn open_new_playlist(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
         self.playlist_error = None;
+        self.inputs
+            .new_playlist
+            .update(cx, |input, cx| input.clear(cx));
         self.new_playlist = Some(NewPlaylistDraft {
-            title: String::new(),
             tracks: tracks.into_iter().map(|track| track.id).collect(),
         });
         cx.notify();
@@ -42,7 +44,7 @@ impl AppShell {
         let Some(draft) = self.new_playlist.take() else {
             return;
         };
-        let title = draft.title.trim().to_string();
+        let title = self.inputs.new_playlist.read(cx).text().trim().to_string();
         if title.is_empty() {
             self.playlist_error = Some("A playlist needs a name.".to_string());
             self.new_playlist = Some(draft);

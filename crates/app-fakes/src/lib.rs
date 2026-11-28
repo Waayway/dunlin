@@ -7,6 +7,7 @@ mod library;
 mod lyrics;
 mod play_reporter;
 mod player;
+mod player_settings;
 mod runtime;
 mod session;
 mod sim;
@@ -24,6 +25,7 @@ pub use library::FakeLibrary;
 pub use lyrics::FakeLyrics;
 pub use play_reporter::NoopPlayReporter;
 pub use player::{FakePlayer, PlayerSim};
+pub use player_settings::{AppliedSettings, FakeDevices, FakePlayerSettings};
 pub use runtime::ImmediateRuntime;
 pub use session::FakeSession;
 pub use sim::Sim;
@@ -64,5 +66,7 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         images: image_loader(),
         lyrics: Arc::new(FakeLyrics::with_sim(sim)),
         history: fake_history(unix_now()),
+        player_settings: Arc::new(FakePlayerSettings::new()),
+        devices: Arc::new(FakeDevices::new()),
     }
 }

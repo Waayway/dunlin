@@ -1,28 +1,32 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, LoginState, Lyrics, Playlist,
     PlaylistDetail, RecordedPlay, SearchResults, Services, TrackId,
 };
+use app_settings::SettingsHub;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    NavigationDirection, Render, ScrollHandle, Styled, Window, div, prelude::*,
+    NavigationDirection, Render, ScrollHandle, Styled, Window, WindowAppearance, div, prelude::*,
 };
 
 use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
 use crate::history_state::{HistoryTab, HistoryTop};
+use crate::inputs::ShellInputs;
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
 use crate::pages::collection::{CollectionData, CollectionTab};
-use crate::paste;
 use crate::player_bar_state::PlayerBarAction;
 use crate::player_watch;
 use crate::playlist_edit::NewPlaylistDraft;
+use crate::queue_persist;
+use crate::settings_watch;
 use crate::theme::Theme;
 
 /// How far the Left/Right arrow shortcuts seek.
@@ -38,8 +42,8 @@ pub struct AppShell {
     pub(crate) services: Services,
     pub(crate) home: Loadable<Vec<HomeSection>>,
     pub(crate) playlists: Loadable<Vec<Playlist>>,
-    pub(crate) search_query: String,
-    pub(crate) search_focus: FocusHandle,
+    /// The shell's four text boxes, all the same `TextInput` component.
+    pub(crate) inputs: ShellInputs,
     pub(crate) search_results: Loadable<SearchResults>,
     pub(crate) search_generation: u64,
     pub(crate) current_album: Loadable<AlbumDetail>,
@@ -47,8 +51,6 @@ pub struct AppShell {
     pub(crate) current_playlist: Loadable<PlaylistDetail>,
     pub(crate) collection: Loadable<CollectionData>,
     pub(crate) collection_tab: CollectionTab,
-    pub(crate) login_redirect_input: String,
-    pub(crate) login_redirect_focus: FocusHandle,
     /// The last player error the user dismissed, so it stays hidden until a *different*
     /// error (or none) replaces it — `Player` itself has no "clear the error" method, and
     /// dismissing is a UI-local concern, not a transport action.
@@ -59,7 +61,6 @@ pub struct AppShell {
     /// The open context menu, if any (`components/context_menu.rs`).
     pub(crate) menu: Option<OpenMenu>,
     pub(crate) new_playlist: Option<NewPlaylistDraft>,
-    pub(crate) new_playlist_focus: FocusHandle,
     /// The playlist a delete has been asked for but not yet confirmed.
     pub(crate) pending_delete: Option<app_core::PlaylistId>,
     pub(crate) playlist_error: Option<String>,
@@ -73,31 +74,50 @@ pub struct AppShell {
     pub(crate) lyrics_offset: f32,
     /// Until when auto-scrolling stays out of the way after a manual scroll.
     pub(crate) lyrics_manual_until: Option<std::time::Instant>,
-    /// The history page (`pages/history.rs`): which tab, the filter, the page, and
-    /// each tab's loaded data. `history_generation` drops a query whose result lands
-    /// after a newer one's.
+    /// The history page (`pages/history.rs`): which tab, the page, and each tab's loaded
+    /// data. `history_generation` drops a query whose result lands after a newer one's.
+    /// The filter text lives in `inputs.history_filter`, like every other text box.
     pub(crate) history_tab: HistoryTab,
-    pub(crate) history_filter: String,
-    pub(crate) history_focus: FocusHandle,
     pub(crate) history_page: u32,
     pub(crate) history_generation: u64,
     pub(crate) history_recent: Loadable<Vec<RecordedPlay>>,
     pub(crate) history_top: Loadable<HistoryTop>,
     /// Whether the "clear the whole history" confirmation is open.
     pub(crate) pending_history_clear: bool,
+    /// The persisted settings, shared with the theme and the player. The settings page
+    /// edits them through `AppShell::edit_settings`, never directly.
+    pub(crate) settings: Arc<SettingsHub>,
+    /// The last save failure, shown on the settings page.
+    pub(crate) settings_error: Option<String>,
+    /// Bumped per edit so only the newest debounced save actually writes.
+    pub(crate) settings_save_generation: u64,
+    /// The system's own light/dark preference, so `ThemeChoice::System` has something
+    /// to follow after an override has been set and cleared again.
+    pub(crate) system_appearance: WindowAppearance,
+    /// The image cache's measured size, kept until something invalidates it (walking
+    /// the cache directory on every repaint would be silly).
+    pub(crate) cache_usage_bytes: Option<u64>,
 }
 
 impl AppShell {
-    pub fn new(services: Services, cx: &mut Context<Self>) -> Self {
+    /// `system_appearance` is the desktop's own light/dark setting, which the window
+    /// reports; the shell keeps it so `ThemeChoice::System` stays meaningful.
+    pub fn new(
+        services: Services,
+        settings: Arc<SettingsHub>,
+        system_appearance: WindowAppearance,
+        cx: &mut Context<Self>,
+    ) -> Self {
         player_watch::spawn(&services, cx);
+        settings_watch::spawn(&settings, cx);
+        queue_persist::spawn(&services, &settings, cx);
         Self {
             root_focus: cx.focus_handle(),
             nav: NavHistory::default(),
             services,
             home: Loadable::NotRequested,
             playlists: Loadable::NotRequested,
-            search_query: String::new(),
-            search_focus: cx.focus_handle(),
+            inputs: ShellInputs::new(cx),
             search_results: Loadable::NotRequested,
             search_generation: 0,
             current_album: Loadable::NotRequested,
@@ -105,15 +125,12 @@ impl AppShell {
             current_playlist: Loadable::NotRequested,
             collection: Loadable::NotRequested,
             collection_tab: CollectionTab::default(),
-            login_redirect_input: String::new(),
-            login_redirect_focus: cx.focus_handle(),
             player_error_dismissed: None,
             cover_cache: HashMap::new(),
             favorite_ids: Loadable::NotRequested,
             favorite_error: None,
             menu: None,
             new_playlist: None,
-            new_playlist_focus: cx.focus_handle(),
             pending_delete: None,
             playlist_error: None,
             lyrics: Loadable::NotRequested,
@@ -122,13 +139,16 @@ impl AppShell {
             lyrics_offset: 0.0,
             lyrics_manual_until: None,
             history_tab: HistoryTab::default(),
-            history_filter: String::new(),
-            history_focus: cx.focus_handle(),
             history_page: 0,
             history_generation: 0,
             history_recent: Loadable::NotRequested,
             history_top: Loadable::NotRequested,
             pending_history_clear: false,
+            settings,
+            settings_error: None,
+            settings_save_generation: 0,
+            system_appearance,
+            cache_usage_bytes: None,
         }
     }
 
@@ -181,7 +201,8 @@ impl AppShell {
                 | Route::Collection
                 | Route::Queue
                 | Route::Lyrics
-                | Route::History => {}
+                | Route::History
+                | Route::Settings => {}
             }
         }
         cx.notify();
@@ -223,37 +244,6 @@ impl AppShell {
         );
     }
 
-    pub(crate) fn handle_search_key(
-        &mut self,
-        event: &KeyDownEvent,
-        clipboard: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        if paste::apply_key(&mut self.search_query, &event.keystroke, clipboard)
-            == paste::TextKey::Cancel
-        {
-            self.search_query.clear();
-        }
-        self.trigger_search(cx);
-    }
-
-    /// The new-playlist dialog's name box: Enter creates, Escape closes.
-    pub(crate) fn handle_new_playlist_key(
-        &mut self,
-        event: &KeyDownEvent,
-        clipboard: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(draft) = self.new_playlist.as_mut() else {
-            return;
-        };
-        match paste::apply_key(&mut draft.title, &event.keystroke, clipboard) {
-            paste::TextKey::Submit => self.submit_new_playlist(cx),
-            paste::TextKey::Cancel => self.cancel_new_playlist(cx),
-            paste::TextKey::Changed | paste::TextKey::Ignored => cx.notify(),
-        }
-    }
-
     /// Debounces ~250ms after the last keystroke before calling `Catalog::search`,
     /// and ignores the response if a newer search started in the meantime (a
     /// `search_generation` counter bumped on every keystroke, captured here and
@@ -261,7 +251,7 @@ impl AppShell {
     pub(crate) fn trigger_search(&mut self, cx: &mut Context<Self>) {
         self.search_generation += 1;
         let generation = self.search_generation;
-        let query = self.search_query.trim().to_string();
+        let query = self.inputs.search_query(cx);
         if query.is_empty() {
             self.search_results = Loadable::NotRequested;
             return;
@@ -301,18 +291,6 @@ impl AppShell {
         .detach();
     }
 
-    pub(crate) fn handle_redirect_url_key(
-        &mut self,
-        event: &KeyDownEvent,
-        clipboard: Option<String>,
-    ) {
-        if paste::apply_key(&mut self.login_redirect_input, &event.keystroke, clipboard)
-            == paste::TextKey::Cancel
-        {
-            self.login_redirect_input.clear();
-        }
-    }
-
     /// Dispatches a login intent as a sequence of `Session` steps, run on
     /// `services.background` (a real async runtime in real mode, immediate in `--fake`
     /// mode) and notifying after each step so the screen updates as soon as it can — e.g.
@@ -341,8 +319,9 @@ impl AppShell {
                 },
             ],
             LoginAction::SubmitRedirectUrl => {
-                let url = self.login_redirect_input.clone();
-                self.login_redirect_input.clear();
+                let input = self.inputs.login_redirect.clone();
+                let url = input.read(cx).text().trim().to_string();
+                input.update(cx, |input, cx| input.clear(cx));
                 vec![Box::pin(async move {
                     let _ = session.finish_login(url).await;
                 })]
@@ -356,14 +335,6 @@ impl AppShell {
         self.run_background_steps(steps, cx);
     }
 
-    /// Whether a text box currently has the focus, so the plain-letter and arrow
-    /// shortcuts below stay out of the way of typing.
-    fn typing(&self, window: &Window) -> bool {
-        self.search_focus.is_focused(window)
-            || self.login_redirect_focus.is_focused(window)
-            || self.history_focus.is_focused(window)
-    }
-
     fn handle_global_key(
         &mut self,
         event: &KeyDownEvent,
@@ -371,14 +342,19 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.keystroke.modifiers;
-        let typing = self.typing(window);
+        // Plain-letter and arrow shortcuts stay out of the way of typing.
+        let typing = self.inputs.typing(window, cx);
         match event.keystroke.key.as_str() {
             "f" if modifiers.control => {
                 self.navigate(NavAction::GoSearch, cx);
-                self.search_focus.focus(window, cx);
+                self.inputs.search.read(cx).focus_handle().focus(window, cx);
             }
             "q" if modifiers.control => {
                 self.navigate(NavAction::GoQueue, cx);
+            }
+            // Ctrl+, is the settings shortcut on every desktop platform.
+            "," if modifiers.control => {
+                self.navigate(NavAction::GoSettings, cx);
             }
             "space" if !modifiers.modified() && !typing => {
                 self.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
@@ -408,6 +384,8 @@ impl AppShell {
         }
     }
 
+    /// `window` is only here for the lyrics panel, which asks for the next animation
+    /// frame while its auto-scroll is still easing.
     fn render_content(
         &mut self,
         theme: &Theme,
@@ -416,11 +394,12 @@ impl AppShell {
     ) -> AnyElement {
         match self.route().clone() {
             Route::Home => self.render_home(theme, cx).into_any_element(),
-            Route::Search => self.render_search(theme, window, cx).into_any_element(),
+            Route::Search => self.render_search(theme, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
             Route::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
-            Route::History => self.render_history(theme, window, cx).into_any_element(),
+            Route::History => self.render_history(theme, cx).into_any_element(),
+            Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
             Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),
@@ -450,7 +429,7 @@ impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         if !matches!(self.services.session.state(), LoginState::LoggedIn { .. }) {
-            return self.render_login(&theme, window, cx).into_any_element();
+            return self.render_login(&theme, cx).into_any_element();
         }
         self.ensure_favorites_loaded(cx);
         // Favorite and playlist-write failures share one error line: both are

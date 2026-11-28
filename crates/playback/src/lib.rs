@@ -5,13 +5,16 @@
 
 #[cfg(test)]
 mod dash_fixture;
+mod devices;
 mod engine_player;
 mod events;
 mod load;
 mod prefetch;
+mod quality_cell;
 mod queue;
 mod queue_ops;
 mod source_factory;
 mod state_hub;
 
+pub use devices::CpalDevices;
 pub use engine_player::EnginePlayer;

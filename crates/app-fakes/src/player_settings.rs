@@ -1,0 +1,144 @@
+use std::sync::Mutex;
+
+use app_core::{
+    AudioDevices, CoreError, OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
+};
+
+/// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
+/// in the settings page really reached the player rather than only the config file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppliedSettings {
+    pub quality: QualityPreference,
+    pub device: Option<String>,
+    pub rate_policy: OutputRatePolicy,
+    pub replay_gain: (ReplayGainMode, f32),
+}
+
+impl Default for AppliedSettings {
+    fn default() -> Self {
+        Self {
+            quality: QualityPreference::default(),
+            device: None,
+            rate_policy: OutputRatePolicy::default(),
+            replay_gain: (ReplayGainMode::default(), 0.0),
+        }
+    }
+}
+
+/// A `PlayerSettings` that only remembers what it was asked to do. `--fake` mode and
+/// tests: there is no engine behind it, so "applying" a setting is recording it.
+#[derive(Default)]
+pub struct FakePlayerSettings {
+    applied: Mutex<AppliedSettings>,
+}
+
+impl FakePlayerSettings {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn applied(&self) -> AppliedSettings {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, AppliedSettings> {
+        match self.applied.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+}
+
+impl PlayerSettings for FakePlayerSettings {
+    fn set_quality_preference(&self, preference: QualityPreference) {
+        self.lock().quality = preference;
+    }
+
+    fn set_output_device(&self, device: Option<String>) -> Result<(), CoreError> {
+        self.lock().device = device;
+        Ok(())
+    }
+
+    fn set_output_rate_policy(&self, policy: OutputRatePolicy) -> Result<(), CoreError> {
+        self.lock().rate_policy = policy;
+        Ok(())
+    }
+
+    fn set_replay_gain(&self, mode: ReplayGainMode, pre_amp_db: f32) -> Result<(), CoreError> {
+        self.lock().replay_gain = (mode, pre_amp_db);
+        Ok(())
+    }
+}
+
+/// A fixed device list, so the settings page's dropdown has something to show in `--fake`
+/// mode and in screenshots on a machine with no sound card at all.
+pub struct FakeDevices {
+    names: Vec<String>,
+}
+
+impl Default for FakeDevices {
+    fn default() -> Self {
+        Self {
+            names: vec![
+                "Built-in Audio Analog Stereo".to_string(),
+                "Topping E30 (USB DAC)".to_string(),
+                "HDMI / DisplayPort".to_string(),
+            ],
+        }
+    }
+}
+
+impl FakeDevices {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// An empty list, for the "no sound card at all" case.
+    pub fn none() -> Self {
+        Self { names: Vec::new() }
+    }
+}
+
+impl AudioDevices for FakeDevices {
+    fn output_devices(&self) -> Vec<String> {
+        self.names.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_setter_is_recorded() {
+        let settings = FakePlayerSettings::new();
+        assert_eq!(settings.applied(), AppliedSettings::default());
+
+        settings.set_quality_preference(QualityPreference::Low);
+        settings
+            .set_output_device(Some("Topping E30 (USB DAC)".to_string()))
+            .unwrap();
+        settings
+            .set_output_rate_policy(OutputRatePolicy::Fixed(48_000))
+            .unwrap();
+        settings
+            .set_replay_gain(ReplayGainMode::Album, -3.0)
+            .unwrap();
+
+        assert_eq!(
+            settings.applied(),
+            AppliedSettings {
+                quality: QualityPreference::Low,
+                device: Some("Topping E30 (USB DAC)".to_string()),
+                rate_policy: OutputRatePolicy::Fixed(48_000),
+                replay_gain: (ReplayGainMode::Album, -3.0),
+            }
+        );
+    }
+
+    #[test]
+    fn the_fake_device_list_is_fixed_and_can_be_empty() {
+        assert_eq!(FakeDevices::new().output_devices().len(), 3);
+        assert!(FakeDevices::none().output_devices().is_empty());
+    }
+}

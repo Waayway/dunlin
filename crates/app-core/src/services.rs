@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    BackgroundRuntime, Catalog, ImageLoader, Library, LyricsProvider, PlayHistory, Player, Session,
-    StreamResolver,
+    AudioDevices, BackgroundRuntime, Catalog, ImageLoader, Library, LyricsProvider, PlayHistory,
+    Player, PlayerSettings, Session, StreamResolver,
 };
 
 /// Every service the UI needs, as trait objects so `app-ui` never depends on a concrete
@@ -17,5 +17,13 @@ pub struct Services {
     pub resolver: Arc<dyn StreamResolver>,
     pub images: Arc<dyn ImageLoader>,
     pub lyrics: Arc<dyn LyricsProvider>,
+    /// The local play history. Written by `app_history`'s recorder, read by the history
+    /// page.
     pub history: Arc<dyn PlayHistory>,
+    /// The live settings the player applies. Usually the same object as `player` (an
+    /// `EnginePlayer` implements both), but held separately so a view that only changes
+    /// settings cannot reach the transport.
+    pub player_settings: Arc<dyn PlayerSettings>,
+    /// The machine's output devices, for the settings page's dropdown.
+    pub devices: Arc<dyn AudioDevices>,
 }

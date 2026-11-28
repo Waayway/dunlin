@@ -10,6 +10,7 @@ pub enum Route {
     Queue,
     Lyrics,
     History,
+    Settings,
     Album(AlbumId),
     Artist(ArtistId),
     Playlist(PlaylistId),
@@ -23,6 +24,7 @@ pub enum NavAction {
     GoQueue,
     GoLyrics,
     GoHistory,
+    GoSettings,
     OpenAlbum(AlbumId),
     OpenArtist(ArtistId),
     OpenPlaylist(PlaylistId),
@@ -41,6 +43,7 @@ fn route_for(action: &NavAction) -> Option<Route> {
         NavAction::GoQueue => Some(Route::Queue),
         NavAction::GoLyrics => Some(Route::Lyrics),
         NavAction::GoHistory => Some(Route::History),
+        NavAction::GoSettings => Some(Route::Settings),
         NavAction::OpenAlbum(id) => Some(Route::Album(id.clone())),
         NavAction::OpenArtist(id) => Some(Route::Artist(id.clone())),
         NavAction::OpenPlaylist(id) => Some(Route::Playlist(id.clone())),
@@ -128,6 +131,7 @@ mod tests {
             NavAction::GoQueue,
             NavAction::GoLyrics,
             NavAction::GoHistory,
+            NavAction::GoSettings,
             NavAction::OpenAlbum(AlbumId::new("x")),
             NavAction::OpenArtist(ArtistId::new("y")),
             NavAction::OpenPlaylist(PlaylistId::new("z")),
@@ -146,6 +150,14 @@ mod tests {
             assert_eq!(
                 reduce(&start, NavAction::GoLyrics).current(),
                 &Route::Lyrics
+            );
+            assert_eq!(
+                reduce(&start, NavAction::GoHistory).current(),
+                &Route::History
+            );
+            assert_eq!(
+                reduce(&start, NavAction::GoSettings).current(),
+                &Route::Settings
             );
         }
     }
@@ -173,6 +185,20 @@ mod tests {
         // Opening the queue twice (the player bar button, then Ctrl+Q) must not stack
         // two entries, so one Back still lands where the user came from.
         let history = reduce(&history, NavAction::GoQueue);
+        let history = reduce(&history, NavAction::Back);
+        assert_eq!(history.current(), &Route::Collection);
+        assert!(history.can_go_forward());
+    }
+
+    #[test]
+    fn settings_is_a_normal_history_entry() {
+        let history = reduce(&NavHistory::default(), NavAction::GoCollection);
+        let history = reduce(&history, NavAction::GoSettings);
+        assert_eq!(history.current(), &Route::Settings);
+
+        // Ctrl+, twice must not stack two entries, so one Back still goes where the
+        // user came from (same rule the queue page follows).
+        let history = reduce(&history, NavAction::GoSettings);
         let history = reduce(&history, NavAction::Back);
         assert_eq!(history.current(), &Route::Collection);
         assert!(history.can_go_forward());

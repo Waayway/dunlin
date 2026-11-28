@@ -248,6 +248,8 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "app-core"
 version = "0.0.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -293,6 +295,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-settings"
+version = "0.0.0"
+dependencies = [
+ "app-core",
+ "directories",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "app-store"
 version = "0.0.0"
 dependencies = [
@@ -308,10 +323,12 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "app-settings",
  "futures-channel",
  "futures-util",
  "gpui-unofficial",
  "pollster",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -1623,6 +1640,7 @@ dependencies = [
  "app-fakes",
  "app-history",
  "app-images",
+ "app-settings",
  "app-store",
  "app-ui",
  "audio-engine",
@@ -3145,6 +3163,7 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "app-settings",
  "directories",
  "discord-rich-presence",
  "md5",

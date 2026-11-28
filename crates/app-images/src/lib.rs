@@ -45,10 +45,27 @@ pub fn real_loader(
     organization: &str,
     application: &str,
 ) -> std::io::Result<ImageLoader> {
+    real_loader_with_limit(
+        qualifier,
+        organization,
+        application,
+        DEFAULT_MAX_CACHE_BYTES,
+    )
+}
+
+/// As [`real_loader`], but with the budget the user set (`app_settings::Settings`'s
+/// `image_cache_mb`) instead of the built-in default, so the first cached cover of the
+/// run already respects it.
+pub fn real_loader_with_limit(
+    qualifier: &str,
+    organization: &str,
+    application: &str,
+    max_cache_bytes: u64,
+) -> std::io::Result<ImageLoader> {
     let cache_dir = directories::ProjectDirs::from(qualifier, organization, application)
         .map(|dirs| dirs.cache_dir().join("images"))
         .unwrap_or_else(|| std::env::temp_dir().join(application).join("images"));
-    let cache = DiskCache::new(cache_dir, DEFAULT_MAX_CACHE_BYTES, Arc::new(SystemClock))?;
+    let cache = DiskCache::new(cache_dir, max_cache_bytes, Arc::new(SystemClock))?;
     let fetch = Arc::new(ReqwestFetch::new([DEFAULT_ALLOWED_HOST.to_string()]));
     Ok(ImageLoader::new(
         fetch,

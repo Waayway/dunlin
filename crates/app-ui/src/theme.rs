@@ -1,3 +1,4 @@
+use app_settings::ThemeChoice;
 use gpui::{Global, Pixels, Rgba, WindowAppearance, px, rgb};
 
 /// Every color and size used by the shell, in one place, so no view hardcodes a value.
@@ -15,6 +16,9 @@ pub struct Theme {
     pub text_muted: Rgba,
     pub accent: Rgba,
     pub accent_text: Rgba,
+    /// Behind selected text in a `TextInput`. Darker/lighter than `accent` so the text
+    /// on top of it stays readable — a selection must not look like a filled button.
+    pub selection: Rgba,
     pub danger: Rgba,
 
     pub sidebar_width: Pixels,
@@ -52,6 +56,7 @@ impl Theme {
             text_muted: rgb(0x9a9a9a),
             accent: rgb(0x3ba7e0),
             accent_text: rgb(0x061219),
+            selection: rgb(0x1d4f6b),
             danger: rgb(0xe05a4f),
 
             sidebar_width: px(220.0),
@@ -83,6 +88,7 @@ impl Theme {
             text_muted: rgb(0x5a5a57),
             accent: rgb(0x0f6fa3),
             accent_text: rgb(0xffffff),
+            selection: rgb(0x9ecbea),
             danger: rgb(0x9c2b22),
 
             sidebar_width: px(220.0),
@@ -106,6 +112,17 @@ impl Theme {
         match appearance {
             WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::dark(),
+        }
+    }
+
+    /// The palette for a persisted [`ThemeChoice`], falling back to `system_appearance`
+    /// when the user has not overridden it. The settings page goes through here, so
+    /// "follow the system" keeps working after an override has been set and cleared.
+    pub fn for_choice(choice: ThemeChoice, system_appearance: WindowAppearance) -> Self {
+        match choice {
+            ThemeChoice::System => Self::for_appearance(system_appearance),
+            ThemeChoice::Light => Self::light(),
+            ThemeChoice::Dark => Self::dark(),
         }
     }
 }
@@ -177,6 +194,18 @@ mod tests {
             "{label}: accent_text on accent is only {:.2}:1",
             contrast_ratio(theme.accent_text, theme.accent)
         );
+        // Selected text in a `TextInput` still has to be readable.
+        assert!(
+            contrast_ratio(theme.text, theme.selection) >= BODY_TEXT_MIN,
+            "{label}: text on selection is only {:.2}:1",
+            contrast_ratio(theme.text, theme.selection)
+        );
+        // And the selection has to be visibly different from the box it sits in.
+        assert!(
+            contrast_ratio(theme.selection, theme.surface) >= 1.5,
+            "{label}: selection on surface is only {:.2}:1",
+            contrast_ratio(theme.selection, theme.surface)
+        );
     }
 
     #[test]
@@ -207,6 +236,34 @@ mod tests {
             Theme::for_appearance(WindowAppearance::VibrantLight).background,
             Theme::light().background
         );
+    }
+
+    #[test]
+    fn an_override_wins_over_the_system_appearance() {
+        // The system says dark; the user said light.
+        assert_eq!(
+            Theme::for_choice(ThemeChoice::Light, WindowAppearance::Dark).background,
+            Theme::light().background
+        );
+        assert_eq!(
+            Theme::for_choice(ThemeChoice::Dark, WindowAppearance::Light).background,
+            Theme::dark().background
+        );
+    }
+
+    #[test]
+    fn following_the_system_still_follows_it() {
+        for (appearance, expected) in [
+            (WindowAppearance::Dark, Theme::dark().background),
+            (WindowAppearance::VibrantDark, Theme::dark().background),
+            (WindowAppearance::Light, Theme::light().background),
+            (WindowAppearance::VibrantLight, Theme::light().background),
+        ] {
+            assert_eq!(
+                Theme::for_choice(ThemeChoice::System, appearance).background,
+                expected
+            );
+        }
     }
 
     #[test]

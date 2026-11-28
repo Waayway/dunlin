@@ -5,14 +5,17 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CoreError, PlayContext, PlayReporter, Player, PlayerState,
-    QualityPreference, RepeatMode, StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, CoreError, OutputRatePolicy, PlayContext, PlayReporter,
+    PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference, RepeatMode,
+    ReplayGainMode, StreamResolver, Track, TrackDuration,
 };
-use audio_engine::engine::{Command, Engine, OutputRatePolicy};
+use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
+use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 
 use crate::events;
 use crate::load::resolve_and_load;
+use crate::quality_cell::QualityCell;
 use crate::queue_ops::{self, Ops};
 use crate::state_hub::StateHub;
 
@@ -38,7 +41,7 @@ pub struct EnginePlayer {
     hub: Arc<StateHub>,
     resolver: Arc<dyn StreamResolver>,
     reporter: Arc<dyn PlayReporter>,
-    preference: QualityPreference,
+    preference: Arc<QualityCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -80,7 +83,8 @@ impl EnginePlayer {
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
     {
-        let (engine, engine_events) = Engine::with_output_rate_policy(sink_factory, policy);
+        let (engine, engine_events) =
+            Engine::with_output_rate_policy(sink_factory, to_engine_policy(policy));
         // A freshly built `Engine` always has a live command sender; the fallback (a
         // sender whose lone receiver is immediately dropped, so every `send` fails
         // gracefully rather than panicking) only matters if that invariant ever changes.
@@ -89,11 +93,12 @@ impl EnginePlayer {
             .unwrap_or_else(|| std::sync::mpsc::channel().0);
         let hub = Arc::new(StateHub::default());
         let shutdown = Arc::new(AtomicBool::new(false));
+        let preference = Arc::new(QualityCell::new(preference));
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
             background,
-            preference,
+            preference: preference.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -128,7 +133,7 @@ impl EnginePlayer {
             sender: &self.command_sender,
             resolver: self.resolver.as_ref(),
             reporter: self.reporter.as_ref(),
-            preference: self.preference,
+            preference: self.preference.get(),
         }
     }
 }
@@ -167,7 +172,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
-                        self.preference,
+                        self.preference.get(),
                         track,
                     )
                     .await
@@ -186,7 +191,49 @@ impl Player for EnginePlayer {
             if self.hub.read(|inner| inner.queue.current().is_none()) {
                 return Err(CoreError::Unavailable("no track queued".to_string()));
             }
+            // A queue restored at startup has no stream yet (`restore_queue` resolves
+            // nothing, so launching the app costs no network and no TIDAL call). The
+            // first Play is where it is actually fetched; `resolve_and_load` sends its
+            // own `Play`, so there is nothing more to send after it.
+            let pending = self
+                .hub
+                .read(|inner| inner.needs_load.then(|| inner.queue.current().cloned()))
+                .flatten();
+            if let Some(track) = pending {
+                return resolve_and_load(
+                    &self.hub,
+                    &self.command_sender,
+                    self.resolver.as_ref(),
+                    self.preference.get(),
+                    track,
+                )
+                .await;
+            }
             self.send(Command::Play)
+        })
+    }
+
+    fn restore_queue(
+        &self,
+        tracks: Vec<Track>,
+        start_index: usize,
+        context: PlayContext,
+        position: TrackDuration,
+    ) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            if tracks.is_empty() {
+                return Ok(());
+            }
+            self.hub.mutate(|inner| {
+                inner.queue.load(tracks, start_index, queue_ops::seed());
+                inner.context = context;
+                inner.state.position = position;
+                inner.state.status = PlaybackStatus::Paused;
+                // Nothing has been resolved or sent to the engine: the first `play()`
+                // does that, and until then the queue is only on screen.
+                inner.needs_load = true;
+            });
+            Ok(())
         })
     }
 
@@ -214,7 +261,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
-                        self.preference,
+                        self.preference.get(),
                         track,
                     )
                     .await
@@ -250,7 +297,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
-                        self.preference,
+                        self.preference.get(),
                         track,
                     )
                     .await
@@ -315,6 +362,43 @@ impl Player for EnginePlayer {
 
     fn subscribe(&self) -> Receiver<PlayerState> {
         self.hub.subscribe()
+    }
+}
+
+/// The settings the running player applies live. Each one is a single store or a single
+/// non-blocking command send, which is why `PlayerSettings` is a synchronous trait: the
+/// settings page can call these straight from a click handler.
+impl PlayerSettings for EnginePlayer {
+    fn set_quality_preference(&self, preference: QualityPreference) {
+        // Read on the next resolve, by both this struct's `Player` methods and the
+        // event thread's prefetch — see `QualityCell`.
+        self.preference.set(preference);
+    }
+
+    fn set_output_device(&self, device: Option<String>) -> Result<(), CoreError> {
+        self.send(Command::SetDevice(device))
+    }
+
+    fn set_output_rate_policy(&self, policy: OutputRatePolicy) -> Result<(), CoreError> {
+        self.send(Command::SetOutputRatePolicy(to_engine_policy(policy)))
+    }
+
+    fn set_replay_gain(&self, mode: ReplayGainMode, pre_amp_db: f32) -> Result<(), CoreError> {
+        self.send(Command::SetReplayGain(ReplayGainSettings {
+            enabled: mode != ReplayGainMode::Off,
+            pre_amp_db: app_core::clamp_pre_amp_db(pre_amp_db),
+            use_album_gain: mode == ReplayGainMode::Album,
+        }))
+    }
+}
+
+/// `app_core`'s persisted output-rate policy -> the engine's own. The two enums are
+/// deliberately separate so `audio-engine` stays free of an `app-core` dependency, the
+/// same arrangement `source_factory::to_engine_gain` already has for ReplayGain tags.
+pub(crate) fn to_engine_policy(policy: OutputRatePolicy) -> EngineRatePolicy {
+    match policy {
+        OutputRatePolicy::Native => EngineRatePolicy::Native,
+        OutputRatePolicy::Fixed(rate) => EngineRatePolicy::Fixed(rate),
     }
 }
 

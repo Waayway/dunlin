@@ -48,6 +48,7 @@ fn pre_amp_shifts_the_result() {
     let boosted = linear_scale(
         &info,
         &ReplayGainSettings {
+            enabled: true,
             pre_amp_db: 6.0,
             use_album_gain: false,
         },
@@ -64,6 +65,7 @@ fn album_gain_preferred_when_requested_and_present() {
         ..Default::default()
     };
     let settings = ReplayGainSettings {
+        enabled: true,
         pre_amp_db: 0.0,
         use_album_gain: true,
     };
@@ -78,9 +80,28 @@ fn falls_back_to_track_gain_when_album_gain_missing() {
         ..Default::default()
     };
     let settings = ReplayGainSettings {
+        enabled: true,
         pre_amp_db: 0.0,
         use_album_gain: true,
     };
     let scale = linear_scale(&info, &settings);
     assert!((scale - 10f32.powf(3.0 / 20.0)).abs() < 1e-5);
+}
+
+#[test]
+fn turning_replay_gain_off_applies_no_gain_at_all() {
+    let info = ReplayGainInfo {
+        track_gain_db: Some(-7.0),
+        album_gain_db: Some(-9.0),
+        ..Default::default()
+    };
+    // Off must not be "the tag plus a 0 dB pre-amp": it is exactly 1.0, i.e. the track
+    // as mastered.
+    let off = ReplayGainSettings {
+        enabled: false,
+        pre_amp_db: 6.0,
+        use_album_gain: true,
+    };
+    assert_eq!(linear_scale(&info, &off), 1.0);
+    assert!(linear_scale(&info, &ReplayGainSettings::default()) < 1.0);
 }

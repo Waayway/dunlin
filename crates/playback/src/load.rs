@@ -20,6 +20,9 @@ pub(crate) async fn resolve_and_load(
     hub.mutate(|inner| {
         inner.state.buffering = true;
         inner.state.error = None;
+        // Whatever reason brought us here, a track is now on its way to the engine, so a
+        // restored queue is no longer waiting for its first resolve.
+        inner.needs_load = false;
     });
 
     let resolved = match resolver.resolve(track.id.clone(), preference).await {

@@ -3,8 +3,8 @@
 #
 # Usage: scripts/shot.sh <output.png> \
 #          [home|search|album|artist|playlist|playing|seeking|collection|queue|track-menu| \
-#           playlist-submenu|new-playlist|lyrics|lyrics-plain|history|history-top|login| \
-#           login-device] \
+#           playlist-submenu|new-playlist|lyrics|lyrics-plain|history|history-top| \
+#           settings|settings-bottom|text-input|login|login-device] \
 #          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>] \
 #          [--fake-player-error] [--fake-player-buffering]
 #   home          (default) screenshot of the Home page, nothing else.
@@ -24,6 +24,10 @@
 #   lyrics-plain  the same for the fixture track whose lyric has no timestamps.
 #   history       clicks "History" in the sidebar ("Recently played").
 #   history-top   as history, then switches to the "Most played" tab.
+#   settings      opens the settings page with Ctrl+, (which also proves the shortcut).
+#   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
+#   text-input    the search box focused and typed into, with a three-character selection
+#                 (Home, then Shift+Right three times): the TextInput caret and selection.
 #   login         the logged-out login screen (primary/secondary sign-in buttons).
 #   login-device  the device-code screen (link + code + copy button).
 #   --fake-login-state <name> overrides the fake session's starting state (one of
@@ -53,13 +57,13 @@ display=":${display_num}"
 case "$page" in
   home | search | album | artist | playlist | playing | seeking | collection | queue | \
     track-menu | playlist-submenu | new-playlist | lyrics | lyrics-plain | history | \
-    history-top)
+    history-top | settings | settings-bottom | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, lyrics, lyrics-plain, history, history-top, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -240,6 +244,32 @@ case "$page" in
     sleep 2
     # Park the pointer off the tab, so the shot shows the selected state and not hover.
     DISPLAY="$display" xdotool mousemove --sync 900 660
+    sleep 1
+    ;;
+  settings)
+    # Ctrl+, opens the settings page (which also proves the shortcut).
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    ;;
+  settings-bottom)
+    # The same page scrolled to the sections below the fold (Storage onwards).
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 700 400
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  text-input)
+    # The search box, focused, with text typed and part of it selected: Ctrl+F to
+    # focus, type, then Home followed by three Shift+Right to select "gra".
+    DISPLAY="$display" xdotool key ctrl+f
+    sleep 1
+    DISPLAY="$display" xdotool type --delay 50 "gravity"
+    sleep 1
+    DISPLAY="$display" xdotool key Home
+    DISPLAY="$display" xdotool key shift+Right shift+Right shift+Right
     sleep 1
     ;;
 esac

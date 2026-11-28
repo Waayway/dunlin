@@ -1,0 +1,209 @@
+use app_core::{
+    OutputRatePolicy, PRE_AMP_MAX_DB, PRE_AMP_MIN_DB, QualityPreference, ReplayGainMode,
+};
+use gpui::{AnyElement, Context, IntoElement, SharedString};
+
+use crate::app::AppShell;
+use crate::theme::Theme;
+
+use super::controls::{radio_group, radio_row};
+use super::{section, setting_row};
+
+/// How far one click of the pre-amp's -/+ moves it.
+const PRE_AMP_STEP_DB: f32 = 0.5;
+
+/// The label the device dropdown shows for `output_device: None`.
+const SYSTEM_DEFAULT: &str = "System default";
+
+impl AppShell {
+    pub(crate) fn settings_playback(
+        &mut self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let settings = self.settings.current();
+
+        let mut quality = Vec::new();
+        for preference in QualityPreference::ALL {
+            quality.push(radio_row(
+                theme,
+                format!("quality-{preference:?}"),
+                preference.label(),
+                settings.quality == preference,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.quality = preference, cx);
+                }),
+            ));
+        }
+
+        let mut gain_modes = Vec::new();
+        for mode in ReplayGainMode::ALL {
+            gain_modes.push(radio_row(
+                theme,
+                format!("replay-gain-{mode:?}"),
+                mode.label(),
+                settings.replay_gain == mode,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.replay_gain = mode, cx);
+                }),
+            ));
+        }
+
+        let mut rates = vec![radio_row(
+            theme,
+            "rate-native",
+            OutputRatePolicy::Native.label(),
+            settings.output_rate_policy == OutputRatePolicy::Native,
+            cx.listener(|shell, _event, _window, cx| {
+                shell.edit_settings(
+                    |settings| settings.output_rate_policy = OutputRatePolicy::Native,
+                    cx,
+                );
+            }),
+        )];
+        for rate in OutputRatePolicy::FIXED_CHOICES {
+            let policy = OutputRatePolicy::Fixed(rate);
+            rates.push(radio_row(
+                theme,
+                format!("rate-{rate}"),
+                policy.label(),
+                settings.output_rate_policy == policy,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.output_rate_policy = policy, cx);
+                }),
+            ));
+        }
+
+        let rows = vec![
+            setting_row(
+                theme,
+                "Streaming quality",
+                Some("Applies from the next track; what is playing keeps the quality it was resolved at.".into()),
+                radio_group(theme, quality),
+            ),
+            setting_row(
+                theme,
+                "Output device",
+                Some("Switching reopens the device, so expect a short gap.".into()),
+                self.device_choices(theme, settings.output_device.as_deref(), cx),
+            ),
+            setting_row(
+                theme,
+                "Output sample rate",
+                Some("Following the track is bit-exact; a fixed rate resamples instead of reopening the device at a rate change.".into()),
+                radio_group(theme, rates),
+            ),
+            setting_row(
+                theme,
+                "Volume normalisation (ReplayGain)",
+                Some("Per track evens out a shuffled queue; per album keeps an album's own loudness relationships.".into()),
+                radio_group(theme, gain_modes),
+            ),
+            self.pre_amp_row(theme, &settings, cx),
+        ];
+        section(theme, "Playback", rows)
+    }
+
+    /// The device dropdown, filled from `AudioDevices` — a core trait, so this page never
+    /// names a `cpal` type and a machine with no sound card simply shows the one
+    /// "System default" entry.
+    fn device_choices(
+        &mut self,
+        theme: &Theme,
+        current: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut choices = vec![radio_row(
+            theme,
+            "device-default",
+            SYSTEM_DEFAULT,
+            current.is_none(),
+            cx.listener(|shell, _event, _window, cx| {
+                shell.edit_settings(|settings| settings.output_device = None, cx);
+            }),
+        )];
+        for (index, name) in self
+            .services
+            .devices
+            .output_devices()
+            .into_iter()
+            .enumerate()
+        {
+            let selected = current == Some(name.as_str());
+            let chosen = name.clone();
+            choices.push(radio_row(
+                theme,
+                format!("device-{index}"),
+                SharedString::from(name),
+                selected,
+                cx.listener(move |shell, _event, _window, cx| {
+                    let chosen = chosen.clone();
+                    shell.edit_settings(|settings| settings.output_device = Some(chosen), cx);
+                }),
+            ));
+        }
+        radio_group(theme, choices)
+    }
+
+    /// The pre-amp: a -/+ pair plus the value, disabled-looking and inert while
+    /// ReplayGain is off (where a pre-amp has nothing to apply to).
+    fn pre_amp_row(
+        &mut self,
+        theme: &Theme,
+        settings: &app_settings::Settings,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let off = settings.replay_gain == ReplayGainMode::Off;
+        let value = settings.replay_gain_pre_amp_db;
+        let controls = vec![
+            radio_row(
+                theme,
+                "pre-amp-down",
+                "−",
+                false,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(
+                        |settings| {
+                            settings.replay_gain_pre_amp_db =
+                                (value - PRE_AMP_STEP_DB).max(PRE_AMP_MIN_DB);
+                        },
+                        cx,
+                    );
+                }),
+            ),
+            radio_row(
+                theme,
+                "pre-amp-value",
+                format!("{value:+.1} dB"),
+                false,
+                |_, _, _| {},
+            ),
+            radio_row(
+                theme,
+                "pre-amp-up",
+                "+",
+                false,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(
+                        |settings| {
+                            settings.replay_gain_pre_amp_db =
+                                (value + PRE_AMP_STEP_DB).min(PRE_AMP_MAX_DB);
+                        },
+                        cx,
+                    );
+                }),
+            ),
+        ];
+        setting_row(
+            theme,
+            "Pre-amp",
+            Some(if off {
+                "Available once normalisation is on.".into()
+            } else {
+                format!("Applied on top of the tag, between {PRE_AMP_MIN_DB:+.0} and {PRE_AMP_MAX_DB:+.0} dB.")
+                    .into()
+            }),
+            radio_group(theme, controls),
+        )
+    }
+}

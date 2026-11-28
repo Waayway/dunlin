@@ -3,6 +3,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::clock::Clock;
 
@@ -20,7 +21,10 @@ fn cache_key(url: &str) -> String {
 /// deterministic to test.
 pub struct DiskCache {
     dir: PathBuf,
-    max_bytes: u64,
+    /// Settable while running (the Storage section of the settings page), so it is an
+    /// atomic rather than a plain field: the loader is behind an `Arc` and shared with
+    /// every in-flight fetch.
+    max_bytes: AtomicU64,
     clock: Arc<dyn Clock>,
 }
 
@@ -29,13 +33,50 @@ impl DiskCache {
         fs::create_dir_all(&dir)?;
         Ok(Self {
             dir,
-            max_bytes,
+            max_bytes: AtomicU64::new(max_bytes),
             clock,
         })
     }
 
     fn path_for(&self, url: &str) -> PathBuf {
         self.dir.join(cache_key(url))
+    }
+
+    pub fn max_bytes(&self) -> u64 {
+        self.max_bytes.load(Ordering::Relaxed)
+    }
+
+    /// Changes the budget and evicts down to it straight away, so lowering the limit in
+    /// the settings page frees the disk now rather than at the next cached image.
+    pub fn set_max_bytes(&self, max_bytes: u64) -> std::io::Result<()> {
+        self.max_bytes.store(max_bytes, Ordering::Relaxed);
+        self.evict_over_budget()
+    }
+
+    /// How much the cache currently occupies, in bytes. Walks the directory rather than
+    /// keeping a counter: the number is only ever shown to a human, and a counter would
+    /// drift the first time anything else touched the directory.
+    pub fn usage_bytes(&self) -> u64 {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .filter_map(|entry| entry.metadata().ok())
+            .filter(|metadata| metadata.is_file())
+            .map(|metadata| metadata.len())
+            .sum()
+    }
+
+    /// Deletes every cached file, leaving the directory in place.
+    pub fn clear(&self) -> std::io::Result<()> {
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            if entry.metadata()?.is_file() {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
     }
 
     /// Returns the cached file's path if present, touching its recency. Does not fetch.
@@ -76,12 +117,13 @@ impl DiskCache {
             total += metadata.len();
             entries.push((entry.path(), metadata.len(), metadata.modified()?));
         }
-        if total <= self.max_bytes {
+        let max_bytes = self.max_bytes();
+        if total <= max_bytes {
             return Ok(());
         }
         entries.sort_by_key(|(_, _, modified)| *modified);
         for (path, size, _) in entries {
-            if total <= self.max_bytes {
+            if total <= max_bytes {
                 break;
             }
             if fs::remove_file(&path).is_ok() {
@@ -170,6 +212,59 @@ mod tests {
         assert_eq!(cache.get("https://example.com/a.jpg"), None);
         assert!(cache.get("https://example.com/b.jpg").is_some());
         assert!(cache.get("https://example.com/c.jpg").is_some());
+    }
+
+    #[test]
+    fn usage_counts_every_cached_file_and_clear_empties_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = DiskCache::new(dir.path().to_path_buf(), 1024, FakeClock::new()).unwrap();
+        assert_eq!(cache.usage_bytes(), 0);
+
+        cache
+            .put("https://example.com/a.jpg", b"0123456789")
+            .unwrap();
+        cache.put("https://example.com/b.jpg", b"01234").unwrap();
+        assert_eq!(cache.usage_bytes(), 15);
+
+        cache.clear().unwrap();
+        assert_eq!(cache.usage_bytes(), 0);
+        assert_eq!(cache.get("https://example.com/a.jpg"), None);
+        // The directory is still there, so the next put does not have to recreate it.
+        cache.put("https://example.com/c.jpg", b"x").unwrap();
+        assert_eq!(cache.usage_bytes(), 1);
+    }
+
+    #[test]
+    fn lowering_the_budget_evicts_straight_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = FakeClock::new();
+        let cache = DiskCache::new(dir.path().to_path_buf(), 1024, clock.clone()).unwrap();
+        cache
+            .put("https://example.com/a.jpg", b"0123456789")
+            .unwrap();
+        clock.advance(Duration::from_secs(1));
+        cache
+            .put("https://example.com/b.jpg", b"0123456789")
+            .unwrap();
+        assert_eq!(cache.usage_bytes(), 20);
+
+        // Room for one entry only: the least recently used goes.
+        cache.set_max_bytes(15).unwrap();
+        assert_eq!(cache.max_bytes(), 15);
+        assert_eq!(cache.usage_bytes(), 10);
+        assert_eq!(cache.get("https://example.com/a.jpg"), None);
+        assert!(cache.get("https://example.com/b.jpg").is_some());
+    }
+
+    #[test]
+    fn raising_the_budget_evicts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = DiskCache::new(dir.path().to_path_buf(), 25, FakeClock::new()).unwrap();
+        cache
+            .put("https://example.com/a.jpg", b"0123456789")
+            .unwrap();
+        cache.set_max_bytes(1_000_000).unwrap();
+        assert_eq!(cache.usage_bytes(), 10);
     }
 
     #[test]

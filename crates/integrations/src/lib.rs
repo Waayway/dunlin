@@ -21,6 +21,7 @@ mod runner;
 pub mod scrobble;
 mod secrets;
 mod status;
+mod toggles;
 mod window;
 
 pub use backoff::Backoff;
@@ -29,4 +30,5 @@ pub use error::IntegrationError;
 pub use runner::{Integrations, IntegrationsHandle};
 pub use secrets::{MemorySecretStore, SecretError, SecretStore, keys};
 pub use status::{IntegrationState, IntegrationStatus};
+pub use toggles::{apply_toggles, toggles_of};
 pub use window::{IgnoreWindowControl, WindowControl};

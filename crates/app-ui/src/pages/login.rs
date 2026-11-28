@@ -1,8 +1,5 @@
 use app_core::LoginState;
-use gpui::{
-    ClipboardItem, Context, IntoElement, KeyDownEvent, SharedString, Styled, Window, div,
-    prelude::*,
-};
+use gpui::{ClipboardItem, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::login_action::LoginAction;
@@ -12,14 +9,13 @@ impl AppShell {
     pub(crate) fn render_login(
         &mut self,
         theme: &Theme,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let state = self.services.session.state();
         let body = match state {
             LoginState::LoggedOut => self.login_choices(theme, cx).into_any_element(),
             LoginState::AwaitingBrowser { url } => self
-                .login_awaiting_browser(theme, window, &url, cx)
+                .login_awaiting_browser(theme, &url, cx)
                 .into_any_element(),
             LoginState::AwaitingDeviceCode { url, user_code } => self
                 .login_awaiting_device_code(theme, &url, &user_code, cx)
@@ -44,7 +40,7 @@ impl AppShell {
                     .flex_col()
                     .gap(theme.gap)
                     .w(gpui::px(420.0))
-                    .child(div().text_color(theme.text).child("dunlin"))
+                    .child(div().text_color(theme.text).child(crate::brand::APP_NAME))
                     .child(body),
             )
     }
@@ -75,7 +71,6 @@ impl AppShell {
     fn login_awaiting_browser(
         &mut self,
         theme: &Theme,
-        window: &Window,
         url: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -99,7 +94,9 @@ impl AppShell {
                     .mt(theme.gap)
                     .child("Finished? Paste the page's URL here:"),
             )
-            .child(self.redirect_url_input(theme, window, cx))
+            // Enter in this box submits the URL: `ShellInputs` wires its `Submitted`
+            // to `LoginAction::SubmitRedirectUrl`, the same action "Continue" fires.
+            .child(self.inputs.login_redirect.clone())
             .child(
                 div()
                     .flex()
@@ -242,51 +239,5 @@ impl AppShell {
                 this.dispatch_login_action(action.clone(), cx);
             }))
             .child(label)
-    }
-
-    fn redirect_url_input(
-        &mut self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let has_text = !self.login_redirect_input.is_empty();
-        let display = if has_text {
-            format!("{}▏", self.login_redirect_input)
-        } else {
-            "https://…".to_string()
-        };
-        let focused = self.login_redirect_focus.is_focused(window);
-        div()
-            .id("redirect-url-input")
-            .track_focus(&self.login_redirect_focus)
-            .w_full()
-            .px(theme.gap)
-            .py(theme.gap_small)
-            .rounded(theme.radius_small)
-            .bg(theme.surface)
-            .border_1()
-            .border_color(if focused {
-                theme.border_focus
-            } else {
-                theme.border
-            })
-            .text_color(if has_text {
-                theme.text
-            } else {
-                theme.text_muted
-            })
-            .on_click(cx.listener(|this, _event, window, cx| {
-                this.login_redirect_focus.focus(window, cx);
-            }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                let clipboard = crate::paste::is_paste(&event.keystroke)
-                    .then(|| cx.read_from_clipboard().and_then(|item| item.text()))
-                    .flatten();
-                this.handle_redirect_url_key(event, clipboard);
-                cx.stop_propagation();
-                cx.notify();
-            }))
-            .child(display)
     }
 }

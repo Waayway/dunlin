@@ -51,18 +51,17 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let title = self
-            .new_playlist
-            .as_ref()
-            .map(|draft| draft.title.clone())
-            .unwrap_or_default();
         let track_count = self
             .new_playlist
             .as_ref()
             .map(|draft| draft.tracks.len())
             .unwrap_or(0);
         // The box is the one place keystrokes should go while the dialog is open.
-        self.new_playlist_focus.focus(window, cx);
+        self.inputs
+            .new_playlist
+            .read(cx)
+            .focus_handle()
+            .focus(window, cx);
 
         let body = vec![
             div()
@@ -73,8 +72,7 @@ impl AppShell {
                     format!("{track_count} track(s) will be added.")
                 })
                 .into_any_element(),
-            self.text_box(theme, "new-playlist-name", &title, cx)
-                .into_any_element(),
+            self.inputs.new_playlist.clone().into_any_element(),
         ];
         let buttons = vec![
             self.dialog_button(theme, "new-playlist-cancel", "Cancel", false, cx)
@@ -106,44 +104,6 @@ impl AppShell {
                 .into_any_element(),
         ];
         dialog_frame(theme, "Delete playlist?", body, buttons)
-    }
-
-    /// A one-line text box over the same key handling the search box uses
-    /// (`paste::apply_key`), so typing, backspace and paste behave the same everywhere
-    /// instead of each input growing its own rules.
-    fn text_box(
-        &mut self,
-        theme: &Theme,
-        id: &'static str,
-        value: &str,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let shown = if value.is_empty() {
-            "Playlist name".to_string()
-        } else {
-            value.to_string()
-        };
-        let muted = value.is_empty();
-        div()
-            .id(SharedString::from(id))
-            .track_focus(&self.new_playlist_focus)
-            .w_full()
-            .px(theme.gap_small)
-            .py(theme.gap_small)
-            .rounded(theme.radius_small)
-            .bg(theme.background)
-            .border_1()
-            .border_color(theme.border_focus)
-            .text_color(if muted { theme.text_muted } else { theme.text })
-            .on_key_down(
-                cx.listener(|this, event: &gpui::KeyDownEvent, _window, cx| {
-                    let clipboard = crate::paste::is_paste(&event.keystroke)
-                        .then(|| cx.read_from_clipboard().and_then(|item| item.text()))
-                        .flatten();
-                    this.handle_new_playlist_key(event, clipboard, cx);
-                }),
-            )
-            .child(shown)
     }
 
     fn dialog_button(

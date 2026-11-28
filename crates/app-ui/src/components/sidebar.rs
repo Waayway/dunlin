@@ -116,7 +116,12 @@ impl AppShell {
                     .flex()
                     .flex_col()
                     .gap(theme.gap_small)
-                    .child(div().text_color(theme.text).mb(theme.gap).child("dunlin"))
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .mb(theme.gap)
+                            .child(crate::brand::APP_NAME),
+                    )
                     .child(self.nav_row(
                         theme,
                         "Home",
@@ -181,28 +186,58 @@ impl AppShell {
             LoginState::LoggedIn { user } => user,
             _ => return div(),
         };
+        // A column, not a row: the user name plus two actions do not fit across a
+        // 220px sidebar, and "Settings" next to "Sign out" under the name still reads as
+        // the account block the brief asked for.
         div()
             .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
+            .flex_col()
+            .gap(theme.gap_small)
             .pt(theme.gap)
             .border_t_1()
             .border_color(theme.border)
             .child(div().text_color(theme.text_muted).child(user))
             .child(
                 div()
-                    .id("sign-out")
-                    .px(theme.gap_small)
-                    .py(theme.gap_small)
-                    .rounded(theme.radius_small)
-                    .cursor_pointer()
-                    .text_color(theme.text_muted)
-                    .hover(|row| row.bg(theme.surface_hover))
-                    .on_click(cx.listener(|this, _event, _window, cx| {
-                        this.dispatch_login_action(LoginAction::SignOut, cx);
-                    }))
-                    .child("Sign out"),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .id("open-settings")
+                            .px(theme.gap_small)
+                            .py(theme.gap_small)
+                            .rounded(theme.radius_small)
+                            .cursor_pointer()
+                            .text_color(if matches!(self.route(), Route::Settings) {
+                                theme.text
+                            } else {
+                                theme.text_muted
+                            })
+                            .when(matches!(self.route(), Route::Settings), |row| {
+                                row.bg(theme.surface_active)
+                            })
+                            .hover(|row| row.bg(theme.surface_hover))
+                            .on_click(cx.listener(|this, _event, _window, cx| {
+                                this.navigate(NavAction::GoSettings, cx);
+                            }))
+                            .child("Settings"),
+                    )
+                    .child(
+                        div()
+                            .id("sign-out")
+                            .px(theme.gap_small)
+                            .py(theme.gap_small)
+                            .rounded(theme.radius_small)
+                            .cursor_pointer()
+                            .text_color(theme.text_muted)
+                            .hover(|row| row.bg(theme.surface_hover))
+                            .on_click(cx.listener(|this, _event, _window, cx| {
+                                this.dispatch_login_action(LoginAction::SignOut, cx);
+                            }))
+                            .child("Sign out"),
+                    ),
             )
     }
 

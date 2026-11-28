@@ -1,10 +1,7 @@
 use app_core::{PlayContext, RecentPlays, RecordedPlay, TopArtist, TopTrack};
-use gpui::{
-    AnyElement, Context, IntoElement, KeyDownEvent, SharedString, Styled, Window, div, prelude::*,
-};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
-use crate::components::filter_box::filter_box;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::history_state::{self, HistoryTab, HistoryTop};
 use crate::loadable::Loadable;
@@ -17,13 +14,12 @@ impl AppShell {
     pub(crate) fn render_history(
         &mut self,
         theme: &Theme,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         self.ensure_history_loaded(cx);
         let tab = self.history_tab;
         let body = match tab {
-            HistoryTab::Recent => self.recent_body(theme, window, cx),
+            HistoryTab::Recent => self.recent_body(theme, cx),
             HistoryTab::MostPlayed => self.most_played_body(theme, cx),
         };
 
@@ -66,31 +62,10 @@ impl AppShell {
             .child(body)
     }
 
-    fn recent_body(
-        &mut self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let filter = self.history_filter.clone();
-        let focus = self.history_focus.clone();
-        // `cx.listener` only builds the usual four-argument event handler, and the box
-        // hands its clipboard read in as a fifth, so this closure holds the entity
-        // itself and updates through it.
-        let shell = cx.entity();
-        let input = filter_box(
-            theme,
-            "history-filter",
-            &filter,
-            "Filter by title, artist or album…",
-            &focus,
-            window,
-            move |event: &KeyDownEvent, clipboard: Option<String>, _window, cx| {
-                shell.update(cx, |this, cx| {
-                    this.handle_history_filter_key(event, clipboard, cx);
-                });
-            },
-        );
+    fn recent_body(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        // The shared `TextInput`, the same component the search and login boxes use;
+        // `ShellInputs` already wired its `Changed` to re-running the query.
+        let input = self.inputs.history_filter.clone();
 
         let rows: AnyElement = match self.history_recent.clone() {
             Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),

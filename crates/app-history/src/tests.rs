@@ -330,6 +330,7 @@ macro_rules! ok {
 
 impl Player for SnapshotPlayer {
     ok!(load_queue(Vec<Track>, usize, PlayContext));
+    ok!(restore_queue(Vec<Track>, usize, PlayContext, TrackDuration));
     ok!(play());
     ok!(pause());
     ok!(next());

@@ -79,6 +79,22 @@ impl app_core::ImageLoader for ImageLoader {
     fn ensure_cached(&self, url: String) -> BoxFuture<'_, Result<PathBuf, CoreError>> {
         Box::pin(async move { self.ensure_cached_inner(url).await.map_err(CoreError::from) })
     }
+
+    fn cache_usage_bytes(&self) -> u64 {
+        self.cache.usage_bytes()
+    }
+
+    fn set_cache_limit_bytes(&self, bytes: u64) -> Result<(), CoreError> {
+        self.cache
+            .set_max_bytes(bytes)
+            .map_err(|err| CoreError::Unavailable(err.to_string()))
+    }
+
+    fn clear_cache(&self) -> Result<(), CoreError> {
+        self.cache
+            .clear()
+            .map_err(|err| CoreError::Unavailable(err.to_string()))
+    }
 }
 
 #[cfg(test)]

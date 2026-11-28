@@ -1,0 +1,34 @@
+use crate::{CoreError, OutputRatePolicy, QualityPreference, ReplayGainMode};
+
+/// The settings a running player applies live, split out of [`crate::Player`] so the
+/// settings page can hold just this (and so a view that only changes settings cannot
+/// accidentally start playback).
+///
+/// Every method is synchronous: an implementation only hands a value to the playback
+/// engine's command channel or stores it for the next stream resolve, so there is
+/// nothing to await and no reason to make the settings page spawn a task per keystroke.
+pub trait PlayerSettings: Send + Sync {
+    /// Applies from the next stream resolve on — the track already playing keeps the
+    /// quality it was resolved at, which is what makes this safe to change mid-track.
+    fn set_quality_preference(&self, preference: QualityPreference);
+
+    /// `None` means the system default device. Reopens the output device, so it is
+    /// audible immediately (a short gap at the switch).
+    fn set_output_device(&self, device: Option<String>) -> Result<(), CoreError>;
+
+    /// Takes effect at the next track, since the policy decides how the sink is opened.
+    fn set_output_rate_policy(&self, policy: OutputRatePolicy) -> Result<(), CoreError>;
+
+    /// `pre_amp_db` is ignored when `mode` is [`ReplayGainMode::Off`]. Applies to the
+    /// next track; the gain of the one already decoding is fixed when it was loaded.
+    fn set_replay_gain(&self, mode: ReplayGainMode, pre_amp_db: f32) -> Result<(), CoreError>;
+}
+
+/// The output devices the machine offers, as display names. A trait so the settings page
+/// stays pure: the real implementation asks `cpal` (through `playback`), the fake
+/// returns a fixed list, and neither makes the UI depend on an audio backend.
+pub trait AudioDevices: Send + Sync {
+    /// Device display names, without the "system default" entry — the UI adds that
+    /// itself, because it maps to `None` rather than to a name.
+    fn output_devices(&self) -> Vec<String>;
+}

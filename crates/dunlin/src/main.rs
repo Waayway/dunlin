@@ -2,7 +2,8 @@ mod tokio_bridge;
 
 use std::sync::Arc;
 
-use app_core::{LoginState, QualityPreference, Services, Session};
+use app_core::{LoginState, PlayerSettings, Services, Session};
+use app_settings::{Settings, SettingsHub};
 use app_ui::{AppShell, Theme};
 use audio_engine::sink::CpalSink;
 use clap::Parser;
@@ -86,7 +87,7 @@ fn parse_fake_login_state(name: &str) -> LoginState {
 /// `CpalSink`. Restoring is local-only (no network — see `tidal-api`'s `restore`), so
 /// doing it here before the window opens does not risk blocking on the network; a
 /// successful restore kicks off a country-code refresh as a detached background task.
-fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
+fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Services {
     let store = app_store::open_default_store("dunlin", "tidal-session", "com", "dunlin", "dunlin")
         .unwrap_or_else(|_| Box::new(app_store::MemoryStore::new()));
     let session = Arc::new(tidal_api::TidalSession::new(Arc::from(store)));
@@ -105,7 +106,10 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
         handle.clone(),
         bridge.handle(),
     ));
-    let player: Arc<dyn app_core::Player> = Arc::new(playback::EnginePlayer::new(
+    // The saved settings are applied as the player is built rather than pushed in
+    // afterwards, so the very first track resolves at the user's quality and on the
+    // user's device instead of briefly at the defaults.
+    let engine_player = Arc::new(playback::EnginePlayer::with_output_rate_policy(
         |device_name: Option<&str>| {
             Box::new(CpalSink::with_device(device_name.map(str::to_string)))
                 as Box<dyn audio_engine::sink::AudioSink>
@@ -113,34 +117,48 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
         resolver.clone(),
         reporter,
         bridge.clone(),
-        QualityPreference::default(),
+        settings.quality,
+        settings.output_rate_policy,
     ));
-    let images: Arc<dyn app_core::ImageLoader> =
-        match app_images::real_loader("com", "dunlin", "dunlin") {
-            Ok(loader) => Arc::new(loader),
-            Err(_) => Arc::new(app_images::NullImageLoader),
-        };
-    // A history that will not open is not worth refusing to start over: the page then
-    // stays empty and nothing is recorded.
-    let history: Arc<dyn app_core::PlayHistory> =
-        match app_history::SqliteHistory::in_app_data_dir("com", "dunlin", "dunlin") {
-            Ok(store) => Arc::new(store),
-            Err(err) => {
-                eprintln!("the play history is unavailable: {err}");
-                Arc::new(app_history::NoopPlayHistory)
-            }
-        };
+    if let Some(device) = settings.output_device.clone() {
+        let _ = engine_player.set_output_device(Some(device));
+    }
+    let _ = engine_player.set_replay_gain(settings.replay_gain, settings.effective_pre_amp_db());
+
+    let images: Arc<dyn app_core::ImageLoader> = match app_images::real_loader_with_limit(
+        "com",
+        "dunlin",
+        "dunlin",
+        settings.image_cache_bytes(),
+    ) {
+        Ok(loader) => Arc::new(loader),
+        Err(_) => Arc::new(app_images::NullImageLoader),
+    };
 
     Services {
         catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
         library: Arc::new(tidal_api::TidalLibrary::new(handle.clone())),
-        player,
+        player: engine_player.clone(),
         session,
         background: bridge,
         resolver,
         images,
         lyrics: Arc::new(tidal_api::TidalLyrics::new(handle)),
-        history,
+        history: real_history(),
+        player_settings: engine_player,
+        devices: Arc::new(playback::CpalDevices),
+    }
+}
+
+/// The local play history. A store that will not open is not worth refusing to start
+/// over: the page then stays empty and nothing is recorded.
+fn real_history() -> Arc<dyn app_core::PlayHistory> {
+    match app_history::SqliteHistory::in_app_data_dir("com", "dunlin", "dunlin") {
+        Ok(store) => Arc::new(store),
+        Err(err) => {
+            eprintln!("the play history is unavailable: {err}");
+            Arc::new(app_history::NoopPlayHistory)
+        }
     }
 }
 
@@ -152,6 +170,47 @@ fn start_history_recorder(services: &Services) {
         Ok(handle) => std::mem::forget(handle),
         Err(err) => eprintln!("the play history is not being recorded: {err}"),
     }
+}
+
+/// Opens the settings file, or falls back to an in-memory store when the config
+/// directory cannot be used at all (a read-only home, a sandbox) — in which case the app
+/// still runs, it just forgets the user's choices at exit. Never a reason not to start.
+fn open_settings(fake: bool) -> Arc<SettingsHub> {
+    if fake {
+        // `--fake` must not read or write the real user's settings: screenshots have to
+        // be reproducible and a fake run must not clobber a real config.
+        return Arc::new(SettingsHub::load(
+            Box::new(app_settings::MemoryStore::new()),
+        ));
+    }
+    match app_settings::FileStore::in_config_dir("com", "dunlin", "dunlin") {
+        Ok(store) => Arc::new(SettingsHub::load(Box::new(store))),
+        Err(err) => {
+            eprintln!("settings could not be opened ({err}); this run will not remember changes");
+            Arc::new(SettingsHub::load(
+                Box::new(app_settings::MemoryStore::new()),
+            ))
+        }
+    }
+}
+
+/// Puts the queue from the last run back, paused and unresolved. Nothing is fetched
+/// here: `Player::restore_queue` resolves no stream, so this costs no network call at
+/// startup and the first Play is where the stream is actually opened.
+fn restore_saved_queue(services: &Services, settings: &SettingsHub) {
+    let Some(snapshot) = settings.saved_queue() else {
+        return;
+    };
+    let tracks = snapshot.to_tracks();
+    if tracks.is_empty() {
+        return;
+    }
+    let _ = pollster::block_on(services.player.restore_queue(
+        tracks,
+        snapshot.safe_index(),
+        snapshot.play_context(),
+        snapshot.position(),
+    ));
 }
 
 fn main() {
@@ -166,6 +225,9 @@ fn main() {
             // Corrected to the window's actual appearance as soon as it opens, below.
             ThemeArg::System => Theme::dark(),
         });
+
+        let settings_hub = open_settings(cli.fake);
+        let settings = settings_hub.current();
 
         let services = if cli.fake {
             let state = cli
@@ -191,22 +253,28 @@ fn main() {
             services
         } else {
             let bridge = Arc::new(TokioRuntimeBridge::start());
-            real_services(bridge)
+            real_services(bridge, &settings)
         };
         start_history_recorder(&services);
+        restore_saved_queue(&services, &settings_hub);
 
+        let theme_choice = settings.theme;
         let window = cx.open_window(WindowOptions::default(), move |window, cx| {
+            let system_appearance = window.appearance();
+            // `--theme` is the screenshot override and wins over everything; otherwise
+            // the saved `ThemeChoice` decides, falling back to the desktop's own
+            // appearance when it says "follow the system".
             if theme_arg == ThemeArg::System {
-                cx.set_global(Theme::for_appearance(window.appearance()));
+                cx.set_global(Theme::for_choice(theme_choice, system_appearance));
                 window
-                    .observe_window_appearance(|window, cx| {
-                        cx.set_global(Theme::for_appearance(window.appearance()));
+                    .observe_window_appearance(move |window, cx| {
+                        cx.set_global(Theme::for_choice(theme_choice, window.appearance()));
                         window.refresh();
                     })
                     .detach();
             }
 
-            let shell = cx.new(|cx| AppShell::new(services, cx));
+            let shell = cx.new(|cx| AppShell::new(services, settings_hub, system_appearance, cx));
             let focus_handle = shell.read(cx).focus_handle(cx);
             window.focus(&focus_handle, cx);
             shell

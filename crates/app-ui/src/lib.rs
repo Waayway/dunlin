@@ -1,21 +1,26 @@
 pub mod app;
+pub mod brand;
 pub mod components;
 mod dispatch;
 pub mod history_actions;
 pub mod history_state;
+mod inputs;
 pub mod loadable;
 pub mod login_action;
 pub mod lyrics_scroll;
 pub mod menu_state;
 pub mod nav;
 pub mod pages;
-pub mod paste;
 pub mod player_bar_state;
 mod player_watch;
 mod playlist_edit;
 pub mod queue_action;
+mod queue_persist;
+mod settings_action;
+mod settings_watch;
 pub mod theme;
 
 pub use app::AppShell;
+pub use brand::APP_NAME;
 pub use loadable::Loadable;
 pub use theme::Theme;

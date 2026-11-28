@@ -1,13 +1,12 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app_core::BoxFuture;
-use gpui::{Context, IntoElement, KeyDownEvent, SharedString, Styled, div, prelude::*};
+use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::history_state::{self, HistoryTab, HistoryTop};
 use crate::loadable::Loadable;
 use crate::pages::history::recent_query;
-use crate::paste;
 use crate::theme::Theme;
 
 impl AppShell {
@@ -31,7 +30,7 @@ impl AppShell {
                 }
                 self.history_recent = Loadable::Loading;
                 let history = self.services.history.clone();
-                let query = recent_query(&self.history_filter, self.history_page);
+                let query = recent_query(&self.inputs.history_filter_text(cx), self.history_page);
                 let generation = self.history_generation;
                 self.load(
                     cx,
@@ -72,20 +71,11 @@ impl AppShell {
         cx.notify();
     }
 
-    /// The filter box's keys. Every change reloads the first page: the query is a local
-    /// SQLite read, so there is nothing to debounce, but the generation counter still
-    /// guards against two reads completing out of order.
-    pub(crate) fn handle_history_filter_key(
-        &mut self,
-        event: &KeyDownEvent,
-        clipboard: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        if paste::apply_key(&mut self.history_filter, &event.keystroke, clipboard)
-            == paste::TextKey::Cancel
-        {
-            self.history_filter.clear();
-        }
+    /// The filter box changed. Every change goes back to the first page and re-runs the
+    /// query: it is a local SQLite read, so there is nothing to debounce, but
+    /// `reload_recent`'s generation counter still guards against two reads completing
+    /// out of order.
+    pub(crate) fn reload_history_filter(&mut self, cx: &mut Context<Self>) {
         self.history_page = 0;
         self.reload_recent(cx);
     }

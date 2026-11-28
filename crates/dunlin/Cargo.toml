@@ -13,6 +13,7 @@ app-core = { path = "../app-core" }
 app-fakes = { path = "../app-fakes" }
 app-history = { path = "../app-history" }
 app-images = { path = "../app-images" }
+app-settings = { path = "../app-settings" }
 app-store = { path = "../app-store" }
 app-ui = { path = "../app-ui" }
 audio-engine = { path = "../audio-engine" }
