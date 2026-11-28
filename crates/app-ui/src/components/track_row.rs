@@ -225,16 +225,43 @@ impl AppShell {
                             }),
                     ),
             )
-            .child(favorite)
-            .child(quality_badge(theme, track.quality.badge_label()))
             .child(
                 div()
-                    .w(px(48.0))
+                    .w(theme.row_favorite_width)
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(favorite),
+            )
+            .child(
+                div()
+                    .w(theme.row_quality_width)
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(quality_badge(theme, track.quality.badge_label())),
+            )
+            .child(
+                div()
+                    .w(theme.row_duration_width)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_features(tabular_figures())
                     .text_color(theme.text_muted)
                     .child(track.duration.to_string()),
             )
             .children(trailing)
-            .child(menu)
+            .child(
+                div()
+                    .w(theme.row_icon_button_width)
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(menu),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, _window, cx| {

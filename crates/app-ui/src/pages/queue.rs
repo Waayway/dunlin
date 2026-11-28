@@ -89,7 +89,7 @@ impl AppShell {
             && let Some(index) = state.queue_index
         {
             trailing.push(
-                self.queue_button(
+                self.queue_row_button(
                     theme,
                     "queue-remove-current",
                     "✕",
@@ -145,7 +145,7 @@ impl AppShell {
                 let mut trailing = Vec::new();
                 if index > 0 {
                     trailing.push(
-                        self.queue_button(
+                        self.queue_row_button(
                             theme,
                             &format!("user-queue-up-{index}"),
                             "↑",
@@ -157,7 +157,7 @@ impl AppShell {
                 }
                 if index < last {
                     trailing.push(
-                        self.queue_button(
+                        self.queue_row_button(
                             theme,
                             &format!("user-queue-down-{index}"),
                             "↓",
@@ -168,7 +168,7 @@ impl AppShell {
                     );
                 }
                 trailing.push(
-                    self.queue_button(
+                    self.queue_row_button(
                         theme,
                         &format!("user-queue-remove-{index}"),
                         "✕",
@@ -249,7 +249,7 @@ impl AppShell {
             let mut trailing = Vec::new();
             if position > 0 {
                 trailing.push(
-                    self.queue_button(
+                    self.queue_row_button(
                         theme,
                         &format!("queue-up-{index}"),
                         "↑",
@@ -261,7 +261,7 @@ impl AppShell {
             }
             if position < last {
                 trailing.push(
-                    self.queue_button(
+                    self.queue_row_button(
                         theme,
                         &format!("queue-down-{index}"),
                         "↓",
@@ -272,7 +272,7 @@ impl AppShell {
                 );
             }
             trailing.push(
-                self.queue_button(
+                self.queue_row_button(
                     theme,
                     &format!("queue-remove-{index}"),
                     "✕",
@@ -334,6 +334,28 @@ impl AppShell {
                 }
             }))
             .child(label)
+    }
+
+    /// `queue_button` in a fixed `row_icon_button_width` slot, centred — every
+    /// move/remove control used as a track row's trailing element (never "Clear",
+    /// which stays its own auto-width section-header button), so a row with one
+    /// trailing button and a row with three never put the row's own menu button at a
+    /// different x than its neighbours.
+    fn queue_row_button(
+        &mut self,
+        theme: &Theme,
+        id: &str,
+        label: &'static str,
+        action: QueueButtonAction,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        div()
+            .w(theme.row_icon_button_width)
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(self.queue_button(theme, id, label, action, cx))
     }
 }
 
