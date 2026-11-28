@@ -176,3 +176,66 @@ pub trait Player: Send + Sync {
     /// A channel that receives a new snapshot after every state change.
     fn subscribe(&self) -> Receiver<PlayerState>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AlbumId, ArtistId, TrackId};
+
+    fn track(id: &str) -> Track {
+        Track {
+            id: TrackId::new(id),
+            title: id.to_string(),
+            artist_id: ArtistId::new("a1"),
+            artist_name: "Artist".to_string(),
+            album_id: AlbumId::new("al1"),
+            album_title: "Album".to_string(),
+            track_number: 1,
+            duration: TrackDuration::from_secs(200),
+            quality: Quality::Lossless,
+            explicit: false,
+            cover: None,
+        }
+    }
+
+    #[test]
+    fn current_track_prefers_a_playing_user_queue_track() {
+        let state = PlayerState {
+            queue: vec![track("t1"), track("t2")],
+            queue_index: Some(0),
+            current_user_track: Some(track("u1")),
+            ..PlayerState::default()
+        };
+        assert_eq!(state.current_track(), Some(&track("u1")));
+    }
+
+    #[test]
+    fn current_track_falls_back_to_the_context_when_no_user_track_is_playing() {
+        let state = PlayerState {
+            queue: vec![track("t1"), track("t2")],
+            queue_index: Some(1),
+            ..PlayerState::default()
+        };
+        assert_eq!(state.current_track(), Some(&track("t2")));
+    }
+
+    #[test]
+    fn remaining_count_adds_the_user_queue_to_the_rest_of_the_context() {
+        let state = PlayerState {
+            queue: vec![track("t1"), track("t2"), track("t3")],
+            queue_index: Some(0),
+            user_queue: vec![track("u1"), track("u2")],
+            ..PlayerState::default()
+        };
+        assert_eq!(
+            state.remaining_count(),
+            4,
+            "2 user-queue + 2 remaining context"
+        );
+    }
+
+    #[test]
+    fn remaining_count_is_zero_for_an_empty_player() {
+        assert_eq!(PlayerState::default().remaining_count(), 0);
+    }
+}

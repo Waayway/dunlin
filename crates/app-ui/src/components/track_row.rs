@@ -21,6 +21,26 @@ pub(crate) enum TrackRowClick {
         context_title: String,
     },
     JumpInQueue(usize),
+    JumpInUserQueue(usize),
+}
+
+/// What a row's leading number column shows. Catalog pages show the track's own album
+/// position; the queue page's sections show a 1-based position within that section —
+/// never the album track number, which a mixed-source queue would render as a
+/// meaningless repeating 1/2/3/....
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowPosition {
+    Track,
+    Index(usize),
+}
+
+impl RowPosition {
+    fn label(self, track: &Track) -> String {
+        match self {
+            RowPosition::Track => track.track_number.to_string(),
+            RowPosition::Index(index) => index.to_string(),
+        }
+    }
 }
 
 /// Everything a track row varies by beyond the track itself. Built by
@@ -35,6 +55,7 @@ pub(crate) struct TrackRowOptions {
     /// buttons); built by the caller so this component stays generic.
     pub(crate) trailing: Vec<AnyElement>,
     pub(crate) highlight: bool,
+    pub(crate) position: RowPosition,
 }
 
 impl TrackRowOptions {
@@ -55,6 +76,7 @@ impl TrackRowOptions {
             },
             trailing: Vec::new(),
             highlight: false,
+            position: RowPosition::Track,
         }
     }
 }
@@ -98,7 +120,9 @@ impl AppShell {
             click,
             trailing,
             highlight,
+            position,
         } = options;
+        let position_label = position.label(track);
         let cover = self.cover(theme, track.id.as_str(), track.cover.as_ref(), px(32.0), cx);
         let artist = self.artist_link(
             theme,
@@ -143,13 +167,16 @@ impl AppShell {
                         context_title,
                     } => this.play_track_now(tracks, index, context, context_title, cx),
                     TrackRowClick::JumpInQueue(index) => this.dispatch_queue_jump(index, cx),
+                    TrackRowClick::JumpInUserQueue(index) => {
+                        this.dispatch_user_queue_jump(index, cx)
+                    }
                 }),
             )
             .child(
                 div()
                     .w(px(28.0))
                     .text_color(theme.text_muted)
-                    .child(track.track_number.to_string()),
+                    .child(position_label),
             )
             .child(cover)
             .child(

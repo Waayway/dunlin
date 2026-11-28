@@ -16,7 +16,8 @@ pub struct PlayerBarViewModel {
     pub error: Option<String>,
     pub shuffle: bool,
     pub repeat: RepeatMode,
-    /// How many tracks the queue holds, for the queue button's count.
+    /// How many tracks are still to play — the user queue plus the rest of the
+    /// context — for the queue button's count.
     pub queue_length: usize,
 }
 
@@ -24,7 +25,7 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
     let volume_percent = (state.volume * 100.0).round() as u8;
     let quality_label = quality_label(state);
     let common = (state.buffering, state.error.clone());
-    let modes = (state.shuffle, state.repeat, state.queue.len());
+    let modes = (state.shuffle, state.repeat, state.remaining_count());
     match state.current_track() {
         Some(track) => {
             let total = track.duration.as_secs().max(1);
@@ -379,16 +380,20 @@ mod tests {
     }
 
     #[test]
-    fn the_queue_length_and_modes_reach_the_view_model() {
+    fn the_remaining_count_and_modes_reach_the_view_model() {
         let state = PlayerState {
-            queue: vec![track(), track()],
+            queue: vec![track(), track(), track()],
             queue_index: Some(0),
+            user_queue: vec![track()],
             shuffle: true,
             repeat: RepeatMode::One,
             ..PlayerState::default()
         };
         let vm = view_model(&state);
-        assert_eq!(vm.queue_length, 2);
+        assert_eq!(
+            vm.queue_length, 3,
+            "1 user-queue track plus 2 remaining context tracks"
+        );
         assert!(vm.shuffle);
         assert_eq!(vm.repeat, RepeatMode::One);
 

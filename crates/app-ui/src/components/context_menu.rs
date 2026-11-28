@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use app_core::Playlist;
 use gpui::{
     AnyElement, ClipboardItem, Context, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
@@ -12,6 +14,10 @@ use crate::theme::Theme;
 
 /// Width of the popup, wide enough for "Remove favorite" and a playlist name.
 const MENU_WIDTH: Pixels = px(240.0);
+
+/// How long the "Added to queue" confirmation stays up after a "Play next"/"Add to
+/// queue" menu row, once the menu itself has already closed.
+const QUEUE_CONFIRMATION_DURATION: Duration = Duration::from_secs(2);
 
 /// An open context menu: what it acts on, where it was opened, and whether the "Add to
 /// playlist" submenu has been expanded in place (a nested popup would need anchored
@@ -206,6 +212,48 @@ impl AppShell {
             .child(SharedString::from(label.to_string()))
     }
 
+    /// Shows "Added to queue" for `QUEUE_CONFIRMATION_DURATION`, then clears itself —
+    /// unless a newer call already bumped the generation, same guard shape as the
+    /// settings page's debounced save.
+    fn show_queue_confirmation(&mut self, cx: &mut Context<Self>) {
+        self.queue_confirmation = Some("Added to queue".to_string());
+        self.queue_confirmation_generation += 1;
+        let generation = self.queue_confirmation_generation;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(QUEUE_CONFIRMATION_DURATION)
+                .await;
+            let _ = this.update(cx, |shell, cx| {
+                if shell.queue_confirmation_generation == generation {
+                    shell.queue_confirmation = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The floating "Added to queue" pill, rendered above the player bar so it is
+    /// visible regardless of which page the menu was opened from.
+    pub(crate) fn render_queue_confirmation(&mut self, theme: &Theme) -> Option<AnyElement> {
+        let message = self.queue_confirmation.clone()?;
+        Some(
+            div()
+                .absolute()
+                .bottom(theme.player_bar_height + theme.gap)
+                .right(theme.padding)
+                .px(theme.gap)
+                .py(theme.gap_small)
+                .rounded(theme.radius)
+                .bg(theme.surface)
+                .border_1()
+                .border_color(theme.border)
+                .text_color(theme.text)
+                .child(message)
+                .into_any_element(),
+        )
+    }
+
     fn is_favorite_target(&self, target: &MenuTarget) -> bool {
         match target {
             MenuTarget::Track(track) => self.is_favorite_track(&track.id),
@@ -233,8 +281,14 @@ impl AppShell {
                 cx.notify();
                 return;
             }
-            MenuAction::PlayNext => self.dispatch_enqueue(tracks, true, cx),
-            MenuAction::AddToQueue => self.dispatch_enqueue(tracks, false, cx),
+            MenuAction::PlayNext => {
+                self.dispatch_enqueue(tracks, true, cx);
+                self.show_queue_confirmation(cx);
+            }
+            MenuAction::AddToQueue => {
+                self.dispatch_enqueue(tracks, false, cx);
+                self.show_queue_confirmation(cx);
+            }
             MenuAction::AddToPlaylist(id) => self.add_tracks_to_playlist(id, tracks, cx),
             MenuAction::NewPlaylist => {
                 self.open_new_playlist(tracks, cx);

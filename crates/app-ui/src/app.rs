@@ -97,6 +97,10 @@ pub struct AppShell {
     /// The image cache's measured size, kept until something invalidates it (walking
     /// the cache directory on every repaint would be silly).
     pub(crate) cache_usage_bytes: Option<u64>,
+    /// The context menu's brief "Added to queue" confirmation line, cleared by its own
+    /// timer — see `dispatch_enqueue`'s `queue_confirmation_generation` guard.
+    pub(crate) queue_confirmation: Option<String>,
+    pub(crate) queue_confirmation_generation: u64,
 }
 
 impl AppShell {
@@ -149,6 +153,8 @@ impl AppShell {
             settings_save_generation: 0,
             system_appearance,
             cache_usage_bytes: None,
+            queue_confirmation: None,
+            queue_confirmation_generation: 0,
         }
     }
 
@@ -447,6 +453,7 @@ impl Render for AppShell {
             });
         let menu = self.render_context_menu(&theme, cx);
         let dialog = self.render_dialogs(&theme, window, cx);
+        let queue_confirmation = self.render_queue_confirmation(&theme);
         div()
             .id("app-shell")
             .track_focus(&self.root_focus)
@@ -490,6 +497,7 @@ impl Render for AppShell {
             .child(self.render_player_bar(&theme, cx))
             .children(menu)
             .children(dialog)
+            .children(queue_confirmation)
             .into_any_element()
     }
 }

@@ -3,7 +3,7 @@ use gpui::Context;
 
 use crate::app::AppShell;
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
-use crate::queue_action::{self, QueueAction, QueueIntent};
+use crate::queue_action::{self, QueueAction, QueueIntent, UserQueueAction, UserQueueIntent};
 
 /// Every user action that ends in a `Player` call. They all share one shape: reduce the
 /// action against the player's current state (the pure reducers in `player_bar_state` and
@@ -58,6 +58,29 @@ impl AppShell {
         self.run_background_steps(vec![step], cx);
     }
 
+    /// The user-queue section's own edits (remove/move/clear), same shape as
+    /// `dispatch_queue_action` but against the simpler `reduce_user_queue` edges.
+    pub(crate) fn dispatch_user_queue_action(
+        &mut self,
+        action: UserQueueAction,
+        cx: &mut Context<Self>,
+    ) {
+        let len = self.services.player.state().user_queue.len();
+        let Some(intent) = queue_action::reduce_user_queue(action, len) else {
+            return;
+        };
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = match intent {
+                UserQueueIntent::Remove(index) => player.remove_from_user_queue(index).await,
+                UserQueueIntent::Move { from, to } => player.move_in_user_queue(from, to).await,
+                UserQueueIntent::Clear => player.clear_user_queue().await,
+                UserQueueIntent::Jump(index) => player.jump_to_user_queue(index).await,
+            };
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
     /// "Play next" / "Add to queue" from a context menu, through the same path.
     pub(crate) fn dispatch_enqueue(
         &mut self,
@@ -81,6 +104,12 @@ impl AppShell {
     pub(crate) fn dispatch_queue_jump(&mut self, index: usize, cx: &mut Context<Self>) {
         self.player_error_dismissed = None;
         self.dispatch_queue_action(QueueAction::Jump(index), cx);
+    }
+
+    /// Clicking a row in the "Next in queue" (user queue) section.
+    pub(crate) fn dispatch_user_queue_jump(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.player_error_dismissed = None;
+        self.dispatch_user_queue_action(UserQueueAction::Jump(index), cx);
     }
 
     /// The seek bar's click/drag handler: `fraction` (0.0 to 1.0) is converted to a

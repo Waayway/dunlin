@@ -46,6 +46,45 @@ pub fn reduce(action: QueueAction, current: Option<usize>, len: usize) -> Option
     }
 }
 
+/// A user-facing edit from the "Next in queue" (user queue) section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserQueueAction {
+    Remove(usize),
+    MoveUp(usize),
+    MoveDown(usize),
+    Clear,
+    Jump(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserQueueIntent {
+    Remove(usize),
+    Move { from: usize, to: usize },
+    Clear,
+    Jump(usize),
+}
+
+/// Pure reducer for the user queue: simpler edges than the context queue, since it is a
+/// plain FIFO with no playhead inside it — every row can move all the way to the front
+/// or the back.
+pub fn reduce_user_queue(action: UserQueueAction, len: usize) -> Option<UserQueueIntent> {
+    match action {
+        UserQueueAction::Remove(index) => (index < len).then_some(UserQueueIntent::Remove(index)),
+        UserQueueAction::Jump(index) => (index < len).then_some(UserQueueIntent::Jump(index)),
+        UserQueueAction::Clear => Some(UserQueueIntent::Clear),
+        UserQueueAction::MoveUp(index) => {
+            (index > 0 && index < len).then(|| UserQueueIntent::Move {
+                from: index,
+                to: index - 1,
+            })
+        }
+        UserQueueAction::MoveDown(index) => (index + 1 < len).then_some(UserQueueIntent::Move {
+            from: index,
+            to: index + 1,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +151,43 @@ mod tests {
         assert_eq!(
             reduce(QueueAction::ClearAfterCurrent, None, 0),
             Some(QueueIntent::ClearAfterCurrent)
+        );
+    }
+
+    #[test]
+    fn user_queue_rows_can_move_all_the_way_to_either_end() {
+        assert_eq!(
+            reduce_user_queue(UserQueueAction::MoveUp(1), 3),
+            Some(UserQueueIntent::Move { from: 1, to: 0 }),
+            "unlike the context queue, there is no playhead to stay below"
+        );
+        assert_eq!(reduce_user_queue(UserQueueAction::MoveUp(0), 3), None);
+        assert_eq!(
+            reduce_user_queue(UserQueueAction::MoveDown(1), 3),
+            Some(UserQueueIntent::Move { from: 1, to: 2 })
+        );
+        assert_eq!(reduce_user_queue(UserQueueAction::MoveDown(2), 3), None);
+    }
+
+    #[test]
+    fn user_queue_remove_and_jump_need_an_index_it_still_has() {
+        assert_eq!(
+            reduce_user_queue(UserQueueAction::Remove(1), 2),
+            Some(UserQueueIntent::Remove(1))
+        );
+        assert_eq!(reduce_user_queue(UserQueueAction::Remove(2), 2), None);
+        assert_eq!(
+            reduce_user_queue(UserQueueAction::Jump(1), 2),
+            Some(UserQueueIntent::Jump(1))
+        );
+        assert_eq!(reduce_user_queue(UserQueueAction::Jump(2), 2), None);
+    }
+
+    #[test]
+    fn clearing_the_user_queue_is_always_allowed() {
+        assert_eq!(
+            reduce_user_queue(UserQueueAction::Clear, 0),
+            Some(UserQueueIntent::Clear)
         );
     }
 }
