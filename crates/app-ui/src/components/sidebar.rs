@@ -1,10 +1,14 @@
 use app_core::LoginState;
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
+    prelude::*, px,
+};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::login_action::LoginAction;
+use crate::menu_state::MenuTarget;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
 
@@ -51,12 +55,26 @@ impl AppShell {
                         px(24.0),
                         cx,
                     );
+                    // Right-click opens the shared context menu. No tracks are loaded
+                    // for a sidebar row, so the menu shows the rows that do not need
+                    // them (favorite, share link, delete).
+                    let target = MenuTarget::Playlist {
+                        playlist: playlist.clone(),
+                        tracks: Vec::new(),
+                    };
                     rows.push(
                         div()
                             .id(SharedString::from(format!(
                                 "sidebar-playlist-{}",
                                 playlist.id
                             )))
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_menu(target.clone(), event.position, cx);
+                                }),
+                            )
                             .flex()
                             .flex_row()
                             .items_center()
@@ -122,9 +140,25 @@ impl AppShell {
                     ))
                     .child(
                         div()
-                            .text_color(theme.text_muted)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
                             .mt(theme.gap)
-                            .child("Playlists"),
+                            .child(div().text_color(theme.text_muted).child("Playlists"))
+                            .child(
+                                div()
+                                    .id("sidebar-new-playlist")
+                                    .px(theme.gap_small)
+                                    .rounded(theme.radius_small)
+                                    .cursor_pointer()
+                                    .text_color(theme.text_muted)
+                                    .hover(|row| row.text_color(theme.text))
+                                    .on_click(cx.listener(|this, _event, _window, cx| {
+                                        this.open_new_playlist(Vec::new(), cx);
+                                    }))
+                                    .child("+"),
+                            ),
                     )
                     .child(playlists_body),
             )

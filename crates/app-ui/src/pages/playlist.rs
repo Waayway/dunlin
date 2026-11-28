@@ -1,9 +1,11 @@
-use app_core::{PlayContext, PlaylistDetail};
-use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
+use app_core::{PlayContext, PlaylistDetail, PlaylistId};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::components::track_row::TrackRowOptions;
 use crate::loadable::Loadable;
+use crate::menu_state::MenuTarget;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
 
@@ -62,16 +64,32 @@ impl AppShell {
         let context = PlayContext::Playlist(detail.playlist.id.clone());
         let mut track_rows = Vec::new();
         for (index, track) in tracks.iter().enumerate() {
-            track_rows.push(self.track_row(
+            // A playlist's rows get one extra control the catalog pages do not have:
+            // taking this entry out of the playlist (by position — see
+            // `Library::remove_track_from_playlist`).
+            let remove = self
+                .playlist_remove_button(theme, &detail.playlist.id, index, cx)
+                .into_any_element();
+            track_rows.push(self.track_row_with(
                 theme,
                 track,
-                tracks.clone(),
-                index,
-                context.clone(),
+                TrackRowOptions {
+                    trailing: vec![remove],
+                    ..TrackRowOptions::play_from(track, tracks.clone(), index, context.clone())
+                },
                 cx,
             ));
         }
         let favorite = self.favorite_playlist_button(theme, &detail.playlist.id, cx);
+        let menu = self.menu_button(
+            theme,
+            MenuTarget::Playlist {
+                playlist: detail.playlist.clone(),
+                tracks: tracks.clone(),
+            },
+            &format!("playlist-{}", detail.playlist.id),
+            cx,
+        );
 
         div()
             .flex()
@@ -100,7 +118,8 @@ impl AppShell {
                                             .text_color(theme.text)
                                             .child(detail.playlist.name.clone()),
                                     )
-                                    .child(favorite),
+                                    .child(favorite)
+                                    .child(menu),
                             )
                             .child(
                                 div()
@@ -124,5 +143,30 @@ impl AppShell {
                     .gap(theme.gap_small)
                     .children(track_rows),
             )
+    }
+
+    fn playlist_remove_button(
+        &mut self,
+        theme: &Theme,
+        playlist: &PlaylistId,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let target = playlist.clone();
+        div()
+            .id(SharedString::from(format!(
+                "playlist-remove-{playlist}-{index}"
+            )))
+            .px(theme.gap_small)
+            .rounded(theme.radius_small)
+            .cursor_pointer()
+            .text_color(theme.text_muted)
+            .hover(|row| row.text_color(theme.danger))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                // Otherwise the row underneath would start playing the track as well.
+                cx.stop_propagation();
+                this.remove_track_from_playlist(target.clone(), index, cx);
+            }))
+            .child("✕")
     }
 }

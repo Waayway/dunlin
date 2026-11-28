@@ -5,6 +5,7 @@ use app_core::{
     TrackId,
 };
 use tidlers::client::models::ResourceType;
+use tidlers::client::models::collection::SharingLevel;
 
 use crate::client_handle::ClientHandle;
 use crate::mapping;
@@ -272,6 +273,97 @@ impl Library for TidalLibrary {
                             .remove_from_favorites(ResourceType::Playlists, playlist_id)
                             .await
                     }
+                })
+                .await
+        })
+    }
+
+    fn create_playlist(
+        &self,
+        title: String,
+        description: String,
+        public: bool,
+    ) -> BoxFuture<'_, Result<Playlist, CoreError>> {
+        Box::pin(async move {
+            tracing::info!(public, "tidal create_playlist");
+            let sharing = if public {
+                SharingLevel::Public
+            } else {
+                SharingLevel::Private
+            };
+            let entry = self
+                .handle
+                .call(|client| {
+                    let (title, description) = (title.clone(), description.clone());
+                    let sharing = sharing.clone();
+                    // `None` for the parent folder means the collection's root.
+                    async move {
+                        client
+                            .create_playlist(title, description, Some(sharing), None)
+                            .await
+                    }
+                })
+                .await?;
+            Ok(mapping::playlist::map_created_playlist(&entry))
+        })
+    }
+
+    fn add_tracks_to_playlist(
+        &self,
+        playlist: PlaylistId,
+        tracks: Vec<TrackId>,
+    ) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let playlist_id = playlist.as_str().to_string();
+            let track_ids: Vec<String> = tracks.iter().map(|id| id.as_str().to_string()).collect();
+            tracing::info!(
+                playlist_id = %playlist_id,
+                count = track_ids.len(),
+                "tidal add_items_to_playlist"
+            );
+            self.handle
+                .call(|client| {
+                    let (playlist_id, track_ids) = (playlist_id.clone(), track_ids.clone());
+                    // `None` appends; tidlers fetches the playlist's current ETag itself.
+                    async move {
+                        client
+                            .add_items_to_playlist(playlist_id, track_ids, None)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn remove_track_from_playlist(
+        &self,
+        playlist: PlaylistId,
+        index: usize,
+    ) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let playlist_id = playlist.as_str().to_string();
+            tracing::info!(playlist_id = %playlist_id, index, "tidal remove_items_from_playlist");
+            self.handle
+                .call(|client| {
+                    let playlist_id = playlist_id.clone();
+                    async move {
+                        client
+                            .remove_items_from_playlist(playlist_id, vec![index as u64], None, None)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn delete_playlist(&self, playlist: PlaylistId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let playlist_id = playlist.as_str().to_string();
+            tracing::info!(playlist_id = %playlist_id, "tidal delete_playlist");
+            self.handle
+                .call(|client| {
+                    let playlist_id = playlist_id.clone();
+                    async move { client.delete_playlist(playlist_id).await }
                 })
                 .await
         })

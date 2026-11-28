@@ -1,8 +1,12 @@
 use app_core::{PlayContext, Track};
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
+    prelude::*, px,
+};
 
 use crate::app::AppShell;
 use crate::components::badges::{explicit_badge, quality_badge};
+use crate::menu_state::MenuTarget;
 use crate::nav::Route;
 use crate::theme::Theme;
 
@@ -110,6 +114,9 @@ impl AppShell {
             )
         };
         let favorite = self.favorite_track_button(theme, &track.id, &key, cx);
+        let target = MenuTarget::Track(track.clone());
+        let right_click_target = target.clone();
+        let menu = self.menu_button(theme, target, &key, cx);
         div()
             .id(SharedString::from(format!("track-{key}")))
             .h(theme.row_height)
@@ -175,5 +182,13 @@ impl AppShell {
                     .child(track.duration.to_string()),
             )
             .children(trailing)
+            .child(menu)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                    cx.stop_propagation();
+                    this.open_menu(right_click_target.clone(), event.position, cx);
+                }),
+            )
     }
 }

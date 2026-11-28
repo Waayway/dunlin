@@ -73,6 +73,21 @@ impl AppShell {
             cx,
         );
         let favorite = self.favorite_album_button(theme, &detail.album.id, cx);
+        // The album header's own context menu: the same component the track rows use,
+        // with the album's tracks handed in so "Play next"/"Add to playlist" can act.
+        let menu = self.menu_button(
+            theme,
+            crate::menu_state::MenuTarget::Album {
+                id: detail.album.id.clone(),
+                artist: Some((
+                    detail.album.artist_id.clone(),
+                    detail.album.artist_name.clone(),
+                )),
+                tracks: tracks.clone(),
+            },
+            &format!("album-{}", detail.album.id),
+            cx,
+        );
 
         div()
             .flex()
@@ -104,7 +119,8 @@ impl AppShell {
                                     .when(detail.album.explicit, |row| {
                                         row.child(explicit_badge(theme))
                                     })
-                                    .child(favorite),
+                                    .child(favorite)
+                                    .child(menu),
                             )
                             .child(artist)
                             .child(div().text_color(theme.text_muted).child(

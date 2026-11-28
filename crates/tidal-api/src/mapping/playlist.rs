@@ -1,4 +1,5 @@
 use app_core::{ImageId, Playlist, PlaylistId, Track};
+use tidlers::client::models::collection::playlist::CollectionPlaylistEntry;
 use tidlers::client::models::playlist::{PlaylistItem, PlaylistMedia, PlaylistResponse};
 
 use super::track::map_track;
@@ -14,6 +15,26 @@ pub fn map_playlist(playlist: &PlaylistResponse) -> Playlist {
         creator: format!("user {}", playlist.creator.id),
         track_count: playlist.number_of_tracks as u32,
         description: (!playlist.description.is_empty()).then(|| playlist.description.clone()),
+    }
+}
+
+/// Maps what `create_playlist` hands back. The create response carries the creator's
+/// display name when TIDAL knows one, unlike `get_playlist`, and a freshly created
+/// playlist has no cover image yet (`image` is an empty string, not `null`).
+pub fn map_created_playlist(entry: &CollectionPlaylistEntry) -> Playlist {
+    let data = &entry.data;
+    Playlist {
+        id: PlaylistId::new(data.uuid.clone()),
+        name: data.title.clone(),
+        track_ids: Vec::new(),
+        cover: (!data.image.is_empty()).then(|| ImageId::new(data.image.clone())),
+        creator: data
+            .creator
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("user {}", data.creator.id)),
+        track_count: data.number_of_tracks.max(0) as u32,
+        description: (!data.description.is_empty()).then(|| data.description.clone()),
     }
 }
 
@@ -117,6 +138,73 @@ mod tests {
         "type": "video",
         "cut": null
     }"#;
+
+    const CREATED_ENTRY: &str = r#"{
+        "trn": "trn:playlist:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "itemType": "PLAYLIST",
+        "addedAt": "2026-11-28T10:00:00.000+0000",
+        "lastModifiedAt": "2026-11-28T10:00:00.000+0000",
+        "name": "Night Drive",
+        "parent": null,
+        "data": {
+            "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "type": "EDITORIAL",
+            "creator": {"id": 42, "name": "Thijs", "picture": null, "type": "USER"},
+            "curators": [],
+            "contentBehavior": "UNRESTRICTED",
+            "sharingLevel": "PRIVATE",
+            "status": "READY",
+            "source": "USER",
+            "title": "Night Drive",
+            "description": "",
+            "image": "",
+            "squareImage": "",
+            "customImageUrl": null,
+            "url": "https://tidal.com/playlist/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "created": "2026-11-28T10:00:00.000+0000",
+            "lastUpdated": "2026-11-28T10:00:00.000+0000",
+            "lastItemAddedAt": null,
+            "duration": 0,
+            "numberOfTracks": 0,
+            "numberOfVideos": 0,
+            "promotedArtists": [],
+            "trn": "trn:playlist:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "itemType": "PLAYLIST"
+        }
+    }"#;
+
+    #[test]
+    fn a_created_playlist_maps_to_an_empty_coverless_playlist() {
+        let entry: CollectionPlaylistEntry = serde_json::from_str(CREATED_ENTRY).unwrap();
+        let mapped = map_created_playlist(&entry);
+
+        assert_eq!(
+            mapped.id,
+            PlaylistId::new("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        );
+        assert_eq!(mapped.name, "Night Drive");
+        assert_eq!(mapped.creator, "Thijs");
+        assert_eq!(mapped.track_count, 0);
+        assert_eq!(mapped.description, None);
+        assert_eq!(
+            mapped.cover, None,
+            "an empty image id must not become a cover that cannot load"
+        );
+    }
+
+    #[test]
+    fn a_created_playlist_without_a_creator_name_falls_back_to_the_user_id() {
+        let mut value: serde_json::Value = serde_json::from_str(CREATED_ENTRY).unwrap();
+        value["data"]["creator"]["name"] = serde_json::Value::Null;
+        value["data"]["image"] = serde_json::json!("cover-uuid");
+        value["data"]["description"] = serde_json::json!("Late night only.");
+        let entry: CollectionPlaylistEntry = serde_json::from_value(value).unwrap();
+        let mapped = map_created_playlist(&entry);
+
+        assert_eq!(mapped.creator, "user 42");
+        assert_eq!(mapped.cover.unwrap().as_str(), "cover-uuid");
+        assert_eq!(mapped.description, Some("Late night only.".to_string()));
+    }
 
     #[test]
     fn video_items_are_skipped_tracks_are_kept() {

@@ -1,5 +1,7 @@
 pub mod badges;
+pub mod context_menu;
 pub mod cover;
+pub mod dialogs;
 pub mod favorites;
 pub mod links;
 pub mod player_bar;

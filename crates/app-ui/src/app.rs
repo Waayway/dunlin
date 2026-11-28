@@ -12,13 +12,16 @@ use gpui::{
     NavigationDirection, Render, Styled, Window, div, prelude::*,
 };
 
+use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
 use crate::pages::collection::{CollectionData, CollectionTab};
+use crate::paste;
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
 use crate::player_watch;
+use crate::playlist_edit::NewPlaylistDraft;
 use crate::queue_action::{self, QueueAction, QueueIntent};
 use crate::theme::Theme;
 
@@ -53,6 +56,13 @@ pub struct AppShell {
     pub(crate) cover_cache: HashMap<String, Loadable<PathBuf>>,
     pub(crate) favorite_ids: Loadable<FavoriteIds>,
     pub(crate) favorite_error: Option<String>,
+    /// The open context menu, if any (`components/context_menu.rs`).
+    pub(crate) menu: Option<OpenMenu>,
+    pub(crate) new_playlist: Option<NewPlaylistDraft>,
+    pub(crate) new_playlist_focus: FocusHandle,
+    /// The playlist a delete has been asked for but not yet confirmed.
+    pub(crate) pending_delete: Option<app_core::PlaylistId>,
+    pub(crate) playlist_error: Option<String>,
 }
 
 impl AppShell {
@@ -79,6 +89,11 @@ impl AppShell {
             cover_cache: HashMap::new(),
             favorite_ids: Loadable::NotRequested,
             favorite_error: None,
+            menu: None,
+            new_playlist: None,
+            new_playlist_focus: cx.focus_handle(),
+            pending_delete: None,
+            playlist_error: None,
         }
     }
 
@@ -216,6 +231,25 @@ impl AppShell {
         self.run_background_steps(vec![step], cx);
     }
 
+    /// "Play next" / "Add to queue" from a context menu, through the same path.
+    pub(crate) fn dispatch_enqueue(
+        &mut self,
+        tracks: Vec<Track>,
+        next: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_error_dismissed = None;
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = if next {
+                player.enqueue_next(tracks).await
+            } else {
+                player.enqueue_last(tracks).await
+            };
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
     /// Clicking a queue row: start playing that entry.
     pub(crate) fn dispatch_queue_jump(&mut self, index: usize, cx: &mut Context<Self>) {
         self.player_error_dismissed = None;
@@ -269,29 +303,29 @@ impl AppShell {
         clipboard: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let modifiers = event.keystroke.modifiers;
-        match event.keystroke.key.as_str() {
-            _ if crate::paste::is_paste(&event.keystroke) => {
-                if let Some(text) = clipboard {
-                    self.search_query
-                        .push_str(&crate::paste::single_line(&text));
-                }
-            }
-            "backspace" => {
-                self.search_query.pop();
-            }
-            "escape" => {
-                self.search_query.clear();
-            }
-            _ if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function => {
-            }
-            _ => {
-                if let Some(chars) = &event.keystroke.key_char {
-                    self.search_query.push_str(chars);
-                }
-            }
+        if paste::apply_key(&mut self.search_query, &event.keystroke, clipboard)
+            == paste::TextKey::Cancel
+        {
+            self.search_query.clear();
         }
         self.trigger_search(cx);
+    }
+
+    /// The new-playlist dialog's name box: Enter creates, Escape closes.
+    pub(crate) fn handle_new_playlist_key(
+        &mut self,
+        event: &KeyDownEvent,
+        clipboard: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(draft) = self.new_playlist.as_mut() else {
+            return;
+        };
+        match paste::apply_key(&mut draft.title, &event.keystroke, clipboard) {
+            paste::TextKey::Submit => self.submit_new_playlist(cx),
+            paste::TextKey::Cancel => self.cancel_new_playlist(cx),
+            paste::TextKey::Changed | paste::TextKey::Ignored => cx.notify(),
+        }
     }
 
     /// Debounces ~250ms after the last keystroke before calling `Catalog::search`,
@@ -346,27 +380,10 @@ impl AppShell {
         event: &KeyDownEvent,
         clipboard: Option<String>,
     ) {
-        let modifiers = event.keystroke.modifiers;
-        match event.keystroke.key.as_str() {
-            _ if crate::paste::is_paste(&event.keystroke) => {
-                if let Some(text) = clipboard {
-                    self.login_redirect_input
-                        .push_str(&crate::paste::single_line(&text));
-                }
-            }
-            "backspace" => {
-                self.login_redirect_input.pop();
-            }
-            "escape" => {
-                self.login_redirect_input.clear();
-            }
-            _ if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function => {
-            }
-            _ => {
-                if let Some(chars) = &event.keystroke.key_char {
-                    self.login_redirect_input.push_str(chars);
-                }
-            }
+        if paste::apply_key(&mut self.login_redirect_input, &event.keystroke, clipboard)
+            == paste::TextKey::Cancel
+        {
+            self.login_redirect_input.clear();
         }
     }
 
@@ -504,13 +521,21 @@ impl Render for AppShell {
             return self.render_login(&theme, window, cx).into_any_element();
         }
         self.ensure_favorites_loaded(cx);
-        let favorite_error = self.favorite_error.clone().map(|message| {
-            div()
-                .px(theme.padding)
-                .pt(theme.gap_small)
-                .text_color(theme.danger)
-                .child(format!("Error: {message}"))
-        });
+        // Favorite and playlist-write failures share one error line: both are
+        // "something you asked the library to change did not happen".
+        let error_line = self
+            .favorite_error
+            .clone()
+            .or_else(|| self.playlist_error.clone())
+            .map(|message| {
+                div()
+                    .px(theme.padding)
+                    .pt(theme.gap_small)
+                    .text_color(theme.danger)
+                    .child(format!("Error: {message}"))
+            });
+        let menu = self.render_context_menu(&theme, cx);
+        let dialog = self.render_dialogs(&theme, window, cx);
         div()
             .id("app-shell")
             .track_focus(&self.root_focus)
@@ -531,11 +556,14 @@ impl Render for AppShell {
                 }),
             )
             .size_full()
+            // `relative` so the context menu and the dialogs, which are absolutely
+            // positioned, are placed against the whole window.
+            .relative()
             .flex()
             .flex_col()
             .bg(theme.background)
             .text_color(theme.text)
-            .children(favorite_error)
+            .children(error_line)
             .child(
                 div()
                     .flex()
@@ -552,6 +580,8 @@ impl Render for AppShell {
                     ),
             )
             .child(self.render_player_bar(&theme, cx))
+            .children(menu)
+            .children(dialog)
             .into_any_element()
     }
 }

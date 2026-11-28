@@ -52,6 +52,12 @@ pub struct FakeLibrary {
     favorite_album_ids: FavoriteSet<AlbumId>,
     favorite_artist_ids: FavoriteSet<ArtistId>,
     favorite_playlist_ids: FavoriteSet<PlaylistId>,
+    /// Playlists created through `create_playlist`, on top of the fixtures, plus the
+    /// track-count edits `add_tracks_to_playlist`/`remove_track_from_playlist` make —
+    /// so the sidebar visibly changes after an edit in `--fake` mode.
+    created: Mutex<Vec<Playlist>>,
+    edits: Mutex<Vec<(PlaylistId, i64)>>,
+    deleted: Mutex<Vec<PlaylistId>>,
     sim: Sim,
 }
 
@@ -85,8 +91,32 @@ impl FakeLibrary {
             favorite_album_ids: FavoriteSet::new(starter_albums),
             favorite_artist_ids: FavoriteSet::new(starter_artists),
             favorite_playlist_ids: FavoriteSet::new(starter_playlists),
+            created: Mutex::new(Vec::new()),
+            edits: Mutex::new(Vec::new()),
+            deleted: Mutex::new(Vec::new()),
             sim,
         }
+    }
+
+    /// The fixtures plus anything created, minus anything deleted, with the track-count
+    /// edits applied — what `playlists()` filters by favorites.
+    fn all_playlists(&self) -> Vec<Playlist> {
+        let deleted = lock(&self.deleted).clone();
+        let edits = lock(&self.edits).clone();
+        build_playlists()
+            .into_iter()
+            .chain(lock(&self.created).iter().cloned())
+            .filter(|playlist| !deleted.contains(&playlist.id))
+            .map(|mut playlist| {
+                let delta: i64 = edits
+                    .iter()
+                    .filter(|(id, _)| *id == playlist.id)
+                    .map(|(_, delta)| delta)
+                    .sum();
+                playlist.track_count = (playlist.track_count as i64 + delta).max(0) as u32;
+                playlist
+            })
+            .collect()
     }
 }
 
@@ -132,7 +162,8 @@ impl Library for FakeLibrary {
         Box::pin(async move {
             sim.check().await?;
             let favorites = self.favorite_playlist_ids.snapshot();
-            Ok(build_playlists()
+            Ok(self
+                .all_playlists()
                 .into_iter()
                 .filter(|p| favorites.contains(&p.id))
                 .collect())
@@ -207,6 +238,73 @@ impl Library for FakeLibrary {
         Box::pin(async move {
             sim.check().await?;
             self.favorite_playlist_ids.remove(&id);
+            Ok(())
+        })
+    }
+
+    fn create_playlist(
+        &self,
+        title: String,
+        description: String,
+        public: bool,
+    ) -> BoxFuture<'_, Result<Playlist, CoreError>> {
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            let id = PlaylistId::new(format!(
+                "playlist-created-{}",
+                lock(&self.created).len() + 1
+            ));
+            let playlist = Playlist {
+                id: id.clone(),
+                name: title,
+                track_ids: Vec::new(),
+                cover: None,
+                creator: "Fake User".to_string(),
+                track_count: 0,
+                description: (!description.is_empty()).then_some(description),
+            };
+            lock(&self.created).push(playlist.clone());
+            // A playlist the user just made is theirs, so it shows in the sidebar (which
+            // lists `playlists()`, i.e. the favorited ones) right away. `public` has no
+            // visible effect on fakes; it is passed through to the real API only.
+            let _ = public;
+            self.favorite_playlist_ids.add(id);
+            Ok(playlist)
+        })
+    }
+
+    fn add_tracks_to_playlist(
+        &self,
+        playlist: PlaylistId,
+        tracks: Vec<TrackId>,
+    ) -> BoxFuture<'_, Result<(), CoreError>> {
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            lock(&self.edits).push((playlist, tracks.len() as i64));
+            Ok(())
+        })
+    }
+
+    fn remove_track_from_playlist(
+        &self,
+        playlist: PlaylistId,
+        _index: usize,
+    ) -> BoxFuture<'_, Result<(), CoreError>> {
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            lock(&self.edits).push((playlist, -1));
+            Ok(())
+        })
+    }
+
+    fn delete_playlist(&self, playlist: PlaylistId) -> BoxFuture<'_, Result<(), CoreError>> {
+        let sim = self.sim;
+        Box::pin(async move {
+            sim.check().await?;
+            lock(&self.deleted).push(playlist);
             Ok(())
         })
     }
@@ -305,6 +403,67 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|a| a.id == id)
+        );
+    }
+
+    #[test]
+    fn a_created_playlist_shows_up_in_the_list() {
+        let library = FakeLibrary::new();
+        let before = pollster::block_on(library.playlists()).unwrap().len();
+
+        let created = pollster::block_on(library.create_playlist(
+            "Night Drive".to_string(),
+            "Late night only.".to_string(),
+            false,
+        ))
+        .unwrap();
+        assert_eq!(created.name, "Night Drive");
+        assert_eq!(created.track_count, 0);
+
+        let after = pollster::block_on(library.playlists()).unwrap();
+        assert_eq!(after.len(), before + 1);
+        assert!(after.iter().any(|p| p.id == created.id));
+    }
+
+    #[test]
+    fn adding_and_removing_tracks_moves_the_track_count() {
+        let library = FakeLibrary::new();
+        let id = PlaylistId::new("playlist-deep-focus");
+        let before = pollster::block_on(library.playlists())
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .track_count;
+
+        pollster::block_on(
+            library.add_tracks_to_playlist(id.clone(), vec![TrackId::new("track-gravel-hymn-02")]),
+        )
+        .unwrap();
+        let count = |library: &FakeLibrary| {
+            pollster::block_on(library.playlists())
+                .unwrap()
+                .into_iter()
+                .find(|p| p.id == id)
+                .unwrap()
+                .track_count
+        };
+        assert_eq!(count(&library), before + 1);
+
+        pollster::block_on(library.remove_track_from_playlist(id.clone(), 0)).unwrap();
+        assert_eq!(count(&library), before);
+    }
+
+    #[test]
+    fn a_deleted_playlist_disappears_from_the_list() {
+        let library = FakeLibrary::new();
+        let id = PlaylistId::new("playlist-deep-focus");
+        pollster::block_on(library.delete_playlist(id.clone())).unwrap();
+        assert!(
+            !pollster::block_on(library.playlists())
+                .unwrap()
+                .iter()
+                .any(|p| p.id == id)
         );
     }
 
