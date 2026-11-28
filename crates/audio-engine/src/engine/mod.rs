@@ -1,10 +1,12 @@
 mod command;
 mod event;
 mod gain;
+mod output_rate;
 mod worker;
 
 pub use command::{Command, TrackMeta};
 pub use event::{EngineEvent, PlaybackState};
+pub use output_rate::OutputRatePolicy;
 
 use crate::sink::AudioSink;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -29,9 +31,22 @@ impl Engine {
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
     {
+        Self::with_output_rate_policy(sink_factory, OutputRatePolicy::default())
+    }
+
+    /// As [`Engine::new`], but pinning how the sink's sample rate follows (or
+    /// does not follow) each track's own rate. See [`OutputRatePolicy`].
+    pub fn with_output_rate_policy<F>(
+        sink_factory: F,
+        policy: OutputRatePolicy,
+    ) -> (Self, EngineEvents)
+    where
+        F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+    {
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
-        let join = std::thread::spawn(move || worker::run(sink_factory, command_rx, event_tx));
+        let join =
+            std::thread::spawn(move || worker::run(sink_factory, command_rx, event_tx, policy));
         (
             Self {
                 commands: Some(command_tx),
