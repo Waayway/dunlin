@@ -5,9 +5,8 @@
 //! all come from `crate::scrobble`.
 
 mod client;
-mod config;
 mod payload;
 
 pub use client::ListenBrainzClient;
-pub use config::ListenBrainzConfig;
+pub use integration_config::ListenBrainzConfig;
 pub use payload::{SubmitListens, now_playing_body, single_listens_body};

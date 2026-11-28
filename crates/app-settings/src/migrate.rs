@@ -10,9 +10,13 @@ use crate::settings::Settings;
 ///   (`"Max"`), and the cache budget under `cache_limit_mb`.
 /// - **1** — `version: 1`, `quality` in snake case, ReplayGain still a plain
 ///   `replay_gain: bool` ("normalise per track, or not at all").
-/// - **2** — today: `replay_gain` is the three-way [`app_core::ReplayGainMode`] and
-///   `output_rate_policy` exists.
-pub const CURRENT_VERSION: u32 = 2;
+/// - **2** — `replay_gain` is the three-way [`app_core::ReplayGainMode`] and
+///   `output_rate_policy` exists; `integrations` is four bools.
+/// - **3** — today: `integrations` is the whole
+///   [`integration_config::IntegrationsConfig`], one table per integration, so the
+///   advanced keys (a self-hosted ListenBrainz URL, the MPRIS bus name, the scrobble
+///   retry policy) are in the file next to the flag that turns the integration on.
+pub const CURRENT_VERSION: u32 = 3;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -37,6 +41,9 @@ pub fn migrate(document: Value) -> Option<Settings> {
     }
     if version < 2 {
         upgrade_1_to_2(&mut object);
+    }
+    if version < 3 {
+        upgrade_2_to_3(&mut object);
     }
     object.insert("version".to_string(), Value::from(CURRENT_VERSION));
 
@@ -69,9 +76,37 @@ fn upgrade_1_to_2(object: &mut Map<String, Value>) {
     }
 }
 
+/// v2's `integrations` was four bools (`{"mpris": true, "lastfm": false, …}`); v3 is the
+/// whole `IntegrationsConfig`, where each of those is the `enabled` field of that
+/// integration's own table. The user's choices are what has to survive, so each bool
+/// becomes `{"enabled": <bool>}` and every other key of the table takes its default.
+///
+/// `discord` was the UI's name for it; the config's table is `presence`, because that is
+/// what Discord calls the feature.
+fn upgrade_2_to_3(object: &mut Map<String, Value>) {
+    let Some(Value::Object(flags)) = object.get("integrations").cloned() else {
+        return;
+    };
+    let mut tables = Map::new();
+    for (flag, table) in [
+        ("mpris", "mpris"),
+        ("lastfm", "lastfm"),
+        ("listenbrainz", "listenbrainz"),
+        ("discord", "presence"),
+    ] {
+        if let Some(Value::Bool(enabled)) = flags.get(flag) {
+            let mut fields = Map::new();
+            fields.insert("enabled".to_string(), Value::Bool(*enabled));
+            tables.insert(table.to_string(), Value::Object(fields));
+        }
+    }
+    object.insert("integrations".to_string(), Value::Object(tables));
+}
+
 #[cfg(test)]
 mod tests {
     use app_core::{OutputRatePolicy, QualityPreference, ReplayGainMode};
+    use integration_config::IntegrationsConfig;
 
     use super::*;
     use crate::theme_choice::ThemeChoice;
@@ -108,6 +143,74 @@ mod tests {
 
         let off = parse(r#"{"version": 1, "replay_gain": false}"#).unwrap();
         assert_eq!(off.replay_gain, ReplayGainMode::Off);
+    }
+
+    #[test]
+    fn a_version_2_file_turns_its_four_integration_bools_into_tables() {
+        let settings = parse(
+            r#"{
+                "version": 2,
+                "integrations": {
+                    "mpris": false,
+                    "lastfm": true,
+                    "listenbrainz": true,
+                    "discord": false
+                }
+            }"#,
+        )
+        .expect("a v2 file is old, not corrupt");
+        assert!(!settings.integrations.mpris.enabled);
+        assert!(settings.integrations.lastfm.enabled);
+        assert!(settings.integrations.listenbrainz.enabled);
+        // The UI called it "discord"; the config table is `presence`.
+        assert!(!settings.integrations.presence.enabled);
+        // Everything the four bools said nothing about is the default.
+        assert_eq!(
+            settings.integrations.listenbrainz.base_url,
+            IntegrationsConfig::default().listenbrainz.base_url
+        );
+        assert_eq!(
+            settings.integrations.mpris.bus_name_suffix,
+            IntegrationsConfig::default().mpris.bus_name_suffix
+        );
+    }
+
+    #[test]
+    fn a_version_2_file_that_set_only_one_flag_keeps_the_defaults_for_the_rest() {
+        let settings = parse(r#"{"version": 2, "integrations": {"listenbrainz": true}}"#).unwrap();
+        assert!(settings.integrations.listenbrainz.enabled);
+        // MPRIS is on by default and the v2 file did not turn it off.
+        assert!(settings.integrations.mpris.enabled);
+        assert!(!settings.integrations.lastfm.enabled);
+    }
+
+    #[test]
+    fn a_version_2_file_without_an_integrations_table_migrates_to_the_defaults() {
+        let settings = parse(r#"{"version": 2, "quality": "high"}"#).unwrap();
+        assert_eq!(settings.integrations, IntegrationsConfig::default());
+    }
+
+    #[test]
+    fn a_version_3_file_keeps_its_advanced_integration_keys() {
+        let settings = parse(
+            r#"{
+                "version": 3,
+                "integrations": {
+                    "listenbrainz": {"enabled": true, "base_url": "http://localhost:8100"},
+                    "presence": {"enabled": true, "timestamps": "remaining"}
+                }
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.integrations.listenbrainz.base_url,
+            "http://localhost:8100"
+        );
+        assert!(settings.integrations.presence.enabled);
+        assert_eq!(
+            settings.integrations.presence.timestamps,
+            integration_config::TimestampMode::Remaining
+        );
     }
 
     #[test]

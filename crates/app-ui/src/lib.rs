@@ -5,6 +5,8 @@ mod dispatch;
 pub mod history_actions;
 pub mod history_state;
 mod inputs;
+mod integration_action;
+mod integration_watch;
 pub mod loadable;
 pub mod login_action;
 pub mod lyrics_scroll;

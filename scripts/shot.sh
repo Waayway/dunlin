@@ -30,6 +30,8 @@
 #   history-top   as history, then switches to the "Most played" tab.
 #   settings      opens the settings page with Ctrl+, (which also proves the shortcut).
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
+#   integrations  the same page scrolled to the Integrations section, with the fake
+#                 integration reports chosen by --fake-integration-state.
 #   text-input    the search box focused and typed into, with a three-character selection
 #                 (Home, then Shift+Right three times): the TextInput caret and selection.
 #   login         the logged-out login screen (primary/secondary sign-in buttons).
@@ -46,6 +48,8 @@
 #     the player bar's dismissible error line (hidden app flag).
 #   --fake-player-buffering  starts the fake player already buffering, to screenshot the
 #     player bar's buffering indicator (hidden app flag).
+#   --fake-integration-state <name>  all-off, connected or unconfigured: which situation
+#     the Integrations section shows (reports only; nothing real is started).
 #   --theme <name>  dark, light or system (default: dark, so screenshots are
 #     deterministic regardless of the headless display's reported appearance).
 #
@@ -62,13 +66,13 @@ case "$page" in
   home | search | album | artist | playlist | playing | seeking | collection | queue | \
     track-menu | playlist-submenu | context-menu-bottom | context-menu-right | \
     new-playlist | lyrics | lyrics-plain | history | \
-    history-top | settings | settings-bottom | text-input)
+    history-top | settings | settings-bottom | integrations | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -77,6 +81,7 @@ fake_delay_ms=""
 fake_fail=""
 fake_player_error=""
 fake_player_buffering=""
+fake_integration_state=""
 theme="dark"
 shift $(( $# < 2 ? $# : 2 ))
 while [ $# -gt 0 ]; do
@@ -100,6 +105,10 @@ while [ $# -gt 0 ]; do
     --fake-player-buffering)
       fake_player_buffering="1"
       shift
+      ;;
+    --fake-integration-state)
+      fake_integration_state="${2:?--fake-integration-state needs a value}"
+      shift 2
       ;;
     --theme)
       theme="${2:?--theme needs a value}"
@@ -140,6 +149,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_fail" ] && app_args+=(--fake-fail)
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
+[ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
 
 DISPLAY="$display" WAYLAND_DISPLAY= ./target/debug/dunlin "${app_args[@]}" &
 app_pid=$!
@@ -285,6 +295,18 @@ case "$page" in
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 700 400
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  integrations)
+    # The Integrations section, which is further down than settings-bottom reaches now
+    # that each row carries a status line and its own controls. The pointer parks over
+    # the section rather than over a row, so no hover state leaks into the shot.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 20); do
       DISPLAY="$display" xdotool click 5
     done
     sleep 1

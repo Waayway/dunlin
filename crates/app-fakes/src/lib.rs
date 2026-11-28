@@ -3,6 +3,7 @@ mod data;
 mod fake_queue;
 mod history;
 mod image_loader;
+mod integrations;
 mod library;
 mod lyrics;
 mod play_reporter;
@@ -21,6 +22,7 @@ pub use catalog::FakeCatalog;
 pub use data::{build_albums, build_artists, build_playlists, build_tracks};
 pub use history::fake_history;
 pub use image_loader::image_loader;
+pub use integrations::{FakeIntegrations, FakeIntegrationsState};
 pub use library::FakeLibrary;
 pub use lyrics::FakeLyrics;
 pub use play_reporter::NoopPlayReporter;
@@ -68,5 +70,6 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         history: fake_history(unix_now()),
         player_settings: Arc::new(FakePlayerSettings::new()),
         devices: Arc::new(FakeDevices::new()),
+        integrations: Arc::new(FakeIntegrations::default()),
     }
 }

@@ -1,7 +1,7 @@
 use app_core::{OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db};
+use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
 
-use crate::integration_toggles::IntegrationToggles;
 use crate::migrate::CURRENT_VERSION;
 use crate::theme_choice::ThemeChoice;
 
@@ -17,9 +17,10 @@ pub const IMAGE_CACHE_MB_CHOICES: [u64; 5] = [100, 250, 500, 1_000, 2_000];
 ///
 /// `#[serde(default)]` plus a plain `version` field is the whole compatibility story:
 /// an older file is upgraded by `migrate`, a newer one still loads field by field, and
-/// unknown fields are ignored rather than rejected (no `deny_unknown_fields` here —
-/// unlike `integrations::IntegrationsConfig`, this file is written by the app itself, so
-/// a field a future version added must not make today's build refuse the file).
+/// unknown fields are ignored rather than rejected (no `deny_unknown_fields` anywhere in
+/// this document, including the nested `IntegrationsConfig`: this file is written by the
+/// app itself, so a field a future version added must not make today's build refuse the
+/// whole file — a nested rejection would throw away every other setting with it).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -45,8 +46,15 @@ pub struct Settings {
     /// Reload the queue the app was closed with, paused, at startup.
     pub restore_queue: bool,
 
-    // Integrations (the on/off half; the tokens live in `integrations`' SecretStore)
-    pub integrations: IntegrationToggles,
+    /// Everything the desktop integrations read: an `enabled` flag per integration plus
+    /// the advanced keys (a self-hosted ListenBrainz URL, the MPRIS bus name, the
+    /// scrobble queue policy, the Discord timestamp mode). The toggles are what the
+    /// settings page draws; the rest is file-only, which is why the whole
+    /// `IntegrationsConfig` is persisted rather than four bools.
+    ///
+    /// No secret is in here and none may be added: the ListenBrainz token and the
+    /// Last.fm session key go to the OS keyring through `integrations::SecretStore`.
+    pub integrations: IntegrationsConfig,
 }
 
 impl Default for Settings {
@@ -61,7 +69,7 @@ impl Default for Settings {
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
             restore_queue: true,
-            integrations: IntegrationToggles::default(),
+            integrations: IntegrationsConfig::default(),
         }
     }
 }
@@ -86,6 +94,7 @@ impl Settings {
         if self.output_device.as_deref().map(str::trim) == Some("") {
             self.output_device = None;
         }
+        self.integrations.sanitize();
         self.version = CURRENT_VERSION;
         self
     }

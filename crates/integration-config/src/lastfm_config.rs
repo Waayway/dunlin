@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 /// `SecretStore` under `keys::LASTFM_SESSION_KEY`; the application's API key and secret
 /// come from the environment (see `Credentials`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct LastfmConfig {
     pub enabled: bool,
     /// The API root. Overridable so tests (and a proxy) can point elsewhere.

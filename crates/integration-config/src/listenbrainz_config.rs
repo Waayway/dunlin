@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 /// The ListenBrainz part of `IntegrationsConfig`. The token itself is never here: it lives
 /// in the `SecretStore` under `keys::LISTENBRAINZ_TOKEN`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct ListenBrainzConfig {
     pub enabled: bool,
     /// Override for a self-hosted instance (Maloja, a local ListenBrainz).

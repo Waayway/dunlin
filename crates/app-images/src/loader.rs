@@ -134,6 +134,10 @@ impl app_core::ImageLoader for ImageLoader {
             .clear()
             .map_err(|err| CoreError::Unavailable(err.to_string()))
     }
+
+    fn cached_path(&self, url: &str) -> Option<PathBuf> {
+        self.cache.get(url)
+    }
 }
 
 #[cfg(test)]

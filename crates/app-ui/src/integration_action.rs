@@ -1,0 +1,187 @@
+//! What the Integrations section's buttons do.
+//!
+//! Every one of them goes through `app_core::IntegrationsControl`: the UI knows nothing
+//! about HTTP, the keyring or D-Bus, and nothing here ever holds a token for longer than
+//! the call that saves it.
+
+use app_core::IntegrationKind;
+use gpui::Context;
+
+use crate::app::AppShell;
+
+impl AppShell {
+    /// Validates the token in the (masked) box with ListenBrainz and saves it if the
+    /// service accepts it. The box is cleared either way, so a token never sits in the UI
+    /// after the call: it is in the keyring, and what the row shows is the account name.
+    pub(crate) fn check_listenbrainz_token(&mut self, cx: &mut Context<Self>) {
+        let token = self.inputs.listenbrainz_token.read(cx).text().to_string();
+        let control = self.services.integrations.clone();
+        self.integration_busy = Some(IntegrationKind::ListenBrainz);
+        self.integration_notice = None;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = control.save_listenbrainz_token(token).await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.integration_busy = None;
+                shell.inputs.listenbrainz_token.update(cx, |input, cx| {
+                    input.clear(cx);
+                });
+                shell.finish_integration_action(
+                    IntegrationKind::ListenBrainz,
+                    outcome,
+                    |account| format!("Token saved — ListenBrainz knows you as {account}."),
+                );
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn forget_listenbrainz_token(&mut self, cx: &mut Context<Self>) {
+        let outcome = self
+            .services
+            .integrations
+            .forget_listenbrainz_token()
+            .map(|()| String::new());
+        self.finish_integration_action(IntegrationKind::ListenBrainz, outcome, |_| {
+            "Token removed.".to_string()
+        });
+        self.refresh_integration_reports(cx);
+        cx.notify();
+    }
+
+    /// Last.fm step one: ask for a request token and send the user to the browser.
+    pub(crate) fn connect_lastfm(&mut self, cx: &mut Context<Self>) {
+        let control = self.services.integrations.clone();
+        self.integration_busy = Some(IntegrationKind::Lastfm);
+        self.integration_notice = None;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = control.begin_lastfm_auth().await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.integration_busy = None;
+                match outcome {
+                    Ok(url) => {
+                        shell.lastfm_authorize_url = Some(url.clone());
+                        shell.integration_notice = Some((
+                            IntegrationKind::Lastfm,
+                            "Allow access in the browser, then press “I have authorized”."
+                                .to_string(),
+                        ));
+                        // The browser is the user's, not ours: gpui hands the URL to the
+                        // desktop and we show it as well, in case nothing handles it.
+                        cx.open_url(&url);
+                    }
+                    Err(message) => {
+                        shell.integration_notice = Some((IntegrationKind::Lastfm, message));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Last.fm step two: the user says they allowed access, so exchange the request token
+    /// for a session key.
+    pub(crate) fn complete_lastfm(&mut self, cx: &mut Context<Self>) {
+        let control = self.services.integrations.clone();
+        self.integration_busy = Some(IntegrationKind::Lastfm);
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = control.complete_lastfm_auth().await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.integration_busy = None;
+                if outcome.is_ok() {
+                    shell.lastfm_authorize_url = None;
+                }
+                shell.finish_integration_action(IntegrationKind::Lastfm, outcome, |account| {
+                    format!("Connected to Last.fm as {account}.")
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn disconnect_lastfm(&mut self, cx: &mut Context<Self>) {
+        let outcome = self
+            .services
+            .integrations
+            .forget_lastfm_session()
+            .map(|()| String::new());
+        self.lastfm_authorize_url = None;
+        self.finish_integration_action(IntegrationKind::Lastfm, outcome, |_| {
+            "Disconnected from Last.fm.".to_string()
+        });
+        self.refresh_integration_reports(cx);
+        cx.notify();
+    }
+
+    /// Re-reads the statuses. Called after an action, because an action changes a secret
+    /// and the control's reports are built from the keyring as well as from the threads.
+    pub(crate) fn refresh_integration_reports(&mut self, cx: &mut Context<Self>) {
+        self.integration_reports = self.services.integrations.reports();
+        cx.notify();
+    }
+
+    /// Turns an action's result into the one line the row shows, and refreshes the
+    /// statuses. An error is shown as the service's own words: it is the user's next
+    /// instruction ("Last.fm did not accept the authorisation"), not a log line.
+    fn finish_integration_action(
+        &mut self,
+        kind: IntegrationKind,
+        outcome: Result<String, String>,
+        success: impl FnOnce(&str) -> String,
+    ) {
+        let message = match &outcome {
+            Ok(value) => success(value),
+            Err(message) => message.clone(),
+        };
+        self.integration_notice = Some((kind, message));
+        self.integration_reports = self.services.integrations.reports();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::{IntegrationHealth, IntegrationReport};
+
+    use super::*;
+
+    /// The notice is keyed by kind, so one row's message cannot appear under another.
+    #[test]
+    fn a_notice_belongs_to_one_row() {
+        let notice = Some((IntegrationKind::Lastfm, "Connected".to_string()));
+        assert_eq!(
+            notice
+                .as_ref()
+                .filter(|(kind, _)| *kind == IntegrationKind::ListenBrainz)
+                .map(|(_, message)| message.clone()),
+            None
+        );
+        assert_eq!(
+            notice
+                .as_ref()
+                .filter(|(kind, _)| *kind == IntegrationKind::Lastfm)
+                .map(|(_, message)| message.clone()),
+            Some("Connected".to_string())
+        );
+    }
+
+    #[test]
+    fn a_report_for_a_kind_is_found_by_kind_not_by_position() {
+        let reports = [
+            IntegrationReport::new(IntegrationKind::Discord, IntegrationHealth::Running),
+            IntegrationReport::new(IntegrationKind::Mpris, IntegrationHealth::Failed),
+        ];
+        let found = reports
+            .iter()
+            .find(|report| report.kind == IntegrationKind::Mpris)
+            .expect("present, second");
+        assert_eq!(found.health, IntegrationHealth::Failed);
+    }
+}

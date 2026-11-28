@@ -7,9 +7,10 @@ use std::time::{Duration, Instant, SystemTime};
 use app_core::{Player, PlayerState};
 
 use crate::backoff::Backoff;
-use crate::scrobble::config::ScrobbleConfig;
+use crate::scrobble::ScrobbleConfig;
 use crate::scrobble::queue::{ListenQueue, QueueError};
 use crate::scrobble::scrobbler::Scrobbler;
+use crate::scrobble::stats::ScrobbleStats;
 use crate::scrobble::tracker::{ListenTracker, TrackerEvent};
 
 /// How long the worker waits for a player update before retrying the queue.
@@ -154,9 +155,15 @@ pub struct ScrobbleHandle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     service: &'static str,
+    stats: Arc<ScrobbleStats>,
 }
 
 impl ScrobbleHandle {
+    /// The live queue length and last-submitted time, for the settings page.
+    pub fn stats(&self) -> &Arc<ScrobbleStats> {
+        &self.stats
+    }
+
     /// Stops the worker and waits for its thread. Idempotent.
     pub fn shutdown(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -187,6 +194,9 @@ pub fn start(
     let mut service = ScrobbleService::new(scrobbler, queue, config);
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
+    let stats = Arc::new(ScrobbleStats::new());
+    stats.set_queued(service.queue_len());
+    let thread_stats = Arc::clone(&stats);
 
     let thread = thread::Builder::new()
         .name(format!("dunlin-scrobble-{name}"))
@@ -197,7 +207,10 @@ pub fn start(
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
-                service.flush(Instant::now());
+                if let FlushOutcome::Sent(_) = service.flush(Instant::now()) {
+                    thread_stats.record_submission(SystemTime::now());
+                }
+                thread_stats.set_queued(service.queue_len());
             }
             tracing::debug!(service = name, "the scrobble worker stopped");
         })?;
@@ -206,6 +219,7 @@ pub fn start(
         stop,
         thread: Some(thread),
         service: name,
+        stats,
     })
 }
 

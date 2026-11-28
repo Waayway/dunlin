@@ -10,7 +10,6 @@
 mod auth;
 mod call;
 mod client;
-mod config;
 mod credentials;
 mod error_code;
 mod params;
@@ -18,8 +17,8 @@ mod sign;
 
 pub use auth::{LastfmAuth, LastfmSession, authorize_url};
 pub use client::LastfmClient;
-pub use config::LastfmConfig;
 pub use credentials::Credentials;
 pub use error_code::classify_error_code;
+pub use integration_config::LastfmConfig;
 pub use params::{now_playing_params, scrobble_params};
 pub use sign::signature;

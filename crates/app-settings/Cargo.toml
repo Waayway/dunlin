@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 app-core = { path = "../app-core" }
 directories = "6"
+integration-config = { path = "../integration-config" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

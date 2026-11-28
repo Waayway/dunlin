@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use app_core::{PlaybackStatus, PlayerState};
 
-use crate::presence::config::{PresenceConfig, TimestampMode};
+use crate::presence::{PresenceConfig, TimestampMode};
 use crate::scrobble::unix_secs;
 
 /// The time bar Discord should show, in Unix seconds.

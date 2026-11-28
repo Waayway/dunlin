@@ -10,9 +10,9 @@ workspace = true
 
 [dependencies]
 app-core = { path = "../app-core" }
-app-settings = { path = "../app-settings" }
 directories = "6"
 discord-rich-presence = "1"
+integration-config = { path = "../integration-config" }
 md5 = "0.8"
 pollster = "0.4"
 mpris-server = "0.11"

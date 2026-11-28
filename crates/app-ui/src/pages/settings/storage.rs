@@ -1,11 +1,11 @@
 use app_settings::IMAGE_CACHE_MB_CHOICES;
-use gpui::{Context, IntoElement, Styled, div, prelude::*};
+use gpui::{Context, IntoElement};
 
 use crate::app::AppShell;
 use crate::settings_action::human_bytes;
 use crate::theme::Theme;
 
-use super::controls::{radio_group, radio_row};
+use super::controls::{button, radio_group, radio_row};
 use super::{section, setting_row};
 
 impl AppShell {
@@ -55,20 +55,14 @@ impl AppShell {
                 theme,
                 "Clear the cache",
                 Some("Covers are fetched again the next time they are shown.".into()),
-                div()
-                    .id("clear-image-cache")
-                    .px(theme.gap)
-                    .py(theme.gap_small)
-                    .rounded(theme.radius_small)
-                    .cursor_pointer()
-                    .bg(theme.surface_active)
-                    .text_color(theme.text)
-                    .hover(|row| row.bg(theme.surface_hover))
-                    .on_click(cx.listener(|shell, _event, _window, cx| {
+                button(
+                    theme,
+                    "clear-image-cache",
+                    "Clear cache",
+                    cx.listener(|shell, _event, _window, cx| {
                         shell.clear_image_cache(cx);
-                    }))
-                    .child("Clear cache")
-                    .into_any_element(),
+                    }),
+                ),
             ),
             setting_row(
                 theme,
@@ -78,22 +72,16 @@ impl AppShell {
                      removed from your TIDAL account."
                         .into(),
                 ),
-                div()
-                    .id("clear-play-history")
-                    .px(theme.gap)
-                    .py(theme.gap_small)
-                    .rounded(theme.radius_small)
-                    .cursor_pointer()
-                    .bg(theme.surface_active)
-                    .text_color(theme.text)
-                    .hover(|row| row.bg(theme.surface_hover))
+                button(
+                    theme,
+                    "clear-play-history",
+                    "Clear history…",
                     // The same confirmation the history page's own button opens — one
                     // dialog, one `confirm_clear_history`, two ways in.
-                    .on_click(cx.listener(|shell, _event, _window, cx| {
+                    cx.listener(|shell, _event, _window, cx| {
                         shell.ask_clear_history(cx);
-                    }))
-                    .child("Clear history…")
-                    .into_any_element(),
+                    }),
+                ),
             ),
         ];
         section(theme, "Storage", rows)

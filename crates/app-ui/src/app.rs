@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_core::{
-    AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, LoginState, Lyrics, Playlist,
-    PlaylistDetail, RecordedPlay, SearchResults, Services, TrackId,
+    AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, IntegrationKind,
+    IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, RecordedPlay, SearchResults,
+    Services, TrackId,
 };
 use app_settings::SettingsHub;
 use gpui::{
@@ -18,6 +19,7 @@ use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
 use crate::history_state::{HistoryTab, HistoryTop};
 use crate::inputs::ShellInputs;
+use crate::integration_watch;
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
@@ -101,6 +103,16 @@ pub struct AppShell {
     /// timer — see `dispatch_enqueue`'s `queue_confirmation_generation` guard.
     pub(crate) queue_confirmation: Option<String>,
     pub(crate) queue_confirmation_generation: u64,
+    /// What each desktop integration is doing, kept up to date by `integration_watch`
+    /// so the settings page never has to poll the integrations.
+    pub(crate) integration_reports: Vec<IntegrationReport>,
+    /// The result of the last action on one integration row ("Token saved…", or the
+    /// service's own refusal), shown under that row and no other.
+    pub(crate) integration_notice: Option<(IntegrationKind, String)>,
+    /// The integration whose button is waiting on an HTTP call, so it can say so.
+    pub(crate) integration_busy: Option<IntegrationKind>,
+    /// The Last.fm authorisation URL, between "Connect" and "I have authorized".
+    pub(crate) lastfm_authorize_url: Option<String>,
 }
 
 impl AppShell {
@@ -113,6 +125,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> Self {
         player_watch::spawn(&services, cx);
+        integration_watch::spawn(&services, cx);
+        // Read once now, so the settings page shows the real statuses the first time it
+        // is opened rather than waiting for the first change.
+        let reports = services.integrations.reports();
         settings_watch::spawn(&settings, cx);
         queue_persist::spawn(&services, &settings, cx);
         Self {
@@ -155,6 +171,10 @@ impl AppShell {
             cache_usage_bytes: None,
             queue_confirmation: None,
             queue_confirmation_generation: 0,
+            integration_reports: reports,
+            integration_notice: None,
+            integration_busy: None,
+            lastfm_authorize_url: None,
         }
     }
 

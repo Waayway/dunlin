@@ -3,7 +3,7 @@ use std::time::Duration;
 use reqwest::blocking::{Client, Response};
 use reqwest::{StatusCode, header};
 
-use crate::listenbrainz::config::ListenBrainzConfig;
+use crate::listenbrainz::ListenBrainzConfig;
 use crate::listenbrainz::payload::{now_playing_body, single_listens_body};
 use crate::scrobble::{Listen, ListenInfo, ScrobbleError, Scrobbler};
 

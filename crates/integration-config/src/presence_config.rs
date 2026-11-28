@@ -17,7 +17,7 @@ pub enum TimestampMode {
 ///
 /// `enabled: false` is the `--no-presence` switch: nothing connects, nothing is sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct PresenceConfig {
     pub enabled: bool,
     /// The Discord application id. Empty means "take it from `DUNLIN_DISCORD_APP_ID`",

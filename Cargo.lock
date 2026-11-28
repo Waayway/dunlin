@@ -248,6 +248,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "app-core"
 version = "0.0.0"
 dependencies = [
+ "pollster",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -300,6 +301,7 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "directories",
+ "integration-config",
  "serde",
  "serde_json",
  "tempfile",
@@ -327,6 +329,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "gpui-unofficial",
+ "integration-config",
  "pollster",
  "unicode-segmentation",
 ]
@@ -1645,12 +1648,18 @@ dependencies = [
  "app-ui",
  "audio-engine",
  "clap",
+ "directories",
+ "futures-channel",
+ "futures-util",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
+ "integrations",
  "playback",
  "pollster",
+ "tempfile",
  "tidal-api",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -3158,14 +3167,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "integration-config"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "integrations"
 version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
- "app-settings",
  "directories",
  "discord-rich-presence",
+ "integration-config",
  "md5",
  "mpris-server",
  "pollster",
