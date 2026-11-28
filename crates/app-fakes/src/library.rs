@@ -5,8 +5,22 @@ use app_core::{
     TrackId,
 };
 
-use crate::data::{build_albums, build_artists, build_playlists, build_tracks};
+use crate::data::{
+    build_albums, build_artists, build_many_playlists, build_playlists, build_tracks,
+};
 use crate::sim::Sim;
+
+/// `DUNLIN_FAKE_MANY_PLAYLISTS` (any value): swaps the usual 5 fixture playlists for 30
+/// generated ones, to screenshot the "Add to playlist" submenu scrolling inside the
+/// viewport instead of overflowing it — see `build_many_playlists`. Test-only; not a
+/// real setting, so it is an env var rather than a `Cli`/`Sim` field.
+fn playlists_source() -> Vec<Playlist> {
+    if std::env::var_os("DUNLIN_FAKE_MANY_PLAYLISTS").is_some() {
+        build_many_playlists(30)
+    } else {
+        build_playlists()
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     match mutex.lock() {
@@ -85,7 +99,7 @@ impl FakeLibrary {
         let starter_artists = build_artists().into_iter().take(2).map(|a| a.id).collect();
         // Every fixture playlist starts favorited, matching `playlists()`'s pre-step-4
         // behavior of returning all of them unconditionally.
-        let starter_playlists = build_playlists().into_iter().map(|p| p.id).collect();
+        let starter_playlists = playlists_source().into_iter().map(|p| p.id).collect();
         Self {
             favorite_track_ids: FavoriteSet::new(starter_tracks),
             favorite_album_ids: FavoriteSet::new(starter_albums),
@@ -103,7 +117,7 @@ impl FakeLibrary {
     fn all_playlists(&self) -> Vec<Playlist> {
         let deleted = lock(&self.deleted).clone();
         let edits = lock(&self.edits).clone();
-        build_playlists()
+        playlists_source()
             .into_iter()
             .chain(lock(&self.created).iter().cloned())
             .filter(|playlist| !deleted.contains(&playlist.id))

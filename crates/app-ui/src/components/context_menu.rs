@@ -3,11 +3,11 @@ use std::time::Duration;
 use app_core::Playlist;
 use gpui::{
     AnyElement, ClipboardItem, Context, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
-    SharedString, Size, Styled, Window, div, prelude::*, px,
+    SharedString, Styled, Window, anchored, deferred, div, prelude::*, px,
 };
 
 use crate::app::AppShell;
-use crate::components::menu_placement::{menu_max_height, place_menu};
+use crate::components::menu_placement::menu_max_height;
 use crate::loadable::Loadable;
 use crate::menu_state::{self, MenuAction, MenuTarget};
 use crate::nav::NavAction;
@@ -18,13 +18,6 @@ const MENU_WIDTH: Pixels = px(240.0);
 
 /// Kept clear between the menu and every window edge — the brief's 8px.
 const MENU_MARGIN: Pixels = px(8.0);
-
-/// A rough per-row height (a text line plus `py(gap_small)` above and below), used only
-/// to decide *where* the menu should open — see `place_menu`. Overestimating just flips/
-/// shifts the menu a touch earlier than strictly necessary; underestimating is still
-/// safe, since the rendered box's real height is independently capped by `menu_max_height`
-/// regardless of this guess.
-const MENU_ROW_HEIGHT: Pixels = px(34.0);
 
 /// How long the "Added to queue" confirmation stays up after a "Play next"/"Add to
 /// queue" menu row, once the menu itself has already closed.
@@ -88,12 +81,17 @@ impl AppShell {
     /// The popup itself, rendered last in the shell so it sits above the page, with a
     /// transparent full-window backdrop that closes it on any outside click.
     ///
-    /// Position-aware: opened at the cursor, but shifted left/flipped upward (via the
-    /// pure `place_menu`) so it stays fully inside the window with `MENU_MARGIN` to
-    /// spare, and capped to `menu_max_height` with its own scrollbar when even that
-    /// would not be enough. Recomputed on every render, so opening the playlist submenu
-    /// (which can be taller or shorter than the row list it replaced) repositions the
-    /// same way a fresh open would.
+    /// Position-aware via gpui's own `anchored()`/`deferred()`: `anchored()` measures
+    /// the panel's *real*, laid-out size (not an estimate — an earlier version of this
+    /// estimated the height from the row count, which undercounted and still let the
+    /// bottom row run off the window) and `snap_to_window_with_margin` slides it back
+    /// inside the window — left off the right edge, up off the bottom edge — keeping
+    /// `MENU_MARGIN` to spare. `deferred` paints it after the rest of the frame, as an
+    /// overlay, with a priority so it sits above ordinary content. `max_h` plus
+    /// `overflow_y_scroll` cap a panel taller than the window (many playlists in the
+    /// submenu) *before* `anchored` ever measures it, so the capped — not the natural —
+    /// height is what gets positioned and nothing is ever asked to place a box taller
+    /// than the space it is given.
     pub(crate) fn render_context_menu(
         &mut self,
         theme: &Theme,
@@ -123,10 +121,28 @@ impl AppShell {
                 .collect()
         };
 
-        let viewport = window.viewport_size();
-        let size = estimated_menu_size(theme, rows.len());
-        let position = place_menu(anchor, size, viewport, MENU_MARGIN);
-        let max_height = menu_max_height(viewport, MENU_MARGIN);
+        let max_height = menu_max_height(window.viewport_size(), MENU_MARGIN);
+
+        let panel = div()
+            .id("context-menu")
+            .w(MENU_WIDTH)
+            .max_h(max_height)
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(theme.gap_small)
+            .p(theme.gap_small)
+            .rounded(theme.radius)
+            .bg(theme.surface)
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .px(theme.gap_small)
+                    .text_color(theme.text_muted)
+                    .child(heading),
+            )
+            .children(rows);
 
         Some(
             div()
@@ -144,29 +160,13 @@ impl AppShell {
                     cx.listener(|this, _event, _window, cx| this.close_menu(cx)),
                 )
                 .child(
-                    div()
-                        .id("context-menu")
-                        .absolute()
-                        .left(position.x)
-                        .top(position.y)
-                        .w(MENU_WIDTH)
-                        .max_h(max_height)
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .gap(theme.gap_small)
-                        .p(theme.gap_small)
-                        .rounded(theme.radius)
-                        .bg(theme.surface)
-                        .border_1()
-                        .border_color(theme.border)
-                        .child(
-                            div()
-                                .px(theme.gap_small)
-                                .text_color(theme.text_muted)
-                                .child(heading),
-                        )
-                        .children(rows),
+                    deferred(
+                        anchored()
+                            .position(anchor)
+                            .snap_to_window_with_margin(MENU_MARGIN)
+                            .child(panel),
+                    )
+                    .with_priority(1),
                 )
                 .into_any_element(),
         )
@@ -175,7 +175,7 @@ impl AppShell {
     /// The "Add to playlist" submenu: the user's own playlists (the same list the
     /// sidebar shows, from `self.playlists`) plus "New playlist…". Rendered inside the
     /// same positioned panel as the top-level menu rather than a second overlay — so it
-    /// is kept inside the window edges by the very same `place_menu` call, re-run
+    /// is kept inside the window edges by the very same `anchored()` placement, re-run
     /// against this view's own (possibly taller or shorter) row count.
     fn playlist_rows(&mut self, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let playlists: Vec<Playlist> = match &self.playlists {
@@ -339,19 +339,5 @@ impl AppShell {
             MenuAction::DeletePlaylist(id) => self.ask_to_delete_playlist(id, cx),
         }
         self.close_menu(cx);
-    }
-}
-
-/// A rough size for a menu showing `row_count` rows plus its heading — see
-/// `MENU_ROW_HEIGHT`'s doc comment for why an approximation here is safe. `+1` rows for
-/// the heading, `row_count` gaps between them (a `gap_small`-separated column of
-/// `row_count + 1` children has `row_count` gaps), plus the outer `p(gap_small)` padding
-/// on the top and the bottom.
-fn estimated_menu_size(theme: &Theme, row_count: usize) -> Size<Pixels> {
-    Size {
-        width: MENU_WIDTH,
-        height: theme.gap_small * 2
-            + MENU_ROW_HEIGHT * (row_count + 1)
-            + theme.gap_small * row_count,
     }
 }

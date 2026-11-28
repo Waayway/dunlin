@@ -79,3 +79,29 @@ pub fn build_playlists() -> Vec<Playlist> {
         })
         .collect()
 }
+
+/// `count` synthetic playlists, each with one (valid) track id borrowed round-robin
+/// from the real fixtures — a test-only hook for proving the "Add to playlist" submenu
+/// scrolls inside the viewport instead of overflowing it when there are more entries
+/// than fit (`DUNLIN_FAKE_MANY_PLAYLISTS`, read once by `FakeLibrary`).
+pub fn build_many_playlists(count: usize) -> Vec<Playlist> {
+    let track_ids: Vec<&str> = PLAYLISTS
+        .iter()
+        .flat_map(|(_, _, ids)| ids.iter())
+        .copied()
+        .collect();
+    (0..count)
+        .map(|i| {
+            let track_id = track_ids[i % track_ids.len()];
+            Playlist {
+                id: PlaylistId::new(format!("playlist-many-{i}")),
+                name: format!("Generated Playlist {i}"),
+                track_ids: vec![TrackId::new(track_id)],
+                cover: None,
+                creator: "Fake User".to_string(),
+                track_count: 1,
+                description: None,
+            }
+        })
+        .collect()
+}

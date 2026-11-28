@@ -22,6 +22,9 @@
 #                 the menu flips upward instead of running off the bottom).
 #   context-menu-right  right-clicks near the right edge of a row (proves the menu
 #                 shifts left instead of running off the right edge).
+#   playlist-submenu-bottom  as context-menu-bottom, then opens "Add to playlist…" —
+#                 pair with --fake-many-playlists to prove the submenu scrolls inside
+#                 the viewport instead of overflowing it.
 #   new-playlist  opens the new-playlist dialog from the sidebar and types a name.
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
@@ -54,6 +57,8 @@
 #     deterministic regardless of the headless display's reported appearance).
 #   --width <px>  window width (default: 1280), for checking a page at a narrower or
 #     wider window than the usual shot.
+#   --fake-many-playlists  30 generated playlists instead of the usual 5 fixtures
+#     (DUNLIN_FAKE_MANY_PLAYLISTS), for the playlist-submenu-bottom scroll check.
 #
 # Must run inside the devShell (direnv exec . scripts/shot.sh ...).
 
@@ -67,6 +72,7 @@ display=":${display_num}"
 case "$page" in
   home | search | album | artist | playlist | playing | seeking | collection | queue | \
     track-menu | playlist-submenu | context-menu-bottom | context-menu-right | \
+    playlist-submenu-bottom | \
     new-playlist | lyrics | lyrics-plain | history | \
     history-top | settings | settings-bottom | integrations | text-input)
     fake_login_state="logged-in"
@@ -74,7 +80,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -84,6 +90,7 @@ fake_fail=""
 fake_player_error=""
 fake_player_buffering=""
 fake_integration_state=""
+fake_many_playlists=""
 theme="dark"
 width=""
 shift $(( $# < 2 ? $# : 2 ))
@@ -92,6 +99,10 @@ while [ $# -gt 0 ]; do
     --width)
       width="${2:?--width needs a value}"
       shift 2
+      ;;
+    --fake-many-playlists)
+      fake_many_playlists="1"
+      shift
       ;;
     --fake-login-state)
       fake_login_state="${2:?--fake-login-state needs a value}"
@@ -141,11 +152,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Shorter than the usual 800 only for context-menu-bottom: short enough that the last
-# track row's menu would run past the bottom edge if it did not flip upward, while every
-# row stays within the (still taller) content area above the player bar.
+# Shorter than the usual 800 for context-menu-bottom and playlist-submenu-bottom: short
+# enough that the menu would run past the bottom edge if it did not flip upward, while
+# every track row stays within the (still taller) content area above the player bar.
 window_height=800
-[ "$page" = "context-menu-bottom" ] && window_height=700
+case "$page" in
+  context-menu-bottom | playlist-submenu-bottom) window_height=700 ;;
+esac
 window_width="${width:-1280}"
 
 Xvfb "$display" -screen 0 "${window_width}x${window_height}x24" &
@@ -159,7 +172,12 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
 [ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
 
-DISPLAY="$display" WAYLAND_DISPLAY= ./target/debug/dunlin "${app_args[@]}" &
+if [ -n "$fake_many_playlists" ]; then
+  DISPLAY="$display" WAYLAND_DISPLAY= DUNLIN_FAKE_MANY_PLAYLISTS=1 \
+    ./target/debug/dunlin "${app_args[@]}" &
+else
+  DISPLAY="$display" WAYLAND_DISPLAY= ./target/debug/dunlin "${app_args[@]}" &
+fi
 app_pid=$!
 sleep 5
 
@@ -253,6 +271,17 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 250 click 3
+    sleep 1
+    ;;
+  playlist-submenu-bottom)
+    # As context-menu-bottom, then open "Add to playlist…" (the third row): with
+    # --fake-many-playlists this is 30 rows deep, well past the shortened window's
+    # height, so it has to scroll inside the viewport rather than overflow it.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 442 click 3
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 700 490 click 1
     sleep 1
     ;;
   new-playlist)
