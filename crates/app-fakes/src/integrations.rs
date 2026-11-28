@@ -118,8 +118,9 @@ impl FakeIntegrations {
                     .with_account(connected.listenbrainz.clone())
                     .with_detail("Sending listens");
                 report.queued = 2;
-                report.last_submitted =
-                    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_764_300_000));
+                // Relative to now, so the row reads the same ("5 minutes ago") whenever a
+                // screenshot is taken rather than ageing into "400 days ago".
+                report.last_submitted = SystemTime::now().checked_sub(Duration::from_secs(300));
                 report
             }
             (FakeIntegrationsState::Connected, IntegrationKind::Lastfm) => {

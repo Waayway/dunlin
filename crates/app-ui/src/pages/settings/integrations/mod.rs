@@ -98,17 +98,24 @@ impl AppShell {
                     cx.listener(move |shell, _event, _window, cx| {
                         shell.edit_settings(|settings| set(&mut settings.integrations, !on), cx);
                     }),
-                ))
-                .child(status_text(theme, &report));
+                ));
 
-            if let Some(line) = queue_line(&report, now) {
-                control = control.child(div().text_color(theme.text_muted).child(line));
+            // Nothing below the toggle while the integration is off: the pill already
+            // says "Off", so a status line under it would repeat the word, and the setup
+            // controls would ask the user to configure something that is not running.
+            if on {
+                control = control.child(status_text(theme, &report));
+                if let Some(line) = queue_line(&report, now) {
+                    control = control.child(div().text_color(theme.text_muted).child(line));
+                }
+                for extra in self.integration_controls(integration.kind, &report, theme, cx) {
+                    control = control.child(extra);
+                }
             }
+            // The outcome of the last action stays visible either way — "Token removed."
+            // is worth reading after the row it belongs to has been switched off.
             if let Some(notice) = self.integration_notice_for(integration.kind) {
                 control = control.child(div().text_color(theme.accent).child(notice));
-            }
-            for extra in self.integration_controls(integration.kind, &report, theme, cx) {
-                control = control.child(extra);
             }
 
             rows.push(setting_row(

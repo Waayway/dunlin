@@ -31,7 +31,7 @@ impl AppShell {
                     .text_color(theme.text_muted)
                     .child(
                         "Set DUNLIN_LASTFM_API_KEY and DUNLIN_LASTFM_API_SECRET before \
-                         starting Dunlin (see docs/integrations.md).",
+                         starting Dunlin.",
                     )
                     .into_any_element(),
             ];

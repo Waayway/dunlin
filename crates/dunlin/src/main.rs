@@ -334,7 +334,16 @@ fn main() {
             }
             if let Some(state) = cli.fake_integration_state {
                 // The screenshot states of the Integrations section, without a session
-                // bus, a Discord client or an account anywhere.
+                // bus, a Discord client or an account anywhere. The toggles move with the
+                // reports, so a shot cannot show "On" above "Off".
+                let on = state != FakeIntegrationStateArg::AllOff;
+                settings_hub.update(|settings| {
+                    let integrations = &mut settings.integrations;
+                    integrations.mpris.enabled = on;
+                    integrations.listenbrainz.enabled = on;
+                    integrations.lastfm.enabled = on;
+                    integrations.presence.enabled = on;
+                });
                 services.integrations = Arc::new(app_fakes::FakeIntegrations::new(state.into()));
             }
             (services, None)
