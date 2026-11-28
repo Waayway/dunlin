@@ -1,0 +1,199 @@
+use app_core::{OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db};
+use serde::{Deserialize, Serialize};
+
+use crate::migrate::CURRENT_VERSION;
+use crate::theme_choice::ThemeChoice;
+
+/// How big the on-disk image cache may grow, in MB, when nothing says otherwise. Same
+/// 500 MB `app-images` has always used; it lives here now so the settings page can move
+/// it and `app-images` is told the value instead of hardcoding it.
+pub const DEFAULT_IMAGE_CACHE_MB: u64 = 500;
+
+/// The sizes the Storage slider snaps to.
+pub const IMAGE_CACHE_MB_CHOICES: [u64; 5] = [100, 250, 500, 1_000, 2_000];
+
+/// Everything the app persists that is not a secret and not a window geometry.
+///
+/// `#[serde(default)]` plus a plain `version` field is the whole compatibility story:
+/// an older file is upgraded by `migrate`, a newer one still loads field by field, and
+/// unknown fields are ignored rather than rejected (no `deny_unknown_fields` here —
+/// unlike `integrations::IntegrationsConfig`, this file is written by the app itself, so
+/// a field a future version added must not make today's build refuse the file).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Bumped whenever a field's meaning changes in a way `serde(default)` cannot
+    /// absorb. Written as the current version on every save.
+    pub version: u32,
+
+    // Playback
+    pub quality: QualityPreference,
+    /// `None` is the system default output device.
+    pub output_device: Option<String>,
+    pub output_rate_policy: OutputRatePolicy,
+    pub replay_gain: ReplayGainMode,
+    pub replay_gain_pre_amp_db: f32,
+
+    // Appearance
+    pub theme: ThemeChoice,
+
+    // Storage
+    pub image_cache_mb: u64,
+
+    // Library
+    /// Reload the queue the app was closed with, paused, at startup.
+    pub restore_queue: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: CURRENT_VERSION,
+            quality: QualityPreference::default(),
+            output_device: None,
+            output_rate_policy: OutputRatePolicy::default(),
+            replay_gain: ReplayGainMode::default(),
+            replay_gain_pre_amp_db: 0.0,
+            theme: ThemeChoice::default(),
+            image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
+            restore_queue: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Forces every field into a range the rest of the app can rely on, so a
+    /// hand-edited (or truncated, or future-version) file cannot feed a NaN pre-amp
+    /// into the gain path or a 0-byte cache budget into the image cache. Run on every
+    /// load and on every change.
+    pub fn sanitized(mut self) -> Self {
+        self.replay_gain_pre_amp_db = clamp_pre_amp_db(self.replay_gain_pre_amp_db);
+        let smallest = IMAGE_CACHE_MB_CHOICES[0];
+        let largest = IMAGE_CACHE_MB_CHOICES[IMAGE_CACHE_MB_CHOICES.len() - 1];
+        self.image_cache_mb = self.image_cache_mb.clamp(smallest, largest);
+        if let OutputRatePolicy::Fixed(rate) = self.output_rate_policy
+            && rate == 0
+        {
+            self.output_rate_policy = OutputRatePolicy::Native;
+        }
+        // An empty device name would match no device at all, which looks like "the
+        // setting is broken" rather than "use the default".
+        if self.output_device.as_deref().map(str::trim) == Some("") {
+            self.output_device = None;
+        }
+        self.version = CURRENT_VERSION;
+        self
+    }
+
+    /// The cache budget in bytes, for `app-images`.
+    pub fn image_cache_bytes(&self) -> u64 {
+        self.image_cache_mb.saturating_mul(1024 * 1024)
+    }
+
+    /// The pre-amp the engine should apply: zero when ReplayGain is off, so "off"
+    /// really means "no gain", not "the tag plus 0 dB".
+    pub fn effective_pre_amp_db(&self) -> f32 {
+        match self.replay_gain {
+            ReplayGainMode::Off => 0.0,
+            _ => clamp_pre_amp_db(self.replay_gain_pre_amp_db),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_what_the_brief_asks_for() {
+        let settings = Settings::default();
+        assert_eq!(settings.version, CURRENT_VERSION);
+        assert_eq!(settings.quality, QualityPreference::Max);
+        assert_eq!(settings.output_device, None);
+        assert_eq!(settings.output_rate_policy, OutputRatePolicy::Native);
+        assert_eq!(settings.image_cache_mb, DEFAULT_IMAGE_CACHE_MB);
+        assert!(settings.restore_queue);
+        assert_eq!(settings.theme, ThemeChoice::System);
+    }
+
+    #[test]
+    fn round_trips_through_json() {
+        let settings = Settings {
+            quality: QualityPreference::High,
+            output_device: Some("Topping E30".to_string()),
+            output_rate_policy: OutputRatePolicy::Fixed(96_000),
+            replay_gain: ReplayGainMode::Album,
+            replay_gain_pre_amp_db: -3.5,
+            theme: ThemeChoice::Light,
+            image_cache_mb: 1_000,
+            restore_queue: false,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+    }
+
+    #[test]
+    fn an_empty_object_is_the_default_settings() {
+        assert_eq!(
+            serde_json::from_str::<Settings>("{}").unwrap(),
+            Settings::default()
+        );
+    }
+
+    #[test]
+    fn unknown_fields_are_tolerated() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"quality": "low", "crossfade_secs": 7}"#).unwrap();
+        assert_eq!(settings.quality, QualityPreference::Low);
+    }
+
+    #[test]
+    fn sanitizing_clamps_every_out_of_range_field() {
+        let settings = Settings {
+            replay_gain_pre_amp_db: f32::NAN,
+            image_cache_mb: 0,
+            output_rate_policy: OutputRatePolicy::Fixed(0),
+            output_device: Some("   ".to_string()),
+            version: 0,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(settings.replay_gain_pre_amp_db, 0.0);
+        assert_eq!(settings.image_cache_mb, IMAGE_CACHE_MB_CHOICES[0]);
+        assert_eq!(settings.output_rate_policy, OutputRatePolicy::Native);
+        assert_eq!(settings.output_device, None);
+        assert_eq!(settings.version, CURRENT_VERSION);
+
+        let huge = Settings {
+            image_cache_mb: u64::MAX,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(huge.image_cache_mb, 2_000);
+    }
+
+    #[test]
+    fn off_means_no_pre_amp_at_all() {
+        let settings = Settings {
+            replay_gain: ReplayGainMode::Off,
+            replay_gain_pre_amp_db: 6.0,
+            ..Settings::default()
+        };
+        assert_eq!(settings.effective_pre_amp_db(), 0.0);
+        let on = Settings {
+            replay_gain: ReplayGainMode::Track,
+            ..settings
+        };
+        assert_eq!(on.effective_pre_amp_db(), 6.0);
+    }
+
+    #[test]
+    fn the_cache_budget_is_reported_in_bytes() {
+        let settings = Settings {
+            image_cache_mb: 250,
+            ..Settings::default()
+        };
+        assert_eq!(settings.image_cache_bytes(), 250 * 1024 * 1024);
+    }
+}
