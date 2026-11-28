@@ -1,10 +1,10 @@
-mod stub_services;
 mod tokio_bridge;
 
 use std::sync::Arc;
 
-use app_core::{LoginState, Services, Session};
+use app_core::{LoginState, QualityPreference, Services, Session};
 use app_ui::{AppShell, Theme};
+use audio_engine::sink::CpalSink;
 use clap::Parser;
 use gpui::{App, AppContext, Application, Focusable, WindowOptions};
 use gpui_platform::current_platform;
@@ -31,6 +31,14 @@ struct Cli {
     /// the error + Retry state.
     #[arg(long, hide = true)]
     fake_fail: bool,
+    /// Fakes only, hidden: start the fake player already showing an error, for
+    /// screenshotting the player bar's dismissible error line.
+    #[arg(long, hide = true)]
+    fake_player_error: bool,
+    /// Fakes only, hidden: start the fake player already buffering, for screenshotting
+    /// the player bar's buffering indicator.
+    #[arg(long, hide = true)]
+    fake_player_buffering: bool,
 }
 
 fn parse_fake_login_state(name: &str) -> LoginState {
@@ -60,12 +68,12 @@ fn parse_fake_login_state(name: &str) -> LoginState {
 }
 
 /// Builds the real (non-fake) services: a `TidalSession` restored from the OS keyring or
-/// the 0600-file fallback, `TidalCatalog`/`TidalLibrary` sharing its `ClientHandle` (so a
-/// token the session obtains is immediately visible to them), and a "not available yet"
-/// stand-in for `Player` (the next phase adds `audio-engine`). Restoring is local-only
-/// (no network — see `tidal-api`'s `restore`), so doing it here before the window opens
-/// does not risk blocking on the network; a successful restore kicks off a country-code
-/// refresh as a detached background task.
+/// the 0600-file fallback, `TidalCatalog`/`TidalLibrary`/`TidalStreamResolver`/
+/// `TidalPlayReporter` sharing its `ClientHandle` (so a token the session obtains is
+/// immediately visible to all of them), and a `playback::EnginePlayer` over a real
+/// `CpalSink`. Restoring is local-only (no network — see `tidal-api`'s `restore`), so
+/// doing it here before the window opens does not risk blocking on the network; a
+/// successful restore kicks off a country-code refresh as a detached background task.
 fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
     let store = app_store::open_default_store("dunlin", "tidal-session", "com", "dunlin", "dunlin")
         .unwrap_or_else(|_| Box::new(app_store::MemoryStore::new()));
@@ -79,12 +87,30 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
     }
 
     let handle = session.handle();
+    let resolver: Arc<dyn app_core::StreamResolver> =
+        Arc::new(tidal_api::TidalStreamResolver::new(handle.clone()));
+    let reporter: Arc<dyn app_core::PlayReporter> = Arc::new(tidal_api::TidalPlayReporter::new(
+        handle.clone(),
+        bridge.handle(),
+    ));
+    let player: Arc<dyn app_core::Player> = Arc::new(playback::EnginePlayer::new(
+        |device_name: Option<&str>| {
+            Box::new(CpalSink::with_device(device_name.map(str::to_string)))
+                as Box<dyn audio_engine::sink::AudioSink>
+        },
+        resolver.clone(),
+        reporter,
+        bridge.clone(),
+        QualityPreference::default(),
+    ));
+
     Services {
         catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
         library: Arc::new(tidal_api::TidalLibrary::new(handle)),
-        player: Arc::new(stub_services::NotAvailablePlayer),
+        player,
         session,
         background: bridge,
+        resolver,
     }
 }
 
@@ -106,7 +132,16 @@ fn main() {
                 delay: cli.fake_delay_ms.map(std::time::Duration::from_millis),
                 fail: cli.fake_fail,
             };
-            app_fakes::services_with_login_state_and_sim(state, sim)
+            let mut services = app_fakes::services_with_login_state_and_sim(state, sim);
+            if cli.fake_player_buffering || cli.fake_player_error {
+                services.player = Arc::new(app_fakes::FakePlayer::with_sim(app_fakes::PlayerSim {
+                    buffering: cli.fake_player_buffering,
+                    error: cli
+                        .fake_player_error
+                        .then(|| "simulated player error (--fake-player-error)".to_string()),
+                }));
+            }
+            services
         } else {
             let bridge = Arc::new(TokioRuntimeBridge::start());
             real_services(bridge)

@@ -13,8 +13,8 @@ fn pill(theme: &Theme, label: SharedString) -> impl IntoElement + use<> {
         .child(label)
 }
 
-pub fn quality_badge(theme: &Theme, label: &'static str) -> impl IntoElement + use<> {
-    pill(theme, SharedString::from(label))
+pub fn quality_badge(theme: &Theme, label: impl Into<SharedString>) -> impl IntoElement {
+    pill(theme, label.into())
 }
 
 pub fn explicit_badge(theme: &Theme) -> impl IntoElement + use<> {

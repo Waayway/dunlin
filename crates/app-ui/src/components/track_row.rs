@@ -1,4 +1,4 @@
-use app_core::Track;
+use app_core::{PlayContext, Track};
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
@@ -7,13 +7,16 @@ use crate::theme::Theme;
 
 impl AppShell {
     /// A single clickable track row. Clicking it loads `tracks` into the player, starting at
-    /// `index`, so Next/Previous move through the same list the row came from.
+    /// `index`, so Next/Previous move through the same list the row came from. `context` is
+    /// what that queue is being started from (album/playlist/search/...), passed straight
+    /// through to `Player::load_queue` for play reporting.
     pub(crate) fn track_row(
         &mut self,
         theme: &Theme,
         track: &Track,
         tracks: Vec<Track>,
         index: usize,
+        context: PlayContext,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = SharedString::from(format!("track-{}", track.id));
@@ -29,7 +32,7 @@ impl AppShell {
             .cursor_pointer()
             .hover(|row| row.bg(theme.surface_hover))
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.play_track_now(tracks.clone(), index, cx);
+                this.play_track_now(tracks.clone(), index, context.clone(), cx);
             }))
             .child(
                 div()

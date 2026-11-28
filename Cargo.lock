@@ -276,6 +276,8 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "futures-channel",
+ "futures-util",
  "gpui-unofficial",
  "pollster",
 ]
@@ -1574,9 +1576,11 @@ dependencies = [
  "app-fakes",
  "app-store",
  "app-ui",
+ "audio-engine",
  "clap",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
+ "playback",
  "pollster",
  "tidal-api",
  "tokio",

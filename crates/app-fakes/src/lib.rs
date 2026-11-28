@@ -16,7 +16,7 @@ pub use catalog::FakeCatalog;
 pub use data::{build_albums, build_artists, build_playlists, build_tracks};
 pub use library::FakeLibrary;
 pub use play_reporter::NoopPlayReporter;
-pub use player::FakePlayer;
+pub use player::{FakePlayer, PlayerSim};
 pub use runtime::ImmediateRuntime;
 pub use session::FakeSession;
 pub use sim::Sim;

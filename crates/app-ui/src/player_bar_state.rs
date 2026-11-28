@@ -11,11 +11,15 @@ pub struct PlayerBarViewModel {
     pub duration_label: String,
     pub progress_fraction: f32,
     pub volume_percent: u8,
-    pub quality_label: &'static str,
+    pub quality_label: String,
+    pub buffering: bool,
+    pub error: Option<String>,
 }
 
 pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
     let volume_percent = (state.volume * 100.0).round() as u8;
+    let quality_label = quality_label(state);
+    let common = (state.buffering, state.error.clone());
     match state.current_track() {
         Some(track) => {
             let total = track.duration.as_secs().max(1);
@@ -29,7 +33,9 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
                 duration_label: track.duration.to_string(),
                 progress_fraction: position as f32 / total as f32,
                 volume_percent,
-                quality_label: track.quality.badge_label(),
+                quality_label,
+                buffering: common.0,
+                error: common.1,
             }
         }
         None => PlayerBarViewModel {
@@ -41,8 +47,36 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
             duration_label: TrackDuration::ZERO.to_string(),
             progress_fraction: 0.0,
             volume_percent,
-            quality_label: state.quality.badge_label(),
+            quality_label,
+            buffering: common.0,
+            error: common.1,
         },
+    }
+}
+
+/// The real, currently-decoding format (`state.stream`) when known — e.g. "FLAC
+/// 16/44.1" — falling back to the queued track's catalog-nominal quality while still
+/// buffering, or to `state.quality` with nothing queued at all.
+fn quality_label(state: &PlayerState) -> String {
+    if let Some(stream) = &state.stream {
+        match (stream.bit_depth, stream.sample_rate) {
+            (Some(bit_depth), Some(sample_rate)) => format!(
+                "{} {}/{:.1}",
+                stream.quality.badge_label(),
+                bit_depth,
+                sample_rate as f32 / 1000.0
+            ),
+            (None, Some(sample_rate)) => format!(
+                "{} {:.1}kHz",
+                stream.quality.badge_label(),
+                sample_rate as f32 / 1000.0
+            ),
+            _ => stream.quality.badge_label().to_string(),
+        }
+    } else if let Some(track) = state.current_track() {
+        track.quality.badge_label().to_string()
+    } else {
+        state.quality.badge_label().to_string()
     }
 }
 
@@ -131,6 +165,38 @@ mod tests {
         assert_eq!(vm.artist, "Nova Fenwick");
         assert_eq!(vm.quality_label, "FLAC");
         assert!((vm.progress_fraction - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_real_decoded_stream_overrides_the_catalogs_nominal_quality() {
+        let state = PlayerState {
+            queue: vec![track()],
+            queue_index: Some(0),
+            stream: Some(app_core::StreamInfo {
+                quality: Quality::HiRes,
+                codec: "flac".to_string(),
+                sample_rate: Some(44_100),
+                bit_depth: Some(16),
+            }),
+            ..Default::default()
+        };
+        // The track's own nominal `Quality::Lossless` ("FLAC") is not what should show:
+        // the real decoded format (`HI-RES 16/44.1`) takes priority.
+        assert_eq!(view_model(&state).quality_label, "HI-RES 16/44.1");
+    }
+
+    #[test]
+    fn buffering_and_error_pass_through_from_the_player_state() {
+        let state = PlayerState {
+            queue: vec![track()],
+            queue_index: Some(0),
+            buffering: true,
+            error: Some("network error: timed out".to_string()),
+            ..Default::default()
+        };
+        let vm = view_model(&state);
+        assert!(vm.buffering);
+        assert_eq!(vm.error, Some("network error: timed out".to_string()));
     }
 
     #[test]

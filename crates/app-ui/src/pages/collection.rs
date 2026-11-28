@@ -77,7 +77,14 @@ impl AppShell {
 
         let mut track_rows = Vec::new();
         for (index, track) in data.favorite_tracks.iter().enumerate() {
-            track_rows.push(self.track_row(theme, track, data.favorite_tracks.clone(), index, cx));
+            track_rows.push(self.track_row(
+                theme,
+                track,
+                data.favorite_tracks.clone(),
+                index,
+                app_core::PlayContext::Favorites,
+                cx,
+            ));
         }
 
         div()

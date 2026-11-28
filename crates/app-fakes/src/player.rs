@@ -16,18 +16,42 @@ pub struct FakePlayer {
     inner: Mutex<Inner>,
 }
 
+/// Seeds a `FakePlayer`'s initial state for screenshotting the player bar's buffering/
+/// error UI without a real engine — `dunlin --fake-player-buffering`/`--fake-player-error`.
+#[derive(Debug, Clone, Default)]
+pub struct PlayerSim {
+    pub buffering: bool,
+    pub error: Option<String>,
+}
+
 impl Default for FakePlayer {
     fn default() -> Self {
-        Self {
-            inner: Mutex::new(Inner {
-                state: PlayerState::default(),
-                subscribers: Vec::new(),
-            }),
-        }
+        Self::with_sim(PlayerSim::default())
     }
 }
 
 impl FakePlayer {
+    /// Builds a player already "playing" a placeholder track with `sim`'s buffering/
+    /// error applied, so the player bar has something to show immediately — plain
+    /// `FakePlayer::new()` (via `PlayerSim::default()`) stays an empty, idle player.
+    pub fn with_sim(sim: PlayerSim) -> Self {
+        let mut state = PlayerState::default();
+        if (sim.buffering || sim.error.is_some())
+            && let Some(track) = crate::data::build_tracks().into_iter().next()
+        {
+            state.queue = vec![track];
+            state.queue_index = Some(0);
+            state.status = PlaybackStatus::Playing;
+        }
+        state.buffering = sim.buffering;
+        state.error = sim.error;
+        Self {
+            inner: Mutex::new(Inner {
+                state,
+                subscribers: Vec::new(),
+            }),
+        }
+    }
     pub fn new() -> Self {
         Self::default()
     }

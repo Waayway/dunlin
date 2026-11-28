@@ -46,9 +46,17 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let tracks = detail.tracks.clone();
+        let context = app_core::PlayContext::Album(detail.album.id.clone());
         let mut track_rows = Vec::new();
         for (index, track) in tracks.iter().enumerate() {
-            track_rows.push(self.track_row(theme, track, tracks.clone(), index, cx));
+            track_rows.push(self.track_row(
+                theme,
+                track,
+                tracks.clone(),
+                index,
+                context.clone(),
+                cx,
+            ));
         }
 
         div()

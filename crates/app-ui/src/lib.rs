@@ -6,6 +6,7 @@ pub mod nav;
 pub mod pages;
 pub mod paste;
 pub mod player_bar_state;
+mod player_watch;
 pub mod theme;
 
 pub use app::AppShell;

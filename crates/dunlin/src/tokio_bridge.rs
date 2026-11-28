@@ -44,6 +44,15 @@ impl TokioRuntimeBridge {
     pub fn spawn_detached(&self, future: BoxFuture<'static, ()>) {
         self.handle.spawn(future);
     }
+
+    /// The runtime handle itself, for a component that needs to submit its own work to
+    /// this runtime directly (`tidal_api::TidalPlayReporter`, which fires a report with
+    /// `Handle::spawn` rather than through `BackgroundRuntime` — see its doc comment for
+    /// why: nothing would poll `BackgroundRuntime::run`'s returned future for a report
+    /// triggered reactively from `playback::EnginePlayer`'s own event thread).
+    pub fn handle(&self) -> tokio::runtime::Handle {
+        self.handle.clone()
+    }
 }
 
 impl BackgroundRuntime for TokioRuntimeBridge {

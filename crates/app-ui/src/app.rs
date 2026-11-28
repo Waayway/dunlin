@@ -2,8 +2,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use app_core::{
-    AlbumDetail, BoxFuture, CoreError, HomeSection, LoginState, Playlist, SearchResults, Services,
-    Track,
+    AlbumDetail, BoxFuture, CoreError, HomeSection, LoginState, PlayContext, Playlist,
+    SearchResults, Services, Track, TrackDuration,
 };
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render, Styled,
@@ -15,6 +15,7 @@ use crate::login_action::LoginAction;
 use crate::nav::{NavAction, Route, reduce as reduce_route};
 use crate::pages::collection::CollectionData;
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
+use crate::player_watch;
 use crate::theme::Theme;
 
 /// The whole shell: one entity owns navigation, the services facade and UI-local state,
@@ -35,10 +36,15 @@ pub struct AppShell {
     pub(crate) collection: Loadable<CollectionData>,
     pub(crate) login_redirect_input: String,
     pub(crate) login_redirect_focus: FocusHandle,
+    /// The last player error the user dismissed, so it stays hidden until a *different*
+    /// error (or none) replaces it — `Player` itself has no "clear the error" method, and
+    /// dismissing is a UI-local concern, not a transport action.
+    pub(crate) player_error_dismissed: Option<String>,
 }
 
 impl AppShell {
     pub fn new(services: Services, cx: &mut Context<Self>) -> Self {
+        player_watch::spawn(&services, cx);
         Self {
             root_focus: cx.focus_handle(),
             route: Route::default(),
@@ -53,6 +59,7 @@ impl AppShell {
             collection: Loadable::NotRequested,
             login_redirect_input: String::new(),
             login_redirect_focus: cx.focus_handle(),
+            player_error_dismissed: None,
         }
     }
 
@@ -102,21 +109,52 @@ impl AppShell {
         );
     }
 
+    /// Dispatches a player bar intent through `services.background`, the same mechanism
+    /// `load`/`dispatch_login_action` use — never `pollster::block_on` on the UI thread.
+    /// The outer `async move` block owns `player` (an `Arc<dyn Player>`), which is what
+    /// lets the inner `player.play()`-style calls (each a `BoxFuture<'_, _>` borrowing
+    /// `&player`) still produce a `'static` step: the borrow never escapes this block.
     pub(crate) fn dispatch_player_action(
         &mut self,
         action: PlayerBarAction,
         cx: &mut Context<Self>,
     ) {
         let intent = player_bar_state::reduce(self.services.player.state().status, action);
-        let _ = match intent {
-            PlayerIntent::Play => pollster::block_on(self.services.player.play()),
-            PlayerIntent::Pause => pollster::block_on(self.services.player.pause()),
-            PlayerIntent::Next => pollster::block_on(self.services.player.next()),
-            PlayerIntent::Previous => pollster::block_on(self.services.player.previous()),
-            PlayerIntent::SetVolume(volume) => {
-                pollster::block_on(self.services.player.set_volume(volume))
-            }
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = match intent {
+                PlayerIntent::Play => player.play().await,
+                PlayerIntent::Pause => player.pause().await,
+                PlayerIntent::Next => player.next().await,
+                PlayerIntent::Previous => player.previous().await,
+                PlayerIntent::SetVolume(volume) => player.set_volume(volume).await,
+            };
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// The seek bar's click/drag handler: `fraction` (0.0 to 1.0) is converted to a
+    /// position against the *current* track's duration here (the pure
+    /// `player_bar_state::reduce` has no notion of a track to seek within).
+    pub(crate) fn dispatch_seek(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        let state = self.services.player.state();
+        let Some(track) = state.current_track() else {
+            return;
         };
+        let position = TrackDuration::from_secs(
+            (track.duration.as_secs() as f64 * fraction.clamp(0.0, 1.0) as f64) as u64,
+        );
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = player.seek(position).await;
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// Hides the player bar's current error line until a different error (or none)
+    /// replaces it.
+    pub(crate) fn dismiss_player_error(&mut self, cx: &mut Context<Self>) {
+        self.player_error_dismissed = self.services.player.state().error;
         cx.notify();
     }
 
@@ -124,11 +162,16 @@ impl AppShell {
         &mut self,
         tracks: Vec<Track>,
         index: usize,
+        context: PlayContext,
         cx: &mut Context<Self>,
     ) {
-        let _ = pollster::block_on(self.services.player.load_queue(tracks, index));
-        let _ = pollster::block_on(self.services.player.play());
-        cx.notify();
+        self.player_error_dismissed = None;
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = player.load_queue(tracks, index, context).await;
+            let _ = player.play().await;
+        });
+        self.run_background_steps(vec![step], cx);
     }
 
     pub(crate) fn handle_search_key(

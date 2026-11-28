@@ -41,6 +41,7 @@ impl AppShell {
                         track,
                         results.tracks.clone(),
                         index,
+                        app_core::PlayContext::Search,
                         cx,
                     ));
                 }
