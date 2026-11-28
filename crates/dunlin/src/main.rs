@@ -123,12 +123,13 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
 
     Services {
         catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
-        library: Arc::new(tidal_api::TidalLibrary::new(handle)),
+        library: Arc::new(tidal_api::TidalLibrary::new(handle.clone())),
         player,
         session,
         background: bridge,
         resolver,
         images,
+        lyrics: Arc::new(tidal_api::TidalLyrics::new(handle)),
     }
 }
 

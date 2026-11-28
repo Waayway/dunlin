@@ -3,6 +3,7 @@ mod data;
 mod fake_queue;
 mod image_loader;
 mod library;
+mod lyrics;
 mod play_reporter;
 mod player;
 mod runtime;
@@ -18,6 +19,7 @@ pub use catalog::FakeCatalog;
 pub use data::{build_albums, build_artists, build_playlists, build_tracks};
 pub use image_loader::image_loader;
 pub use library::FakeLibrary;
+pub use lyrics::FakeLyrics;
 pub use play_reporter::NoopPlayReporter;
 pub use player::{FakePlayer, PlayerSim};
 pub use runtime::ImmediateRuntime;
@@ -49,5 +51,6 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         background: Arc::new(ImmediateRuntime),
         resolver: Arc::new(FakeStreamResolver::new()),
         images: image_loader(),
+        lyrics: Arc::new(FakeLyrics::with_sim(sim)),
     }
 }
