@@ -8,7 +8,7 @@ use app_core::{
     BackgroundRuntime, BoxFuture, CoreError, PlayContext, PlayReporter, Player, PlayerState,
     QualityPreference, StreamResolver, Track, TrackDuration,
 };
-use audio_engine::engine::{Command, Engine};
+use audio_engine::engine::{Command, Engine, OutputRatePolicy};
 use audio_engine::sink::AudioSink;
 
 use crate::events;
@@ -54,7 +54,33 @@ impl EnginePlayer {
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
     {
-        let (engine, engine_events) = Engine::new(sink_factory);
+        Self::with_output_rate_policy(
+            sink_factory,
+            resolver,
+            reporter,
+            background,
+            preference,
+            OutputRatePolicy::default(),
+        )
+    }
+
+    /// As [`EnginePlayer::new`], but choosing how the output sink's rate follows each
+    /// track's own rate. The default ([`OutputRatePolicy::Native`]) reopens the device at
+    /// every track's native rate, so hi-res plays bit-exact; `Fixed` pins one device rate
+    /// and resamples into it, so no rate change ever reopens the device. See the phase 2c
+    /// report for the measurement behind that default.
+    pub fn with_output_rate_policy<F>(
+        sink_factory: F,
+        resolver: Arc<dyn StreamResolver>,
+        reporter: Arc<dyn PlayReporter>,
+        background: Arc<dyn BackgroundRuntime>,
+        preference: QualityPreference,
+        policy: OutputRatePolicy,
+    ) -> Self
+    where
+        F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+    {
+        let (engine, engine_events) = Engine::with_output_rate_policy(sink_factory, policy);
         // A freshly built `Engine` always has a live command sender; the fallback (a
         // sender whose lone receiver is immediately dropped, so every `send` fails
         // gracefully rather than panicking) only matters if that invariant ever changes.
@@ -277,7 +303,10 @@ mod tests {
     }
 
     fn write_fixture(path: &std::path::Path, seconds: f32, frequency: f32) {
-        let sample_rate = 44_100u32;
+        write_fixture_at(path, seconds, frequency, 44_100);
+    }
+
+    fn write_fixture_at(path: &std::path::Path, seconds: f32, frequency: f32, sample_rate: u32) {
         let frames = (seconds * sample_rate as f32) as usize;
         let samples: Vec<f32> = (0..frames)
             .map(|i| {
@@ -306,17 +335,34 @@ mod tests {
         }
     }
 
-    /// Resolves to a `file://` fixture registered with `with_fixture`, or `CoreError`
-    /// for anything else (standing in for a geo-blocked/unavailable track).
+    /// Resolves to a fixture registered with `with_fixture` (a `file://` WAV) or
+    /// `with_dash` (the committed DASH set over `dash_fixture`'s loopback server), or
+    /// `CoreError` for anything else (standing in for a geo-blocked/unavailable track).
     #[derive(Default)]
     struct FixtureResolver {
-        fixtures: HashMap<String, String>,
+        fixtures: HashMap<String, (StreamSource, Option<u32>)>,
     }
 
     impl FixtureResolver {
-        fn with_fixture(mut self, id: &str, path: &std::path::Path) -> Self {
+        fn with_fixture(self, id: &str, path: &std::path::Path) -> Self {
+            self.with_fixture_at(id, path, 44_100)
+        }
+
+        fn with_fixture_at(mut self, id: &str, path: &std::path::Path, sample_rate: u32) -> Self {
+            self.fixtures.insert(
+                id.to_string(),
+                (
+                    StreamSource::Url(format!("file://{}", path.display())),
+                    Some(sample_rate),
+                ),
+            );
+            self
+        }
+
+        fn with_dash(mut self, id: &str, stream: app_core::DashStream) -> Self {
+            let sample_rate = stream.sample_rate;
             self.fixtures
-                .insert(id.to_string(), format!("file://{}", path.display()));
+                .insert(id.to_string(), (StreamSource::Dash(stream), sample_rate));
             self
         }
     }
@@ -328,11 +374,11 @@ mod tests {
             _preference: QualityPreference,
         ) -> BoxFuture<'_, Result<ResolvedStream, CoreError>> {
             let result = match self.fixtures.get(track.as_str()) {
-                Some(url) => Ok(ResolvedStream {
-                    source: StreamSource::Url(url.clone()),
+                Some((source, sample_rate)) => Ok(ResolvedStream {
+                    source: source.clone(),
                     quality: Quality::Lossless,
                     codec: "pcm_s16le".to_string(),
-                    sample_rate: Some(44_100),
+                    sample_rate: *sample_rate,
                     bit_depth: Some(16),
                     replay_gain: None,
                 }),
@@ -354,12 +400,19 @@ mod tests {
     #[derive(Clone, Default)]
     struct PacedSink {
         opens: Arc<AtomicU32>,
+        /// Every rate the sink was opened at, in order — what tells a
+        /// `OutputRatePolicy::Fixed` run apart from a `Native` one.
+        opened_rates: Arc<std::sync::Mutex<Vec<u32>>>,
         sample_rate: u32,
     }
 
     impl AudioSink for PacedSink {
         fn open(&mut self, sample_rate: u32, _channels: u16) -> Result<(), SinkError> {
             self.opens.fetch_add(1, Ordering::SeqCst);
+            self.opened_rates
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(sample_rate);
             self.sample_rate = sample_rate;
             Ok(())
         }
@@ -406,6 +459,49 @@ mod tests {
             Arc::new(app_fakes::ImmediateRuntime),
             QualityPreference::Max,
         )
+    }
+
+    fn player_with_policy(
+        sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+        resolver: FixtureResolver,
+        policy: OutputRatePolicy,
+    ) -> EnginePlayer {
+        EnginePlayer::with_output_rate_policy(
+            sink_factory,
+            Arc::new(resolver),
+            Arc::new(app_fakes::NoopPlayReporter),
+            Arc::new(app_fakes::ImmediateRuntime),
+            QualityPreference::Max,
+            policy,
+        )
+    }
+
+    /// Every distinct sample rate the player reported through `PlayerState.stream`, in
+    /// order — i.e. the engine's `FormatChanged` events as the UI sees them.
+    fn reported_rates(states: &Receiver<PlayerState>) -> Vec<u32> {
+        let mut rates: Vec<u32> = Vec::new();
+        while let Ok(state) = states.try_recv() {
+            if let Some(rate) = state.stream.as_ref().and_then(|s| s.sample_rate)
+                && rates.last() != Some(&rate)
+            {
+                rates.push(rate);
+            }
+        }
+        rates
+    }
+
+    /// Three one-second tracks at 44.1, 96 and 48 kHz, played as one queue.
+    fn rate_change_queue(dir: &std::path::Path) -> FixtureResolver {
+        let a = dir.join("a-44100.wav");
+        let b = dir.join("b-96000.wav");
+        let c = dir.join("c-48000.wav");
+        write_fixture_at(&a, 1.0, 440.0, 44_100);
+        write_fixture_at(&b, 1.0, 660.0, 96_000);
+        write_fixture_at(&c, 1.0, 880.0, 48_000);
+        FixtureResolver::default()
+            .with_fixture_at("t1", &a, 44_100)
+            .with_fixture_at("t2", &b, 96_000)
+            .with_fixture_at("t3", &c, 48_000)
     }
 
     #[test]
@@ -601,6 +697,163 @@ mod tests {
             "the unresolvable middle track should have been skipped automatically"
         );
         assert_eq!(state.status, PlaybackStatus::Playing);
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn a_hi_res_dash_track_plays_through_the_player() {
+        let server = crate::dash_fixture::DashFixtureServer::start();
+        let player = player_with(
+            |_| Box::new(PacedSink::default()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_dash("t1", server.stream()),
+        );
+
+        pollster::block_on(player.load_queue(vec![track("t1", 2)], 0, PlayContext::None)).unwrap();
+        let state = wait_until(&player, Duration::from_secs(10), |s| {
+            s.status == PlaybackStatus::Playing && s.position.as_secs() >= 1
+        });
+        assert_eq!(state.status, PlaybackStatus::Playing);
+        assert!(
+            state.position.as_secs() >= 1,
+            "a dash stream should have played at least a second, got {:?}",
+            state.position
+        );
+        assert_eq!(
+            state.stream.as_ref().and_then(|s| s.sample_rate),
+            Some(44_100),
+            "the badge should show the rate the init segment actually decodes at"
+        );
+    }
+
+    #[test]
+    fn two_dash_tracks_advance_gaplessly_without_reopening_the_sink() {
+        let server = crate::dash_fixture::DashFixtureServer::start();
+        let sink = PacedSink::default();
+        let opens = sink.opens.clone();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default()
+                .with_dash("t1", server.stream())
+                .with_dash("t2", server.stream()),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2), track("t2", 2)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        let state = wait_until(&player, Duration::from_secs(15), |s| {
+            s.queue_index == Some(1)
+        });
+        assert_eq!(
+            state.queue_index,
+            Some(1),
+            "the prefetched dash track should have continued the stream"
+        );
+        assert_eq!(
+            opens.load(Ordering::SeqCst),
+            1,
+            "same rate/channels: the sink should never have been reopened"
+        );
+    }
+
+    #[test]
+    fn seeking_a_dash_track_through_the_player_moves_the_position() {
+        let server = crate::dash_fixture::DashFixtureServer::start();
+        let player = player_with(
+            |_| Box::new(PacedSink::default()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_dash("t1", server.stream()),
+        );
+
+        pollster::block_on(player.load_queue(vec![track("t1", 2)], 0, PlayContext::None)).unwrap();
+        wait_until(&player, Duration::from_secs(10), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+
+        pollster::block_on(player.seek(TrackDuration::from(Duration::from_millis(1_500)))).unwrap();
+        let state = wait_until(&player, Duration::from_secs(10), |s| {
+            s.position.as_std().as_millis() >= 1_400
+        });
+        assert!(
+            state.position.as_std().as_millis() >= 1_400,
+            "the engine's time seek should have moved the position to ~1.5s, got {:?}",
+            state.position
+        );
+        assert!(state.error.is_none(), "seek reported {:?}", state.error);
+    }
+
+    #[test]
+    fn native_output_rate_reopens_the_sink_at_every_tracks_own_rate() {
+        let dir = fixture_dir("rate-native");
+        let sink = PacedSink::default();
+        let rates = sink.opened_rates.clone();
+        let player = player_with_policy(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            rate_change_queue(&dir),
+            OutputRatePolicy::Native,
+        );
+        let states = player.subscribe();
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 1), track("t2", 1), track("t3", 1)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        let state = wait_until(&player, Duration::from_secs(20), |s| {
+            s.queue_index == Some(2) && s.position.as_std().as_millis() > 100
+        });
+        assert_eq!(state.queue_index, Some(2), "all three tracks should play");
+
+        assert_eq!(
+            rates.lock().unwrap().clone(),
+            vec![44_100, 96_000, 48_000],
+            "Native reopens the sink at each track's own rate"
+        );
+        assert_eq!(
+            reported_rates(&states),
+            vec![44_100, 96_000, 48_000],
+            "FormatChanged should report each track's real rate"
+        );
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn a_fixed_output_rate_never_reopens_the_sink_across_a_rate_change() {
+        let dir = fixture_dir("rate-fixed");
+        let sink = PacedSink::default();
+        let rates = sink.opened_rates.clone();
+        let player = player_with_policy(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            rate_change_queue(&dir),
+            OutputRatePolicy::Fixed(48_000),
+        );
+        let states = player.subscribe();
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 1), track("t2", 1), track("t3", 1)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        let state = wait_until(&player, Duration::from_secs(20), |s| {
+            s.queue_index == Some(2) && s.position.as_std().as_millis() > 100
+        });
+        assert_eq!(state.queue_index, Some(2), "all three tracks should play");
+
+        assert_eq!(
+            rates.lock().unwrap().clone(),
+            vec![48_000],
+            "Fixed opens the device once and resamples every track into it"
+        );
+        assert_eq!(
+            reported_rates(&states),
+            vec![44_100, 96_000, 48_000],
+            "the badge still follows the track, not the device"
+        );
 
         cleanup(&dir);
     }

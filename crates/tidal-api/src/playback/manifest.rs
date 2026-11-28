@@ -17,11 +17,9 @@ pub(crate) enum ManifestOutcome {
 pub(crate) fn map_manifest(response: &TrackPlaybackInfoResponse) -> Option<ManifestOutcome> {
     match response.manifest_parsed.as_ref()? {
         ParsedTrackManifest::Dash(dash) => {
-            let Some(stream) = to_dash_stream(
-                dash,
-                response.manifest_raw.as_deref(),
-                response.sample_rate,
-            ) else {
+            let Some(stream) =
+                to_dash_stream(dash, response.manifest_raw.as_deref(), response.sample_rate)
+            else {
                 return Some(ManifestOutcome::UnusableDash);
             };
             // `sample_rate` comes from the manifest's own `audioSamplingRate` when it
