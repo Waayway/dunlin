@@ -1,4 +1,8 @@
-use app_core::{ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration};
+use app_core::{
+    AlbumId, ArtistId, ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration,
+};
+
+use crate::icons::IconName;
 
 /// What the player bar shows, derived from a `PlayerState` snapshot.
 #[derive(Debug, Clone, PartialEq)]
@@ -6,6 +10,9 @@ pub struct PlayerBarViewModel {
     pub has_track: bool,
     pub title: String,
     pub artist: String,
+    pub artist_id: Option<ArtistId>,
+    pub album_id: Option<AlbumId>,
+    pub album_title: String,
     /// The playing track's cover, for the same `Cover` component every other page uses
     /// — `None` shows the gradient placeholder, same as a track with no cover anywhere
     /// else in the app.
@@ -25,6 +32,29 @@ pub struct PlayerBarViewModel {
     pub queue_length: usize,
 }
 
+impl PlayerBarViewModel {
+    /// `repeat-1` (a baked-in "1" glyph) once the mode is `RepeatMode::One`; the plain
+    /// cycle icon for `Off`/`All`, which differ only by the icon's accent colour.
+    pub fn repeat_icon(&self) -> IconName {
+        match self.repeat {
+            RepeatMode::One => IconName::RepeatOne,
+            RepeatMode::Off | RepeatMode::All => IconName::Repeat,
+        }
+    }
+
+    /// Mute, then three audible tiers by Lucide's own convention: no sound-wave arcs,
+    /// one, two — matched here to thirds of the 0-100 range (`<0.34`, `<0.67` of the
+    /// brief, in whole percentage points).
+    pub fn volume_icon(&self) -> IconName {
+        match self.volume_percent {
+            0 => IconName::VolumeX,
+            1..=33 => IconName::Volume0,
+            34..=66 => IconName::Volume1,
+            _ => IconName::Volume2,
+        }
+    }
+}
+
 pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
     let volume_percent = (state.volume * 100.0).round() as u8;
     let quality_label = quality_label(state);
@@ -38,6 +68,9 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
                 has_track: true,
                 title: track.title.clone(),
                 artist: track.artist_name.clone(),
+                artist_id: Some(track.artist_id.clone()),
+                album_id: Some(track.album_id.clone()),
+                album_title: track.album_title.clone(),
                 cover: track.cover.clone(),
                 is_playing: state.status == PlaybackStatus::Playing,
                 position_label: state.position.to_string(),
@@ -56,6 +89,9 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
             has_track: false,
             title: "Nothing playing".to_string(),
             artist: String::new(),
+            artist_id: None,
+            album_id: None,
+            album_title: String::new(),
             cover: None,
             is_playing: false,
             position_label: TrackDuration::ZERO.to_string(),
@@ -205,8 +241,70 @@ mod tests {
         assert!(vm.is_playing);
         assert_eq!(vm.title, "Static Bloom");
         assert_eq!(vm.artist, "Nova Fenwick");
+        assert_eq!(vm.artist_id, Some(ArtistId::new("a1")));
+        assert_eq!(vm.album_id, Some(app_core::AlbumId::new("al1")));
+        assert_eq!(vm.album_title, "Amber Static");
         assert_eq!(vm.quality_label, "FLAC");
         assert!((vm.progress_fraction - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn nothing_playing_has_no_album_or_artist_link_target() {
+        let vm = view_model(&PlayerState::default());
+        assert_eq!(vm.artist_id, None);
+        assert_eq!(vm.album_id, None);
+    }
+
+    #[test]
+    fn duration_label_shows_the_track_total_not_time_remaining() {
+        let state = PlayerState {
+            queue: vec![track()],
+            queue_index: Some(0),
+            position: TrackDuration::from_secs(150),
+            ..Default::default()
+        };
+        // Elapsed (left) moves with position; total (right) stays the track's full
+        // length throughout, never counting down — a deliberate choice (see
+        // docs/research/player-bar.md), not an oversight.
+        assert_eq!(view_model(&state).position_label, "2:30");
+        assert_eq!(view_model(&state).duration_label, "3:20");
+    }
+
+    #[test]
+    fn the_repeat_icon_is_the_one_badge_only_in_repeat_one() {
+        let mut state = PlayerState::default();
+        for (mode, expected) in [
+            (RepeatMode::Off, IconName::Repeat),
+            (RepeatMode::All, IconName::Repeat),
+            (RepeatMode::One, IconName::RepeatOne),
+        ] {
+            state.repeat = mode;
+            assert_eq!(view_model(&state).repeat_icon(), expected);
+        }
+    }
+
+    #[test]
+    fn the_volume_icon_follows_the_level_in_thirds_with_zero_as_a_distinct_mute() {
+        let cases = [
+            (0.0, IconName::VolumeX),
+            (0.1, IconName::Volume0),
+            (0.33, IconName::Volume0),
+            (0.34, IconName::Volume1),
+            (0.66, IconName::Volume1),
+            (0.67, IconName::Volume2),
+            (1.0, IconName::Volume2),
+        ];
+        for (volume, expected) in cases {
+            let state = PlayerState {
+                volume,
+                ..PlayerState::default()
+            };
+            assert_eq!(
+                view_model(&state).volume_icon(),
+                expected,
+                "volume {volume} should pick {expected:?}"
+            );
+        }
     }
 
     #[test]

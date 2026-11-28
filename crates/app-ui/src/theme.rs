@@ -22,7 +22,15 @@ pub struct Theme {
     pub danger: Rgba,
 
     pub sidebar_width: Pixels,
+    /// The player bar's total height: `player_bar_seek_row_height` +
+    /// `player_bar_controls_row_height`. Kept as its own token (rather than summed at
+    /// each call site) since `context_menu.rs` needs it too, to keep a popup clear of
+    /// the bar.
     pub player_bar_height: Pixels,
+    /// Row 1: the full-width seek bar and its elapsed/remaining labels.
+    pub player_bar_seek_row_height: Pixels,
+    /// Row 2: the three-zone now-playing / transport / secondary-controls row.
+    pub player_bar_controls_row_height: Pixels,
     pub cover_size: Pixels,
     pub row_height: Pixels,
     pub radius: Pixels,
@@ -47,6 +55,33 @@ pub struct Theme {
     /// Blank space above the first and below the last lyric line, so either can still be
     /// scrolled to the middle of the view.
     pub lyrics_edge_pad: Pixels,
+
+    /// An ordinary vector icon (shuffle, repeat, heart, lyrics, queue, mic, volume).
+    pub icon_size: Pixels,
+    /// The glyph inside the large play/pause button, bigger than an ordinary icon
+    /// since the button itself is the centre of the bar.
+    pub icon_size_large: Pixels,
+    /// The play/pause button: the largest, filled-circle control in the transport zone.
+    pub play_button_size: Pixels,
+    /// Prev/next, shuffle/repeat and the secondary icon buttons' circular hit area.
+    pub icon_button_size: Pixels,
+    /// A trailing row control's fixed slot (track row menu button, queue move/remove
+    /// buttons) so its icon's own width never shifts a neighbouring column.
+    pub row_icon_button_width: Pixels,
+    /// The seek/volume rail's resting thickness; `*_hover` on pointer-over.
+    pub rail_height: Pixels,
+    pub rail_height_hover: Pixels,
+    pub volume_slider_width: Pixels,
+    /// Narrowed at the bar's lowest responsive tier (see `player_bar`'s width checks).
+    pub volume_slider_width_narrow: Pixels,
+    /// A track row's heart column: fixed so neither the heart nor the quality pill
+    /// after it drifts with whichever row happens to render first.
+    pub row_favorite_width: Pixels,
+    /// Wide enough for the longest quality label ("HI-RES"), centred, so the pill's
+    /// left edge lines up across every row regardless of its own label's width.
+    pub row_quality_width: Pixels,
+    /// Right-aligned, tabular-figure duration column.
+    pub row_duration_width: Pixels,
 }
 
 impl Theme {
@@ -69,7 +104,9 @@ impl Theme {
             danger: rgb(0xe05a4f),
 
             sidebar_width: px(220.0),
-            player_bar_height: px(96.0),
+            player_bar_height: px(84.0),
+            player_bar_seek_row_height: px(20.0),
+            player_bar_controls_row_height: px(64.0),
             cover_size: px(160.0),
             row_height: px(48.0),
             radius: px(8.0),
@@ -84,6 +121,19 @@ impl Theme {
             lyrics_text: px(24.0),
             lyrics_line_gap: px(14.0),
             lyrics_edge_pad: px(260.0),
+
+            icon_size: px(16.0),
+            icon_size_large: px(20.0),
+            play_button_size: px(40.0),
+            icon_button_size: px(32.0),
+            row_icon_button_width: px(28.0),
+            rail_height: px(4.0),
+            rail_height_hover: px(6.0),
+            volume_slider_width: px(80.0),
+            volume_slider_width_narrow: px(40.0),
+            row_favorite_width: px(28.0),
+            row_quality_width: px(64.0),
+            row_duration_width: px(48.0),
         }
     }
 
@@ -104,7 +154,9 @@ impl Theme {
             danger: rgb(0x9c2b22),
 
             sidebar_width: px(220.0),
-            player_bar_height: px(96.0),
+            player_bar_height: px(84.0),
+            player_bar_seek_row_height: px(20.0),
+            player_bar_controls_row_height: px(64.0),
             cover_size: px(160.0),
             row_height: px(48.0),
             radius: px(8.0),
@@ -119,6 +171,19 @@ impl Theme {
             lyrics_text: px(24.0),
             lyrics_line_gap: px(14.0),
             lyrics_edge_pad: px(260.0),
+
+            icon_size: px(16.0),
+            icon_size_large: px(20.0),
+            play_button_size: px(40.0),
+            icon_button_size: px(32.0),
+            row_icon_button_width: px(28.0),
+            rail_height: px(4.0),
+            rail_height_hover: px(6.0),
+            volume_slider_width: px(80.0),
+            volume_slider_width_narrow: px(40.0),
+            row_favorite_width: px(28.0),
+            row_quality_width: px(64.0),
+            row_duration_width: px(48.0),
         }
     }
 

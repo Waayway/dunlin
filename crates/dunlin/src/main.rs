@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use app_core::{LoginState, PlayerSettings, Services, Session};
 use app_settings::{Settings, SettingsHub};
-use app_ui::{AppShell, Theme};
+use app_ui::{AppShell, IconAssets, Theme};
 use audio_engine::sink::CpalSink;
 use clap::Parser;
 use gpui::{App, AppContext, Application, Focusable, WindowOptions};
@@ -326,104 +326,109 @@ fn main() {
 
     let theme_arg = cli.theme;
 
-    Application::with_platform(current_platform(false)).run(move |cx: &mut App| {
-        cx.set_global(match theme_arg {
-            ThemeArg::Dark => Theme::dark(),
-            ThemeArg::Light => Theme::light(),
-            // Corrected to the window's actual appearance as soon as it opens, below.
-            ThemeArg::System => Theme::dark(),
-        });
+    Application::with_platform(current_platform(false))
+        .with_assets(IconAssets)
+        .run(move |cx: &mut App| {
+            cx.set_global(match theme_arg {
+                ThemeArg::Dark => Theme::dark(),
+                ThemeArg::Light => Theme::light(),
+                // Corrected to the window's actual appearance as soon as it opens, below.
+                ThemeArg::System => Theme::dark(),
+            });
 
-        let settings_hub = open_settings(cli.fake);
-        let settings = settings_hub.current();
+            let settings_hub = open_settings(cli.fake);
+            let settings = settings_hub.current();
 
-        let (mut services, bridge) = if cli.fake {
-            let state = cli
-                .fake_login_state
-                .as_deref()
-                .map(parse_fake_login_state)
-                .unwrap_or(LoginState::LoggedIn {
-                    user: "Fake User".to_string(),
-                });
-            let sim = app_fakes::Sim {
-                delay: cli.fake_delay_ms.map(std::time::Duration::from_millis),
-                fail: cli.fake_fail,
+            let (mut services, bridge) = if cli.fake {
+                let state = cli
+                    .fake_login_state
+                    .as_deref()
+                    .map(parse_fake_login_state)
+                    .unwrap_or(LoginState::LoggedIn {
+                        user: "Fake User".to_string(),
+                    });
+                let sim = app_fakes::Sim {
+                    delay: cli.fake_delay_ms.map(std::time::Duration::from_millis),
+                    fail: cli.fake_fail,
+                };
+                let mut services = app_fakes::services_with_login_state_and_sim(state, sim);
+                if cli.fake_player_buffering || cli.fake_player_error {
+                    services.player =
+                        Arc::new(app_fakes::FakePlayer::with_sim(app_fakes::PlayerSim {
+                            buffering: cli.fake_player_buffering,
+                            error: cli.fake_player_error.then(|| {
+                                "simulated player error (--fake-player-error)".to_string()
+                            }),
+                        }));
+                }
+                if let Some(state) = cli.fake_integration_state {
+                    // The screenshot states of the Integrations section, without a session
+                    // bus, a Discord client or an account anywhere. The toggles move with the
+                    // reports, so a shot cannot show "On" above "Off".
+                    let on = state != FakeIntegrationStateArg::AllOff;
+                    settings_hub.update(|settings| {
+                        let integrations = &mut settings.integrations;
+                        integrations.mpris.enabled = on;
+                        integrations.listenbrainz.enabled = on;
+                        integrations.lastfm.enabled = on;
+                        integrations.presence.enabled = on;
+                    });
+                    services.integrations =
+                        Arc::new(app_fakes::FakeIntegrations::new(state.into()));
+                }
+                (services, None)
+            } else {
+                let bridge = Arc::new(TokioRuntimeBridge::start());
+                (real_services(Arc::clone(&bridge), &settings), Some(bridge))
             };
-            let mut services = app_fakes::services_with_login_state_and_sim(state, sim);
-            if cli.fake_player_buffering || cli.fake_player_error {
-                services.player = Arc::new(app_fakes::FakePlayer::with_sim(app_fakes::PlayerSim {
-                    buffering: cli.fake_player_buffering,
-                    error: cli
-                        .fake_player_error
-                        .then(|| "simulated player error (--fake-player-error)".to_string()),
-                }));
-            }
-            if let Some(state) = cli.fake_integration_state {
-                // The screenshot states of the Integrations section, without a session
-                // bus, a Discord client or an account anywhere. The toggles move with the
-                // reports, so a shot cannot show "On" above "Off".
-                let on = state != FakeIntegrationStateArg::AllOff;
-                settings_hub.update(|settings| {
-                    let integrations = &mut settings.integrations;
-                    integrations.mpris.enabled = on;
-                    integrations.listenbrainz.enabled = on;
-                    integrations.lastfm.enabled = on;
-                    integrations.presence.enabled = on;
-                });
-                services.integrations = Arc::new(app_fakes::FakeIntegrations::new(state.into()));
-            }
-            (services, None)
-        } else {
-            let bridge = Arc::new(TokioRuntimeBridge::start());
-            (real_services(Arc::clone(&bridge), &settings), Some(bridge))
-        };
-        start_history_recorder(&services);
-        restore_saved_queue(&services, &settings_hub);
+            start_history_recorder(&services);
+            restore_saved_queue(&services, &settings_hub);
 
-        // MPRIS's Raise and Quit arrive on the D-Bus thread and have to be run on this
-        // one, so the integrations get a sender and the window gets the receiver below.
-        let (window_control, window_requests) = window_control::channel();
-        let (integrations, control) =
-            start_integrations(&cli, &services, &settings_hub, window_control, bridge);
-        if let Some(control) = control {
-            services.integrations = control;
-        }
-        // Joins every integration thread before the process goes away, so a scrobble
-        // worker gets to finish writing its queue and the bus name is released.
-        cx.on_app_quit(move |_cx| {
-            integrations.shutdown();
-            std::future::ready(())
-        })
-        .detach();
-
-        let theme_choice = settings.theme;
-        let window = cx.open_window(WindowOptions::default(), move |window, cx| {
-            let system_appearance = window.appearance();
-            // `--theme` is the screenshot override and wins over everything; otherwise
-            // the saved `ThemeChoice` decides, falling back to the desktop's own
-            // appearance when it says "follow the system".
-            if theme_arg == ThemeArg::System {
-                cx.set_global(Theme::for_choice(theme_choice, system_appearance));
-                window
-                    .observe_window_appearance(move |window, cx| {
-                        cx.set_global(Theme::for_choice(theme_choice, window.appearance()));
-                        window.refresh();
-                    })
-                    .detach();
+            // MPRIS's Raise and Quit arrive on the D-Bus thread and have to be run on this
+            // one, so the integrations get a sender and the window gets the receiver below.
+            let (window_control, window_requests) = window_control::channel();
+            let (integrations, control) =
+                start_integrations(&cli, &services, &settings_hub, window_control, bridge);
+            if let Some(control) = control {
+                services.integrations = control;
             }
+            // Joins every integration thread before the process goes away, so a scrobble
+            // worker gets to finish writing its queue and the bus name is released.
+            cx.on_app_quit(move |_cx| {
+                integrations.shutdown();
+                std::future::ready(())
+            })
+            .detach();
 
-            let shell = cx.new(|cx| AppShell::new(services, settings_hub, system_appearance, cx));
-            let focus_handle = shell.read(cx).focus_handle(cx);
-            window.focus(&focus_handle, cx);
-            shell
+            let theme_choice = settings.theme;
+            let window = cx.open_window(WindowOptions::default(), move |window, cx| {
+                let system_appearance = window.appearance();
+                // `--theme` is the screenshot override and wins over everything; otherwise
+                // the saved `ThemeChoice` decides, falling back to the desktop's own
+                // appearance when it says "follow the system".
+                if theme_arg == ThemeArg::System {
+                    cx.set_global(Theme::for_choice(theme_choice, system_appearance));
+                    window
+                        .observe_window_appearance(move |window, cx| {
+                            cx.set_global(Theme::for_choice(theme_choice, window.appearance()));
+                            window.refresh();
+                        })
+                        .detach();
+                }
+
+                let shell =
+                    cx.new(|cx| AppShell::new(services, settings_hub, system_appearance, cx));
+                let focus_handle = shell.read(cx).focus_handle(cx);
+                window.focus(&focus_handle, cx);
+                shell
+            });
+
+            match window {
+                Ok(window) => window_control::serve(window_requests, window, cx),
+                Err(err) => {
+                    eprintln!("failed to open window: {err}");
+                    cx.quit();
+                }
+            }
         });
-
-        match window {
-            Ok(window) => window_control::serve(window_requests, window, cx),
-            Err(err) => {
-                eprintln!("failed to open window: {err}");
-                cx.quit();
-            }
-        }
-    });
 }
