@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 /// Settings shared by every scrobbling service: how much to keep, how hard to retry.
@@ -13,6 +15,9 @@ pub struct ScrobbleConfig {
     pub retry_max_secs: u64,
     /// How many failed attempts a listen survives before it is dropped.
     pub max_attempts: u32,
+    /// Where the offline queues live. Unset means the app data dir, which is what the
+    /// app uses; tests and a portable install point it elsewhere.
+    pub queue_dir: Option<PathBuf>,
 }
 
 impl Default for ScrobbleConfig {
@@ -22,6 +27,7 @@ impl Default for ScrobbleConfig {
             retry_base_secs: 30,
             retry_max_secs: 3_600,
             max_attempts: 20,
+            queue_dir: None,
         }
     }
 }

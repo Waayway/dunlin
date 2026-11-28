@@ -17,12 +17,16 @@ pub mod lastfm;
 pub mod listenbrainz;
 pub mod mpris;
 pub mod presence;
+mod runner;
 pub mod scrobble;
 mod secrets;
+mod status;
 mod window;
 
 pub use backoff::Backoff;
 pub use config::IntegrationsConfig;
 pub use error::IntegrationError;
+pub use runner::{Integrations, IntegrationsHandle};
 pub use secrets::{MemorySecretStore, SecretError, SecretStore, keys};
+pub use status::{IntegrationState, IntegrationStatus};
 pub use window::{IgnoreWindowControl, WindowControl};
