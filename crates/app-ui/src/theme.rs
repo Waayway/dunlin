@@ -82,6 +82,14 @@ pub struct Theme {
     pub row_quality_width: Pixels,
     /// Right-aligned, tabular-figure duration column.
     pub row_duration_width: Pixels,
+
+    /// The player bar's three responsive breakpoints (window width), in the order the
+    /// bar gives things up as the window narrows: the quality pill first, then the
+    /// queue button's count badge, then the volume slider shrinks. All three are given
+    /// up by `player_bar_breakpoint_narrow`, the 900px floor the brief tests at.
+    pub player_bar_breakpoint_wide: Pixels,
+    pub player_bar_breakpoint_medium: Pixels,
+    pub player_bar_breakpoint_narrow: Pixels,
 }
 
 impl Theme {
@@ -134,6 +142,10 @@ impl Theme {
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),
+
+            player_bar_breakpoint_wide: px(1100.0),
+            player_bar_breakpoint_medium: px(1000.0),
+            player_bar_breakpoint_narrow: px(900.0),
         }
     }
 
@@ -184,6 +196,10 @@ impl Theme {
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),
+
+            player_bar_breakpoint_wide: px(1100.0),
+            player_bar_breakpoint_medium: px(1000.0),
+            player_bar_breakpoint_narrow: px(900.0),
         }
     }
 

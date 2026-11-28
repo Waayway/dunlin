@@ -1,0 +1,160 @@
+use gpui::{Context, IntoElement, Styled, div, prelude::*};
+
+use crate::app::AppShell;
+use crate::components::badges::quality_badge;
+use crate::components::icon::icon;
+use crate::components::tooltip::simple_tooltip;
+use crate::icons::IconName;
+use crate::nav::{NavAction, Route};
+use crate::player_bar_state::PlayerBarViewModel;
+use crate::theme::Theme;
+
+/// What the bar's lowest-priority items give up first as the window narrows (see
+/// `player_bar/mod.rs`'s width checks) — the brief's "hide the quality pill, then the
+/// queue count, then shrink the volume slider", each flag one step further gone.
+pub(crate) struct SecondaryWidths {
+    pub(crate) show_quality: bool,
+    pub(crate) show_queue_count: bool,
+    pub(crate) narrow_volume: bool,
+}
+
+impl AppShell {
+    /// The bar's right zone, right-aligned: the quality pill, lyrics, queue (with its
+    /// count) and the volume control.
+    pub(crate) fn player_bar_secondary(
+        &mut self,
+        theme: &Theme,
+        vm: &PlayerBarViewModel,
+        widths: &SecondaryWidths,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let on_lyrics_page = matches!(self.route(), Route::Lyrics);
+        let on_queue_page = matches!(self.route(), Route::Queue);
+
+        div()
+            .flex_1()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_end()
+            .gap(theme.gap)
+            .when(widths.show_quality, |row| {
+                row.child(quality_badge(theme, vm.quality_label.clone()))
+            })
+            .child(self.secondary_icon_button(
+                theme,
+                "lyrics-page",
+                IconName::Mic,
+                "Lyrics",
+                on_lyrics_page,
+                cx.listener(|this, _event, _window, cx| this.toggle_lyrics(cx)),
+            ))
+            .child(self.player_bar_queue_button(
+                theme,
+                vm.queue_length,
+                widths.show_queue_count,
+                on_queue_page,
+                cx,
+            ))
+            .child(self.player_bar_volume(theme, vm, widths.narrow_volume, cx))
+    }
+
+    fn player_bar_queue_button(
+        &mut self,
+        theme: &Theme,
+        queue_length: usize,
+        show_count: bool,
+        active: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let label = if show_count {
+            format!("Queue ({queue_length})")
+        } else {
+            "Queue".to_string()
+        };
+        let badge = show_count.then(|| {
+            div()
+                .text_color(if active {
+                    theme.accent_text
+                } else {
+                    theme.text_muted
+                })
+                .child(queue_length.to_string())
+        });
+        div()
+            .id("queue-page")
+            .px(theme.gap_small)
+            .py(theme.gap_small)
+            .rounded(theme.radius_small)
+            .flex()
+            .items_center()
+            .gap(theme.gap_small)
+            .cursor_pointer()
+            .bg(if active {
+                theme.accent
+            } else {
+                theme.surface_active
+            })
+            .text_color(if active {
+                theme.accent_text
+            } else {
+                theme.text
+            })
+            .when(!active, |row| row.hover(|row| row.bg(theme.surface_hover)))
+            .on_click(cx.listener(|this, _event, _window, cx| {
+                this.navigate(NavAction::GoQueue, cx);
+            }))
+            .child(icon(
+                IconName::ListMusic,
+                theme.icon_size,
+                if active {
+                    theme.accent_text
+                } else {
+                    theme.text
+                },
+            ))
+            .children(badge)
+            .tooltip(simple_tooltip(label))
+    }
+
+    /// Lyrics (and, via `queue_button`, a near-identical shape for the queue): filled
+    /// with `theme.accent` while that page is open, the ordinary button surface
+    /// otherwise — distinct from `transport.rs`'s shuffle/repeat, which only tint the
+    /// icon, because these two represent "this page is open", not "this mode is on".
+    fn secondary_icon_button(
+        &mut self,
+        theme: &Theme,
+        id: &'static str,
+        name: IconName,
+        label: &'static str,
+        active: bool,
+        on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    ) -> impl IntoElement {
+        div()
+            .id(gpui::SharedString::from(id))
+            .w(theme.icon_button_size)
+            .h(theme.icon_button_size)
+            .rounded(theme.radius_small)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(if active {
+                theme.accent
+            } else {
+                theme.surface_active
+            })
+            .when(!active, |row| row.hover(|row| row.bg(theme.surface_hover)))
+            .on_click(on_click)
+            .child(icon(
+                name,
+                theme.icon_size,
+                if active {
+                    theme.accent_text
+                } else {
+                    theme.text
+                },
+            ))
+            .tooltip(simple_tooltip(label))
+    }
+}

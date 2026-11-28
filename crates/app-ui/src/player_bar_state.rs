@@ -1,5 +1,5 @@
 use app_core::{
-    AlbumId, ArtistId, ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration,
+    AlbumId, ArtistId, ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration, TrackId,
 };
 
 use crate::icons::IconName;
@@ -8,6 +8,9 @@ use crate::icons::IconName;
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerBarViewModel {
     pub has_track: bool,
+    /// For the favorite-heart button — reuses `AppShell::favorite_track_button`, which
+    /// needs the id to look up and toggle the favorite state.
+    pub track_id: Option<TrackId>,
     pub title: String,
     pub artist: String,
     pub artist_id: Option<ArtistId>,
@@ -66,6 +69,7 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
             let position = state.position.as_secs().min(total);
             PlayerBarViewModel {
                 has_track: true,
+                track_id: Some(track.id.clone()),
                 title: track.title.clone(),
                 artist: track.artist_name.clone(),
                 artist_id: Some(track.artist_id.clone()),
@@ -87,6 +91,7 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
         }
         None => PlayerBarViewModel {
             has_track: false,
+            track_id: None,
             title: "Nothing playing".to_string(),
             artist: String::new(),
             artist_id: None,
@@ -239,6 +244,7 @@ mod tests {
         let vm = view_model(&state);
         assert!(vm.has_track);
         assert!(vm.is_playing);
+        assert_eq!(vm.track_id, Some(TrackId::new("t1")));
         assert_eq!(vm.title, "Static Bloom");
         assert_eq!(vm.artist, "Nova Fenwick");
         assert_eq!(vm.artist_id, Some(ArtistId::new("a1")));

@@ -1,0 +1,119 @@
+use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px};
+
+use crate::app::AppShell;
+use crate::components::tooltip::simple_tooltip;
+use crate::nav::NavAction;
+use crate::player_bar_state::PlayerBarViewModel;
+use crate::theme::Theme;
+
+impl AppShell {
+    /// The bar's left zone: cover, title/artist (both truncating to one line, both
+    /// links into the catalog) and the favorite heart. `min_w(220px)` per the brief,
+    /// `flex_1` so it and the right zone grow/shrink equally and the centre transport
+    /// zone between them stays visually centred regardless of either side's content.
+    pub(crate) fn player_bar_now_playing(
+        &mut self,
+        theme: &Theme,
+        vm: &PlayerBarViewModel,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let cover_seed = if vm.has_track {
+            vm.title.clone()
+        } else {
+            "placeholder".to_string()
+        };
+        let cover = self.cover(theme, &cover_seed, vm.cover.as_ref(), px(48.0), cx);
+        let album_id = vm.album_id.clone();
+        let cover_wrapper = div()
+            .id("player-bar-cover")
+            .w(px(48.0))
+            .h(px(48.0))
+            .child(cover)
+            .when_some(album_id, |wrapper, album_id| {
+                wrapper
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.navigate(NavAction::OpenAlbum(album_id.clone()), cx);
+                    }))
+            });
+
+        let album_id = vm.album_id.clone();
+        let title = div()
+            .id("player-bar-title")
+            .min_w(px(0.0))
+            .flex_1()
+            .truncate()
+            .text_color(theme.text)
+            .child(vm.title.clone())
+            .tooltip(simple_tooltip(vm.title.clone()))
+            .when_some(album_id, |title, album_id| {
+                title
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.navigate(NavAction::OpenAlbum(album_id.clone()), cx);
+                    }))
+            });
+
+        let subtitle = self.player_bar_subtitle(theme, vm, cx);
+        let favorite = vm
+            .track_id
+            .clone()
+            .map(|id| self.favorite_track_button(theme, &id, "player-bar", cx));
+
+        div()
+            .min_w(px(220.0))
+            .flex_1()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.gap)
+            .child(cover_wrapper)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w(px(0.0))
+                    .flex_1()
+                    .child(title)
+                    .child(subtitle),
+            )
+            .children(favorite)
+    }
+
+    /// "Artist - Album": the artist is a link (`artist_link`, reused verbatim); the
+    /// album is shown as plain muted text next to it — the brief only asks for the
+    /// title and artist to be click targets, so the album name here stays inert rather
+    /// than growing a third link style nobody asked for.
+    fn player_bar_subtitle(
+        &mut self,
+        theme: &Theme,
+        vm: &PlayerBarViewModel,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let has_artist = vm.artist_id.is_some();
+        let has_album = !vm.album_title.is_empty();
+        let artist = vm
+            .artist_id
+            .clone()
+            .map(|id| self.artist_link(theme, &id, SharedString::from(vm.artist.clone()), cx));
+        let full_text = if vm.album_title.is_empty() {
+            vm.artist.clone()
+        } else {
+            format!("{} - {}", vm.artist, vm.album_title)
+        };
+        div()
+            .id("player-bar-subtitle")
+            .flex()
+            .flex_row()
+            .items_center()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .gap(theme.gap_small)
+            .text_color(theme.text_muted)
+            .children(artist)
+            .when(has_artist && has_album, |row| row.child("-"))
+            .when(has_album, |row| row.child(vm.album_title.clone()))
+            .tooltip(simple_tooltip(full_text))
+    }
+}

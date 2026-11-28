@@ -47,6 +47,10 @@ struct Cli {
     /// the player bar's buffering indicator.
     #[arg(long, hide = true)]
     fake_player_buffering: bool,
+    /// Fakes only, hidden: start the fake player on a track with a deliberately long
+    /// title, for screenshotting the player bar's one-line truncation.
+    #[arg(long, hide = true)]
+    fake_player_long_title: bool,
     /// Fakes only: also start the desktop integrations (MPRIS, scrobbling, Discord
     /// presence) against the fake player. Off by default, because a `--fake` run must not
     /// claim the real app's bus name or send a fake listen to a real account; with the
@@ -352,13 +356,15 @@ fn main() {
                     fail: cli.fake_fail,
                 };
                 let mut services = app_fakes::services_with_login_state_and_sim(state, sim);
-                if cli.fake_player_buffering || cli.fake_player_error {
+                if cli.fake_player_buffering || cli.fake_player_error || cli.fake_player_long_title
+                {
                     services.player =
                         Arc::new(app_fakes::FakePlayer::with_sim(app_fakes::PlayerSim {
                             buffering: cli.fake_player_buffering,
                             error: cli.fake_player_error.then(|| {
                                 "simulated player error (--fake-player-error)".to_string()
                             }),
+                            long_title: cli.fake_player_long_title,
                         }));
                 }
                 if let Some(state) = cli.fake_integration_state {

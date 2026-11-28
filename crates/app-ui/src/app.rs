@@ -518,7 +518,7 @@ impl Render for AppShell {
                             .child(self.render_content(&theme, window, cx)),
                     ),
             )
-            .child(self.render_player_bar(&theme, cx))
+            .child(self.render_player_bar(&theme, window, cx))
             .children(menu)
             .children(dialog)
             .children(queue_confirmation)

@@ -6,7 +6,7 @@
 #           playlist-submenu|new-playlist|lyrics|lyrics-plain|history|history-top| \
 #           settings|settings-bottom|text-input|login|login-device] \
 #          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>] \
-#          [--fake-player-error] [--fake-player-buffering] [--width <px>]
+#          [--fake-player-error] [--fake-player-buffering] [--fake-player-long-title] [--width <px>]
 #   home          (default) screenshot of the Home page, nothing else.
 #   search        types "grav" into the search box (Ctrl+F to focus it first).
 #   album         clicks the first album card on the Home page.
@@ -55,6 +55,8 @@
 #     the player bar's dismissible error line (hidden app flag).
 #   --fake-player-buffering  starts the fake player already buffering, to screenshot the
 #     player bar's buffering indicator (hidden app flag).
+#   --fake-player-long-title  starts the fake player on a track with a deliberately long
+#     title, to screenshot the player bar's one-line truncation (hidden app flag).
 #   --fake-integration-state <name>  all-off, connected or unconfigured: which situation
 #     the Integrations section shows (reports only; nothing real is started).
 #   --theme <name>  dark, light or system (default: dark, so screenshots are
@@ -94,6 +96,7 @@ fake_delay_ms=""
 fake_fail=""
 fake_player_error=""
 fake_player_buffering=""
+fake_player_long_title=""
 fake_integration_state=""
 fake_many_playlists=""
 theme="dark"
@@ -127,6 +130,10 @@ while [ $# -gt 0 ]; do
       ;;
     --fake-player-buffering)
       fake_player_buffering="1"
+      shift
+      ;;
+    --fake-player-long-title)
+      fake_player_long_title="1"
       shift
       ;;
     --fake-integration-state)
@@ -175,6 +182,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_fail" ] && app_args+=(--fake-fail)
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
+[ -n "$fake_player_long_title" ] && app_args+=(--fake-player-long-title)
 [ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
 
 if [ -n "$fake_many_playlists" ]; then

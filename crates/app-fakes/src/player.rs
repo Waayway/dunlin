@@ -23,11 +23,16 @@ pub struct FakePlayer {
 }
 
 /// Seeds a `FakePlayer`'s initial state for screenshotting the player bar's buffering/
-/// error UI without a real engine — `dunlin --fake-player-buffering`/`--fake-player-error`.
+/// error/long-title UI without a real engine —
+/// `dunlin --fake-player-buffering`/`--fake-player-error`/`--fake-player-long-title`.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerSim {
     pub buffering: bool,
     pub error: Option<String>,
+    /// Swaps the placeholder track's title for a deliberately long one, to prove the
+    /// player bar's title truncates to one line instead of wrapping — the bug the
+    /// owner's screenshot showed (phase 5d).
+    pub long_title: bool,
 }
 
 impl Default for FakePlayer {
@@ -42,9 +47,15 @@ impl FakePlayer {
     /// `FakePlayer::new()` (via `PlayerSim::default()`) stays an empty, idle player.
     pub fn with_sim(sim: PlayerSim) -> Self {
         let mut state = PlayerState::default();
-        if (sim.buffering || sim.error.is_some())
-            && let Some(track) = crate::data::build_tracks().into_iter().next()
+        if (sim.buffering || sim.error.is_some() || sim.long_title)
+            && let Some(mut track) = crate::data::build_tracks().into_iter().next()
         {
+            if sim.long_title {
+                track.title =
+                    "Keter Qualities (feat. The Stupendium, ZaBlackRose and a Very Long List \
+                     of Collaborators Who All Insisted on a Credit)"
+                        .to_string();
+            }
             state.queue = vec![track];
             state.queue_index = Some(0);
             state.status = PlaybackStatus::Playing;
