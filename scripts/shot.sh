@@ -18,6 +18,10 @@
 #   queue         plays a track, then opens the queue page (Ctrl+Q).
 #   track-menu    right-clicks the first track row on an album page.
 #   playlist-submenu  as track-menu, then opens "Add to playlist…".
+#   context-menu-bottom  right-clicks a row near the bottom edge of the window (proves
+#                 the menu flips upward instead of running off the bottom).
+#   context-menu-right  right-clicks near the right edge of a row (proves the menu
+#                 shifts left instead of running off the right edge).
 #   new-playlist  opens the new-playlist dialog from the sidebar and types a name.
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
@@ -56,14 +60,15 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playing | seeking | collection | queue | \
-    track-menu | playlist-submenu | new-playlist | lyrics | lyrics-plain | history | \
+    track-menu | playlist-submenu | context-menu-bottom | context-menu-right | \
+    new-playlist | lyrics | lyrics-plain | history | \
     history-top | settings | settings-bottom | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -120,7 +125,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-Xvfb "$display" -screen 0 1280x800x24 &
+# Shorter than the usual 800 only for context-menu-bottom: short enough that the last
+# track row's menu would run past the bottom edge if it did not flip upward, while every
+# row stays within the (still taller) content area above the player bar.
+window_height=800
+[ "$page" = "context-menu-bottom" ] && window_height=700
+
+Xvfb "$display" -screen 0 "1280x${window_height}x24" &
 xvfb_pid=$!
 sleep 2
 
@@ -198,6 +209,23 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 578 396 click 1
+    sleep 1
+    ;;
+  context-menu-bottom)
+    # Right-click the fifth (last) track row of a 5-track album. With the shorter
+    # 700px-tall window set above, the menu would run past the bottom edge here if it
+    # did not flip upward.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 442 click 3
+    sleep 1
+    ;;
+  context-menu-right)
+    # Right-click near the right edge of the window, on an ordinary (full-height)
+    # track row: proves the menu shifts left instead of running off the right edge.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 250 click 3
     sleep 1
     ;;
   new-playlist)

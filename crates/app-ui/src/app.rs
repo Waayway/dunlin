@@ -451,7 +451,7 @@ impl Render for AppShell {
                     .text_color(theme.danger)
                     .child(format!("Error: {message}"))
             });
-        let menu = self.render_context_menu(&theme, cx);
+        let menu = self.render_context_menu(&theme, window, cx);
         let dialog = self.render_dialogs(&theme, window, cx);
         let queue_confirmation = self.render_queue_confirmation(&theme);
         div()
