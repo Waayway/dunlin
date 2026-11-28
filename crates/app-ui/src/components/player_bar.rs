@@ -259,7 +259,7 @@ impl AppShell {
             )
             .child(
                 div()
-                    .w(px(40.0))
+                    .w(px(48.0))
                     .text_color(theme.text_muted)
                     .child(format!("{volume_percent}%")),
             )
