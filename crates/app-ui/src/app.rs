@@ -4,12 +4,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use app_core::{
-    AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, LoginState, Playlist,
-    PlaylistDetail, SearchResults, Services,
+    AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, LoginState, Lyrics, Playlist,
+    PlaylistDetail, SearchResults, Services, TrackId,
 };
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    NavigationDirection, Render, Styled, Window, div, prelude::*,
+    NavigationDirection, Render, ScrollHandle, Styled, Window, div, prelude::*,
 };
 
 use crate::components::context_menu::OpenMenu;
@@ -62,6 +62,16 @@ pub struct AppShell {
     /// The playlist a delete has been asked for but not yet confirmed.
     pub(crate) pending_delete: Option<app_core::PlaylistId>,
     pub(crate) playlist_error: Option<String>,
+    /// The lyrics panel (`pages/lyrics.rs`): the loaded lyrics, which track they are
+    /// for, and the auto-scroll's state.
+    pub(crate) lyrics: Loadable<Option<Lyrics>>,
+    pub(crate) lyrics_for: Option<TrackId>,
+    pub(crate) lyrics_scroll: ScrollHandle,
+    /// The eased scroll offset, in pixels (negative = scrolled down), kept here rather
+    /// than read back from `lyrics_scroll` so one frame's ease continues from the last.
+    pub(crate) lyrics_offset: f32,
+    /// Until when auto-scrolling stays out of the way after a manual scroll.
+    pub(crate) lyrics_manual_until: Option<std::time::Instant>,
 }
 
 impl AppShell {
@@ -93,6 +103,11 @@ impl AppShell {
             new_playlist_focus: cx.focus_handle(),
             pending_delete: None,
             playlist_error: None,
+            lyrics: Loadable::NotRequested,
+            lyrics_for: None,
+            lyrics_scroll: ScrollHandle::new(),
+            lyrics_offset: 0.0,
+            lyrics_manual_until: None,
         }
     }
 
@@ -140,7 +155,7 @@ impl AppShell {
                 Route::Album(id) => self.load_album(id.clone(), cx),
                 Route::Artist(id) => self.load_artist(id.clone(), cx),
                 Route::Playlist(id) => self.load_playlist(id.clone(), cx),
-                Route::Home | Route::Search | Route::Collection | Route::Queue => {}
+                Route::Home | Route::Search | Route::Collection | Route::Queue | Route::Lyrics => {}
             }
         }
         cx.notify();
@@ -346,6 +361,9 @@ impl AppShell {
             "p" if !modifiers.modified() && !typing => {
                 self.dispatch_player_action(PlayerBarAction::Previous, cx);
             }
+            "l" if !modifiers.modified() && !typing => {
+                self.toggle_lyrics(cx);
+            }
             "left" if modifiers.alt => {
                 self.navigate(NavAction::Back, cx);
             }
@@ -373,10 +391,23 @@ impl AppShell {
             Route::Search => self.render_search(theme, window, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
+            Route::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
             Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),
         }
+    }
+}
+
+/// The box every page renders into. It scrolls the page as a whole — except for the
+/// lyrics panel, which is a full-height view that scrolls its own line list (nesting one
+/// scroller in another would leave the inner one with no definite height to scroll
+/// within, and the panel's auto-scroll needs one).
+fn content_area(route: Route) -> gpui::Stateful<gpui::Div> {
+    let area = div().id("content-area").flex_1().min_h(gpui::px(0.0));
+    match route {
+        Route::Lyrics => area,
+        _ => area.overflow_y_scroll(),
     }
 }
 
@@ -444,10 +475,7 @@ impl Render for AppShell {
                     .min_h(gpui::px(0.0))
                     .child(self.render_sidebar(&theme, cx))
                     .child(
-                        div()
-                            .id("content-area")
-                            .flex_1()
-                            .overflow_y_scroll()
+                        content_area(self.route().clone())
                             .child(self.render_content(&theme, window, cx)),
                     ),
             )

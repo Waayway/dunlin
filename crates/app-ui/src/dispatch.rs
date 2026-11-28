@@ -101,6 +101,17 @@ impl AppShell {
         self.run_background_steps(vec![step], cx);
     }
 
+    /// Seeks to an exact position — a synced lyric line's timestamp, clicked in the
+    /// lyrics panel. Unlike `dispatch_seek` there is no fraction to convert: the line
+    /// already knows where in the track it belongs.
+    pub(crate) fn dispatch_seek_to(&mut self, position: TrackDuration, cx: &mut Context<Self>) {
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = player.seek(position).await;
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
     /// Hides the player bar's current error line until a different error (or none)
     /// replaces it.
     pub(crate) fn dismiss_player_error(&mut self, cx: &mut Context<Self>) {

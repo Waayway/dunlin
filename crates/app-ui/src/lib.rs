@@ -3,6 +3,7 @@ pub mod components;
 mod dispatch;
 pub mod loadable;
 pub mod login_action;
+pub mod lyrics_scroll;
 pub mod menu_state;
 pub mod nav;
 pub mod pages;

@@ -26,6 +26,14 @@ pub struct Theme {
     pub gap: Pixels,
     pub gap_small: Pixels,
     pub padding: Pixels,
+
+    /// Lyrics are read from across a room, so they get their own, much larger type size
+    /// and a matching line gap rather than the body size every other page uses.
+    pub lyrics_text: Pixels,
+    pub lyrics_line_gap: Pixels,
+    /// Blank space above the first and below the last lyric line, so either can still be
+    /// scrolled to the middle of the view.
+    pub lyrics_edge_pad: Pixels,
 }
 
 impl Theme {
@@ -55,6 +63,10 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
+
+            lyrics_text: px(24.0),
+            lyrics_line_gap: px(14.0),
+            lyrics_edge_pad: px(260.0),
         }
     }
 
@@ -82,6 +94,10 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
+
+            lyrics_text: px(24.0),
+            lyrics_line_gap: px(14.0),
+            lyrics_edge_pad: px(260.0),
         }
     }
 

@@ -301,8 +301,8 @@ impl AppShell {
             .child(self.transport_button(theme, "next", "Next", false, PlayerBarAction::Next, cx))
     }
 
-    /// Shuffle, repeat and the queue button. Shuffle and repeat show their state by
-    /// colour (accent when on) as well as by label, so neither depends on an icon font.
+    /// Shuffle, repeat, lyrics and the queue button. Shuffle and repeat show their state
+    /// by colour (accent when on) as well as by label, so neither depends on an icon font.
     fn mode_controls(
         &mut self,
         theme: &Theme,
@@ -312,6 +312,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let on_queue_page = matches!(self.route(), Route::Queue);
+        let on_lyrics_page = matches!(self.route(), Route::Lyrics);
         div()
             .flex()
             .flex_row()
@@ -335,6 +336,29 @@ impl AppShell {
                 PlayerBarAction::CycleRepeat,
                 cx,
             ))
+            .child(
+                div()
+                    .id("lyrics-page")
+                    .px(theme.gap)
+                    .py(theme.gap_small)
+                    .rounded(theme.radius_small)
+                    .cursor_pointer()
+                    .bg(if on_lyrics_page {
+                        theme.accent
+                    } else {
+                        theme.surface_active
+                    })
+                    .text_color(if on_lyrics_page {
+                        theme.accent_text
+                    } else {
+                        theme.text
+                    })
+                    .hover(|row| row.bg(theme.surface_hover))
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.toggle_lyrics(cx);
+                    }))
+                    .child("Lyrics"),
+            )
             .child(
                 div()
                     .id("queue-page")

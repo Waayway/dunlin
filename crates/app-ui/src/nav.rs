@@ -8,6 +8,7 @@ pub enum Route {
     Search,
     Collection,
     Queue,
+    Lyrics,
     Album(AlbumId),
     Artist(ArtistId),
     Playlist(PlaylistId),
@@ -19,6 +20,7 @@ pub enum NavAction {
     GoSearch,
     GoCollection,
     GoQueue,
+    GoLyrics,
     OpenAlbum(AlbumId),
     OpenArtist(ArtistId),
     OpenPlaylist(PlaylistId),
@@ -35,6 +37,7 @@ fn route_for(action: &NavAction) -> Option<Route> {
         NavAction::GoSearch => Some(Route::Search),
         NavAction::GoCollection => Some(Route::Collection),
         NavAction::GoQueue => Some(Route::Queue),
+        NavAction::GoLyrics => Some(Route::Lyrics),
         NavAction::OpenAlbum(id) => Some(Route::Album(id.clone())),
         NavAction::OpenArtist(id) => Some(Route::Artist(id.clone())),
         NavAction::OpenPlaylist(id) => Some(Route::Playlist(id.clone())),
@@ -120,6 +123,7 @@ mod tests {
             NavAction::GoSearch,
             NavAction::GoCollection,
             NavAction::GoQueue,
+            NavAction::GoLyrics,
             NavAction::OpenAlbum(AlbumId::new("x")),
             NavAction::OpenArtist(ArtistId::new("y")),
             NavAction::OpenPlaylist(PlaylistId::new("z")),
@@ -135,7 +139,25 @@ mod tests {
                 &Route::Collection
             );
             assert_eq!(reduce(&start, NavAction::GoQueue).current(), &Route::Queue);
+            assert_eq!(
+                reduce(&start, NavAction::GoLyrics).current(),
+                &Route::Lyrics
+            );
         }
+    }
+
+    /// The lyrics panel is reached by a button and by `L`, both of which toggle: the
+    /// second press is a `Back`, so one entry has to be enough to get out of it.
+    #[test]
+    fn the_lyrics_panel_is_a_normal_history_entry_that_back_leaves() {
+        let history = reduce(&NavHistory::default(), NavAction::GoCollection);
+        let history = reduce(&history, NavAction::GoLyrics);
+        assert_eq!(history.current(), &Route::Lyrics);
+
+        let history = reduce(&history, NavAction::GoLyrics);
+        let history = reduce(&history, NavAction::Back);
+        assert_eq!(history.current(), &Route::Collection);
+        assert!(history.can_go_forward());
     }
 
     #[test]
