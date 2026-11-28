@@ -3,6 +3,7 @@ pub mod context_menu;
 pub mod cover;
 pub mod dialogs;
 pub mod favorites;
+pub mod filter_box;
 pub mod links;
 pub mod player_bar;
 pub mod sidebar;

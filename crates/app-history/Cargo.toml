@@ -1,0 +1,24 @@
+[package]
+name = "app-history"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+app-core = { path = "../app-core" }
+directories = "6"
+pollster = "0.4"
+# `bundled` compiles SQLite from the amalgamation libsqlite3-sys already ships, so this
+# needs **no new system library** — only a C compiler, which both the flake's devShell
+# and the flake package's `nativeBuildInputs` (clang) already provide. That is why
+# flake.nix is untouched by this crate.
+rusqlite = { version = "0.37", features = ["bundled"] }
+thiserror = "2"
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

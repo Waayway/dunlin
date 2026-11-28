@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
-    BackgroundRuntime, Catalog, ImageLoader, Library, LyricsProvider, Player, Session,
+    BackgroundRuntime, Catalog, ImageLoader, Library, LyricsProvider, PlayHistory, Player, Session,
     StreamResolver,
 };
 
@@ -17,4 +17,5 @@ pub struct Services {
     pub resolver: Arc<dyn StreamResolver>,
     pub images: Arc<dyn ImageLoader>,
     pub lyrics: Arc<dyn LyricsProvider>,
+    pub history: Arc<dyn PlayHistory>,
 }

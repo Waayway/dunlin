@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 app-core = { path = "../app-core" }
+app-history = { path = "../app-history" }
 app-images = { path = "../app-images" }
 futures-channel = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }

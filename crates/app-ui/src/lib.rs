@@ -1,6 +1,8 @@
 pub mod app;
 pub mod components;
 mod dispatch;
+pub mod history_actions;
+pub mod history_state;
 pub mod loadable;
 pub mod login_action;
 pub mod lyrics_scroll;

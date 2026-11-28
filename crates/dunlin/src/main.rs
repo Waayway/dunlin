@@ -120,6 +120,16 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
             Ok(loader) => Arc::new(loader),
             Err(_) => Arc::new(app_images::NullImageLoader),
         };
+    // A history that will not open is not worth refusing to start over: the page then
+    // stays empty and nothing is recorded.
+    let history: Arc<dyn app_core::PlayHistory> =
+        match app_history::SqliteHistory::in_app_data_dir("com", "dunlin", "dunlin") {
+            Ok(store) => Arc::new(store),
+            Err(err) => {
+                eprintln!("the play history is unavailable: {err}");
+                Arc::new(app_history::NoopPlayHistory)
+            }
+        };
 
     Services {
         catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
@@ -130,6 +140,17 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>) -> Services {
         resolver,
         images,
         lyrics: Arc::new(tidal_api::TidalLyrics::new(handle)),
+        history,
+    }
+}
+
+/// Starts recording plays into the local history. The handle is leaked on purpose: the
+/// recorder lives exactly as long as the process, and there is no shutdown hook to hand
+/// it to (dropping it here would stop the thread immediately).
+fn start_history_recorder(services: &Services) {
+    match app_history::start(services.player.clone(), services.history.clone()) {
+        Ok(handle) => std::mem::forget(handle),
+        Err(err) => eprintln!("the play history is not being recorded: {err}"),
     }
 }
 
@@ -172,6 +193,7 @@ fn main() {
             let bridge = Arc::new(TokioRuntimeBridge::start());
             real_services(bridge)
         };
+        start_history_recorder(&services);
 
         let window = cx.open_window(WindowOptions::default(), move |window, cx| {
             if theme_arg == ThemeArg::System {

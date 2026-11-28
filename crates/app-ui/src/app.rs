@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, LoginState, Lyrics, Playlist,
-    PlaylistDetail, SearchResults, Services, TrackId,
+    PlaylistDetail, RecordedPlay, SearchResults, Services, TrackId,
 };
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
@@ -14,6 +14,7 @@ use gpui::{
 
 use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
+use crate::history_state::{HistoryTab, HistoryTop};
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
@@ -72,6 +73,18 @@ pub struct AppShell {
     pub(crate) lyrics_offset: f32,
     /// Until when auto-scrolling stays out of the way after a manual scroll.
     pub(crate) lyrics_manual_until: Option<std::time::Instant>,
+    /// The history page (`pages/history.rs`): which tab, the filter, the page, and
+    /// each tab's loaded data. `history_generation` drops a query whose result lands
+    /// after a newer one's.
+    pub(crate) history_tab: HistoryTab,
+    pub(crate) history_filter: String,
+    pub(crate) history_focus: FocusHandle,
+    pub(crate) history_page: u32,
+    pub(crate) history_generation: u64,
+    pub(crate) history_recent: Loadable<Vec<RecordedPlay>>,
+    pub(crate) history_top: Loadable<HistoryTop>,
+    /// Whether the "clear the whole history" confirmation is open.
+    pub(crate) pending_history_clear: bool,
 }
 
 impl AppShell {
@@ -108,6 +121,14 @@ impl AppShell {
             lyrics_scroll: ScrollHandle::new(),
             lyrics_offset: 0.0,
             lyrics_manual_until: None,
+            history_tab: HistoryTab::default(),
+            history_filter: String::new(),
+            history_focus: cx.focus_handle(),
+            history_page: 0,
+            history_generation: 0,
+            history_recent: Loadable::NotRequested,
+            history_top: Loadable::NotRequested,
+            pending_history_clear: false,
         }
     }
 
@@ -155,7 +176,12 @@ impl AppShell {
                 Route::Album(id) => self.load_album(id.clone(), cx),
                 Route::Artist(id) => self.load_artist(id.clone(), cx),
                 Route::Playlist(id) => self.load_playlist(id.clone(), cx),
-                Route::Home | Route::Search | Route::Collection | Route::Queue | Route::Lyrics => {}
+                Route::Home
+                | Route::Search
+                | Route::Collection
+                | Route::Queue
+                | Route::Lyrics
+                | Route::History => {}
             }
         }
         cx.notify();
@@ -333,7 +359,9 @@ impl AppShell {
     /// Whether a text box currently has the focus, so the plain-letter and arrow
     /// shortcuts below stay out of the way of typing.
     fn typing(&self, window: &Window) -> bool {
-        self.search_focus.is_focused(window) || self.login_redirect_focus.is_focused(window)
+        self.search_focus.is_focused(window)
+            || self.login_redirect_focus.is_focused(window)
+            || self.history_focus.is_focused(window)
     }
 
     fn handle_global_key(
@@ -392,6 +420,7 @@ impl AppShell {
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
             Route::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
+            Route::History => self.render_history(theme, window, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
             Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),
