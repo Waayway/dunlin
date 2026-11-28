@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn playlists_match_the_fixture_count() {
         let library = FakeLibrary::new();
-        assert_eq!(pollster::block_on(library.playlists()).unwrap().len(), 4);
+        assert_eq!(pollster::block_on(library.playlists()).unwrap().len(), 5);
     }
 
     #[test]

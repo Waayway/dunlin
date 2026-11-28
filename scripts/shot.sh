@@ -6,7 +6,7 @@
 #           playlist-submenu|new-playlist|lyrics|lyrics-plain|history|history-top| \
 #           settings|settings-bottom|text-input|login|login-device] \
 #          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>] \
-#          [--fake-player-error] [--fake-player-buffering]
+#          [--fake-player-error] [--fake-player-buffering] [--width <px>]
 #   home          (default) screenshot of the Home page, nothing else.
 #   search        types "grav" into the search box (Ctrl+F to focus it first).
 #   album         clicks the first album card on the Home page.
@@ -52,6 +52,8 @@
 #     the Integrations section shows (reports only; nothing real is started).
 #   --theme <name>  dark, light or system (default: dark, so screenshots are
 #     deterministic regardless of the headless display's reported appearance).
+#   --width <px>  window width (default: 1280), for checking a page at a narrower or
+#     wider window than the usual shot.
 #
 # Must run inside the devShell (direnv exec . scripts/shot.sh ...).
 
@@ -83,9 +85,14 @@ fake_player_error=""
 fake_player_buffering=""
 fake_integration_state=""
 theme="dark"
+width=""
 shift $(( $# < 2 ? $# : 2 ))
 while [ $# -gt 0 ]; do
   case "$1" in
+    --width)
+      width="${2:?--width needs a value}"
+      shift 2
+      ;;
     --fake-login-state)
       fake_login_state="${2:?--fake-login-state needs a value}"
       shift 2
@@ -139,8 +146,9 @@ trap cleanup EXIT
 # row stays within the (still taller) content area above the player bar.
 window_height=800
 [ "$page" = "context-menu-bottom" ] && window_height=700
+window_width="${width:-1280}"
 
-Xvfb "$display" -screen 0 "1280x${window_height}x24" &
+Xvfb "$display" -screen 0 "${window_width}x${window_height}x24" &
 xvfb_pid=$!
 sleep 2
 
@@ -197,11 +205,20 @@ case "$page" in
     sleep 1
     ;;
   queue)
-    # Start an album playing, then open the queue page with Ctrl+Q.
-    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    # Start a playlist playing (the context) from the sidebar — fixed-position
+    # regardless of window width, unlike a Home album card's grid position — add a
+    # later track to the user queue via its context menu's "Add to queue" row, then
+    # open the queue page with Ctrl+Q — so it shows both "Next in queue" (the user
+    # queue) and "Next from <playlist>" (the rest of the context), not just an empty
+    # user queue.
+    DISPLAY="$display" xdotool mousemove --sync 113 288 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 500 346 click 3
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 578 448 click 1
+    sleep 1
     DISPLAY="$display" xdotool key ctrl+q
     sleep 1
     ;;

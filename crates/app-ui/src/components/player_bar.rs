@@ -71,10 +71,13 @@ impl AppShell {
                             .flex()
                             .flex_col()
                             // A maximum, not a fixed width: with the mode buttons and the
-                            // volume control also on this row, a fixed 180px here left the
-                            // seek bar about 120px wide at 1280 — too short to aim at. The
-                            // title gives way first, the seek bar keeps its `min_w` below.
-                            .max_w(px(180.0))
+                            // volume control also on this row, a fixed width here left the
+                            // seek bar too short to aim at. The title gives way first, the
+                            // seek bar keeps its own `min_w` below. Narrowed from 180 so the
+                            // whole bar still fits a 900px window alongside everything to
+                            // its right, down to the real minimum a title needs to stay
+                            // legible rather than a single truncated word.
+                            .max_w(px(140.0))
                             .overflow_hidden()
                             .child(div().text_color(theme.text).child(vm.title.clone()))
                             .child(div().text_color(theme.text_muted).child(vm.artist.clone())),
@@ -84,7 +87,10 @@ impl AppShell {
                         div()
                             .flex()
                             .flex_1()
-                            .min_w(px(260.0))
+                            // Narrowed from 260: still wide enough to aim at and drag, but
+                            // 260 alone (plus the title, transport, badge, mode and volume
+                            // controls either side of it) could not fit in a 900px window.
+                            .min_w(px(160.0))
                             .items_center()
                             .gap(theme.gap_small)
                             .child(
@@ -215,7 +221,7 @@ impl AppShell {
                 div()
                     .id("volume-bar")
                     .relative()
-                    .w(px(64.0))
+                    .w(px(48.0))
                     .h(px(4.0))
                     .rounded(theme.radius_small)
                     .bg(theme.border)
@@ -341,7 +347,7 @@ impl AppShell {
             .child(
                 div()
                     .id("lyrics-page")
-                    .px(theme.gap)
+                    .px(theme.gap_small)
                     .py(theme.gap_small)
                     .rounded(theme.radius_small)
                     .cursor_pointer()
@@ -366,7 +372,7 @@ impl AppShell {
             .child(
                 div()
                     .id("queue-page")
-                    .px(theme.gap)
+                    .px(theme.gap_small)
                     .py(theme.gap_small)
                     .rounded(theme.radius_small)
                     .cursor_pointer()
@@ -401,7 +407,7 @@ impl AppShell {
     ) -> impl IntoElement + use<> {
         div()
             .id(SharedString::from(id))
-            .px(theme.gap)
+            .px(theme.gap_small)
             .py(theme.gap_small)
             .rounded(theme.radius_small)
             .cursor_pointer()

@@ -17,7 +17,7 @@ mod tests {
         assert_eq!(build_tracks().len(), 40);
         assert_eq!(build_albums().len(), 8);
         assert_eq!(build_artists().len(), 6);
-        assert_eq!(build_playlists().len(), 4);
+        assert_eq!(build_playlists().len(), 5);
     }
 
     #[test]

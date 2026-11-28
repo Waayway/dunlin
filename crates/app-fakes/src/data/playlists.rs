@@ -1,7 +1,7 @@
 use app_core::{ImageId, Playlist, PlaylistId, TrackId};
 
 /// (playlist id, name, track ids)
-const PLAYLISTS: [(&str, &str, &[&str]); 4] = [
+const PLAYLISTS: [(&str, &str, &[&str]); 5] = [
     (
         "playlist-late-shift-mix",
         "Late Shift Mix",
@@ -50,6 +50,17 @@ const PLAYLISTS: [(&str, &str, &[&str]); 4] = [
             "track-bluebird-lane-03",
             "track-paper-weather-03",
             "track-sundown-freight-03",
+        ],
+    ),
+    (
+        "playlist-clair-obscur",
+        // A real example the owner hit: long enough to overflow a 220px sidebar
+        // unless the row truncates it — see `components/sidebar.rs`.
+        "Clair obscur : Expedition 33 a painted Symphony",
+        &[
+            "track-amber-static-02",
+            "track-low-tide-radio-03",
+            "track-paper-weather-04",
         ],
     ),
 ];
