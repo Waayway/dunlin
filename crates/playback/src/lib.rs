@@ -1,0 +1,14 @@
+//! `app_core::Player` implemented over `audio-engine`: resolves streams through an
+//! injected `StreamResolver`, drives gapless prefetch and failed-track skip from the
+//! engine's own event stream, and reports finished listens through an injected
+//! `PlayReporter`. No TIDAL, no gpui — `dunlin` wires this to both.
+
+mod engine_player;
+mod events;
+mod load;
+mod prefetch;
+mod queue;
+mod source_factory;
+mod state_hub;
+
+pub use engine_player::EnginePlayer;

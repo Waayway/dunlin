@@ -49,6 +49,17 @@ impl Engine {
             None => Err(command),
         }
     }
+
+    /// A cloneable handle for sending commands from somewhere other than through `&self`
+    /// directly — e.g. a reactive thread watching this engine's own events, which must
+    /// not hold the `Engine` itself (or an `Arc` around it) for as long as it runs: that
+    /// would keep `Engine::drop`'s own `commands = None` from ever being the *last*
+    /// sender dropped, so its `handle.join()` would wait forever for a worker thread
+    /// whose command channel never disconnects. `None` only once the playback thread has
+    /// already exited (mirrors `send`).
+    pub fn command_sender(&self) -> Option<Sender<Command>> {
+        self.commands.clone()
+    }
 }
 
 impl Drop for Engine {

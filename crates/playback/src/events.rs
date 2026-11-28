@@ -1,0 +1,282 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender};
+use std::time::Duration;
+
+use app_core::{
+    BackgroundRuntime, BoxFuture, PlayReporter, PlaybackStatus, QualityPreference, StreamInfo,
+    StreamResolver, Track, TrackDuration,
+};
+use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
+
+use crate::load::{self, resolve_and_queue_next};
+use crate::prefetch;
+use crate::state_hub::{Inner, StateHub};
+
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Everything the event thread needs beyond the engine's own channels, bundled so
+/// passing it to a reactive background task (`spawn`) is one clone instead of four.
+#[derive(Clone)]
+pub(crate) struct Deps {
+    pub(crate) resolver: Arc<dyn StreamResolver>,
+    pub(crate) reporter: Arc<dyn PlayReporter>,
+    pub(crate) background: Arc<dyn BackgroundRuntime>,
+    pub(crate) preference: QualityPreference,
+}
+
+/// Drains the engine's event stream for as long as `shutdown` is unset, translating each
+/// `EngineEvent` into `StateHub` updates and reacting (gapless prefetch, failed-track
+/// skip, play reporting) as needed. A short poll interval (rather than a blocking `recv`)
+/// is what lets `EnginePlayer::drop` get this thread to exit promptly instead of only
+/// noticing a channel disconnect it may never see (see `engine_player.rs`'s field order
+/// and `Drop` impl for why the disconnect alone cannot be relied on).
+pub(crate) fn run(
+    events: EngineEvents,
+    hub: Arc<StateHub>,
+    sender: Sender<Command>,
+    deps: Deps,
+    shutdown: Arc<AtomicBool>,
+) {
+    while !shutdown.load(Ordering::Relaxed) {
+        match events.recv_timeout(POLL_INTERVAL) {
+            Ok(event) => handle_event(event, &hub, &sender, &deps),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command>, deps: &Deps) {
+    match event {
+        EngineEvent::StateChanged(state) => {
+            hub.mutate(|inner| inner.state.status = map_status(state));
+        }
+        EngineEvent::Position(position) => {
+            let position = TrackDuration::from(position);
+            let candidate = hub.mutate(|inner| {
+                credit_listen_time(inner, position);
+                inner.state.position = position;
+                prefetch_candidate(inner)
+            });
+            if let Some(next_track) = candidate {
+                spawn(
+                    hub.clone(),
+                    sender.clone(),
+                    deps.clone(),
+                    move |hub, sender, deps| {
+                        Box::pin(async move {
+                            if let Err(err) = resolve_and_queue_next(
+                                &hub,
+                                &sender,
+                                deps.resolver.as_ref(),
+                                deps.preference,
+                                next_track,
+                            )
+                            .await
+                            {
+                                // Not fatal: the current track keeps playing normally,
+                                // and the non-gapless fallback at `TrackEnded` (which
+                                // retries through `load::load_with_retry`) picks up the
+                                // slack once it naturally ends.
+                                tracing::warn!(%err, "gapless prefetch failed");
+                            }
+                        })
+                    },
+                );
+            }
+        }
+        EngineEvent::TrackEnded => {
+            let to_load = hub.mutate(|inner| {
+                let position = inner.state.position;
+                finish_current_listen(inner, position, deps.reporter.as_ref());
+                if inner.expecting_gapless_continue {
+                    None
+                } else {
+                    inner.queue.advance().cloned()
+                }
+            });
+            if let Some(next_track) = to_load {
+                spawn_load(hub.clone(), sender.clone(), deps.clone(), next_track);
+            }
+        }
+        EngineEvent::TrackStarted { .. } => {
+            hub.mutate(|inner| {
+                if inner.expecting_gapless_continue {
+                    inner.queue.advance();
+                    inner.expecting_gapless_continue = false;
+                    inner.prefetch_attempted_for_index = None;
+                    if let Some(resolved) = inner.pending_next.take() {
+                        inner.current_quality_codec = Some((resolved.quality, resolved.codec));
+                    }
+                }
+                inner.state.buffering = false;
+                inner.state.error = None;
+                inner.consecutive_failures = 0;
+                inner.last_credit_position = None;
+                start_new_listen_tracker(inner);
+                recompute_stream_info(inner);
+            });
+        }
+        EngineEvent::Error(message) => {
+            let to_load = hub.mutate(|inner| {
+                inner.state.buffering = false;
+                inner.state.error = Some(message.clone());
+                inner.consecutive_failures += 1;
+                let position = inner.state.position;
+                finish_current_listen(inner, position, deps.reporter.as_ref());
+                if inner.consecutive_failures >= load::MAX_CONSECUTIVE_FAILURES {
+                    None
+                } else {
+                    inner.queue.advance().cloned()
+                }
+            });
+            if let Some(next_track) = to_load {
+                spawn_load(hub.clone(), sender.clone(), deps.clone(), next_track);
+            }
+        }
+        EngineEvent::FormatChanged {
+            sample_rate,
+            bit_depth,
+            ..
+        } => {
+            hub.mutate(|inner| {
+                inner.current_format = Some((sample_rate, bit_depth));
+                inner.state.buffering = false;
+                recompute_stream_info(inner);
+            });
+        }
+    }
+}
+
+fn map_status(state: PlaybackState) -> PlaybackStatus {
+    match state {
+        PlaybackState::Playing => PlaybackStatus::Playing,
+        PlaybackState::Paused => PlaybackStatus::Paused,
+        PlaybackState::Stopped => PlaybackStatus::Stopped,
+    }
+}
+
+/// Credits time actually spent playing since the last tick — never a seek's jump (a seek
+/// clears `last_credit_position`, see `EnginePlayer::seek`) and never paused time (ticks
+/// stop arriving as fast while paused, and the status guard below also protects a tick
+/// that was already in flight when a pause took effect).
+fn credit_listen_time(inner: &mut Inner, position: TrackDuration) {
+    if inner.state.status != PlaybackStatus::Playing {
+        inner.last_credit_position = None;
+        return;
+    }
+    if let (Some(tracker), Some(last)) = (inner.listen_tracker.as_mut(), inner.last_credit_position)
+        && position >= last
+    {
+        tracker.credit_playback(TrackDuration::from_secs(
+            position.as_secs() - last.as_secs(),
+        ));
+    }
+    inner.last_credit_position = Some(position);
+}
+
+fn prefetch_candidate(inner: &mut Inner) -> Option<Track> {
+    if inner.expecting_gapless_continue {
+        return None;
+    }
+    let index = inner.queue.index()?;
+    if inner.prefetch_attempted_for_index == Some(index) {
+        return None;
+    }
+    let current = inner.queue.current()?;
+    if !prefetch::should_prefetch(inner.state.position.as_std(), current.duration.as_std()) {
+        return None;
+    }
+    let next = inner.queue.peek_next()?.clone();
+    inner.prefetch_attempted_for_index = Some(index);
+    Some(next)
+}
+
+pub(crate) fn finish_current_listen(
+    inner: &mut Inner,
+    end_position: TrackDuration,
+    reporter: &dyn PlayReporter,
+) {
+    if let Some(mut tracker) = inner.listen_tracker.take()
+        && let Some(listen) = tracker.finish(now_ms(), end_position)
+    {
+        reporter.report(listen);
+    }
+}
+
+fn start_new_listen_tracker(inner: &mut Inner) {
+    if let Some(track) = inner.queue.current() {
+        let quality = inner
+            .current_quality_codec
+            .as_ref()
+            .map(|(quality, _)| *quality)
+            .unwrap_or(track.quality);
+        inner.listen_tracker = Some(app_core::ListenTracker::start(
+            track.id.clone(),
+            inner.context.clone(),
+            quality,
+            track.duration,
+            now_ms(),
+        ));
+    }
+}
+
+fn recompute_stream_info(inner: &mut Inner) {
+    if let Some((quality, codec)) = inner.current_quality_codec.clone() {
+        let (sample_rate, bit_depth) = inner.current_format.unwrap_or((0, None));
+        inner.state.stream = Some(StreamInfo {
+            quality,
+            codec,
+            sample_rate: (sample_rate != 0).then_some(sample_rate),
+            bit_depth: bit_depth.and_then(|bits| u8::try_from(bits).ok()),
+        });
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Resolves and loads `track`, cascading through consecutive queue tracks on failure
+/// (`load::load_with_retry`) — the automatic path, for a natural non-gapless boundary or
+/// an engine-reported error; never used for an explicit `Player::next`/`previous`, which
+/// surfaces a single track's failure instead of cascading past it.
+fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Track) {
+    spawn(hub, sender, deps, move |hub, sender, deps| {
+        Box::pin(async move {
+            load::load_with_retry(
+                &hub,
+                &sender,
+                deps.resolver.as_ref(),
+                deps.preference,
+                track,
+            )
+            .await;
+        })
+    });
+}
+
+/// Runs `make_future` to completion on a dedicated native thread, driven through
+/// `deps.background` — needed because nothing else polls `BackgroundRuntime::run`'s
+/// returned future for work reactively triggered from this plain (non-async) event-loop
+/// thread, unlike `EnginePlayer`'s own `Player` methods, whose futures are polled by
+/// whatever called them (`app-ui`, via the same `services.background` path every other
+/// service call uses).
+fn spawn(
+    hub: Arc<StateHub>,
+    sender: Sender<Command>,
+    deps: Deps,
+    make_future: impl FnOnce(Arc<StateHub>, Sender<Command>, Deps) -> BoxFuture<'static, ()>
+    + Send
+    + 'static,
+) {
+    let background = deps.background.clone();
+    std::thread::spawn(move || {
+        let future = make_future(hub, sender, deps);
+        pollster::block_on(background.run(future));
+    });
+}
