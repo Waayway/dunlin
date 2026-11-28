@@ -67,14 +67,17 @@ impl StateHub {
 
     /// Mutates `Inner` and broadcasts the resulting `PlayerState` snapshot to every
     /// subscriber, dropping any whose receiver has gone away. Always re-syncs
-    /// `state.queue`/`state.queue_index` from `queue` first, so nothing that mutates the
-    /// internal `Queue` (`load_queue`, `next`, `previous`, the event thread's gapless/
+    /// `state.queue`/`state.queue_index`/`state.shuffle`/`state.repeat` from `queue`
+    /// first, so nothing that mutates the internal `Queue` (`load_queue`, `next`,
+    /// `previous`, the queue edits in `queue_ops`, the event thread's gapless/
     /// failed-track advances) has to remember to do it itself.
     pub(crate) fn mutate<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> R {
         let mut inner = self.lock();
         let result = f(&mut inner);
         inner.state.queue = inner.queue.tracks().to_vec();
         inner.state.queue_index = inner.queue.index();
+        inner.state.shuffle = inner.queue.shuffle();
+        inner.state.repeat = inner.queue.repeat();
         let snapshot = inner.state.clone();
         inner
             .subscribers

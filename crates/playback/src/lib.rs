@@ -8,6 +8,7 @@ mod events;
 mod load;
 mod prefetch;
 mod queue;
+mod queue_ops;
 mod source_factory;
 mod state_hub;
 

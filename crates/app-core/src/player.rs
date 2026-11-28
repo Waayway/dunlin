@@ -1,6 +1,8 @@
 use std::sync::mpsc::Receiver;
 
-use crate::{BoxFuture, CoreError, PlayContext, Quality, StreamInfo, Track, TrackDuration};
+use crate::{
+    BoxFuture, CoreError, PlayContext, Quality, RepeatMode, StreamInfo, Track, TrackDuration,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PlaybackStatus {
@@ -25,6 +27,10 @@ pub struct PlayerState {
     pub buffering: bool,
     /// The last transport/resolver/engine error, if any. Dismissible by the UI.
     pub error: Option<String>,
+    /// Whether `queue` is in a shuffled order. The order it was loaded in is kept
+    /// internally, so turning shuffle off restores it (see `Player::set_shuffle`).
+    pub shuffle: bool,
+    pub repeat: RepeatMode,
 }
 
 impl PlayerState {
@@ -45,6 +51,8 @@ impl Default for PlayerState {
             stream: None,
             buffering: false,
             error: None,
+            shuffle: false,
+            repeat: RepeatMode::default(),
         }
     }
 }
@@ -65,6 +73,27 @@ pub trait Player: Send + Sync {
     fn previous(&self) -> BoxFuture<'_, Result<(), CoreError>>;
     fn seek(&self, position: TrackDuration) -> BoxFuture<'_, Result<(), CoreError>>;
     fn set_volume(&self, volume: f32) -> BoxFuture<'_, Result<(), CoreError>>;
+
+    /// Inserts `tracks` directly after the current one. With an empty queue this
+    /// behaves like `load_queue` (the tracks become the queue and start playing),
+    /// since "play next" with nothing playing has no other sensible meaning.
+    fn enqueue_next(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Appends `tracks` to the end of the queue (same empty-queue behaviour as
+    /// `enqueue_next`).
+    fn enqueue_last(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Drops the queue entry at `index`; out-of-range indices are a no-op. Removing
+    /// the track that is playing moves playback onto whatever takes its place.
+    fn remove_from_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Reorders the queue, keeping playback on the same track it was on.
+    fn move_in_queue(&self, from: usize, to: usize) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Drops everything after the current track, which keeps playing.
+    fn clear_queue_after_current(&self) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Starts playing the queue entry at `index`; out-of-range indices are a no-op.
+    fn jump_to(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Shuffles the pending queue (the current track stays put, at the front of the
+    /// new order) or restores the order the queue was loaded in.
+    fn set_shuffle(&self, shuffle: bool) -> BoxFuture<'_, Result<(), CoreError>>;
+    fn set_repeat(&self, repeat: RepeatMode) -> BoxFuture<'_, Result<(), CoreError>>;
 
     /// A snapshot of the current state.
     fn state(&self) -> PlayerState;

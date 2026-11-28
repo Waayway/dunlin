@@ -1,5 +1,6 @@
 mod catalog;
 mod data;
+mod fake_queue;
 mod image_loader;
 mod library;
 mod play_reporter;

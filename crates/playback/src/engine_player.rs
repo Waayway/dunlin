@@ -6,14 +6,14 @@ use std::time::Duration;
 
 use app_core::{
     BackgroundRuntime, BoxFuture, CoreError, PlayContext, PlayReporter, Player, PlayerState,
-    QualityPreference, StreamResolver, Track, TrackDuration,
+    QualityPreference, RepeatMode, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine};
 use audio_engine::sink::AudioSink;
 
 use crate::events;
 use crate::load::resolve_and_load;
-use crate::queue::Queue;
+use crate::queue_ops::{self, Ops};
 use crate::state_hub::StateHub;
 
 /// A seek past this many seconds into the current track makes `previous()` restart it
@@ -94,6 +94,17 @@ impl EnginePlayer {
             .send(command)
             .map_err(|_| CoreError::Unavailable("the playback engine is not running".to_string()))
     }
+
+    /// The borrowed bundle every queue edit works through (`queue_ops`).
+    fn ops(&self) -> Ops<'_> {
+        Ops {
+            hub: &self.hub,
+            sender: &self.command_sender,
+            resolver: self.resolver.as_ref(),
+            reporter: self.reporter.as_ref(),
+            preference: self.preference,
+        }
+    }
 }
 
 impl Player for EnginePlayer {
@@ -104,10 +115,14 @@ impl Player for EnginePlayer {
         context: PlayContext,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
+            let seed = queue_ops::seed();
             let track = self.hub.mutate(|inner| {
                 let position = inner.state.position;
                 crate::events::finish_current_listen(inner, position, self.reporter.as_ref());
-                inner.queue = Queue::new(tracks, start_index);
+                // `load` keeps the shuffle setting and repeat mode: starting a new
+                // album with shuffle on shuffles that album rather than silently
+                // turning shuffle off.
+                inner.queue.load(tracks, start_index, seed);
                 inner.context = context;
                 inner.consecutive_failures = 0;
                 inner.prefetch_attempted_for_index = None;
@@ -156,7 +171,9 @@ impl Player for EnginePlayer {
     fn next(&self) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             let track = self.hub.mutate(|inner| {
-                let next = inner.queue.advance().cloned();
+                // An explicit skip, so `RepeatMode::One` must not replay the same
+                // track — see `Queue::skip_next`.
+                let next = inner.queue.skip_next().cloned();
                 if next.is_some() {
                     let position = inner.state.position;
                     crate::events::finish_current_listen(inner, position, self.reporter.as_ref());
@@ -234,6 +251,38 @@ impl Player for EnginePlayer {
         })
     }
 
+    fn enqueue_next(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().enqueue_next(tracks).await })
+    }
+
+    fn enqueue_last(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().enqueue_last(tracks).await })
+    }
+
+    fn remove_from_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().remove(index).await })
+    }
+
+    fn move_in_queue(&self, from: usize, to: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().move_in_queue(from, to).await })
+    }
+
+    fn clear_queue_after_current(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().clear_after_current().await })
+    }
+
+    fn jump_to(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().jump_to(index).await })
+    }
+
+    fn set_shuffle(&self, shuffle: bool) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().set_shuffle(shuffle).await })
+    }
+
+    fn set_repeat(&self, repeat: RepeatMode) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().set_repeat(repeat).await })
+    }
+
     fn state(&self) -> PlayerState {
         self.hub.snapshot()
     }
@@ -307,10 +356,12 @@ mod tests {
     }
 
     /// Resolves to a `file://` fixture registered with `with_fixture`, or `CoreError`
-    /// for anything else (standing in for a geo-blocked/unavailable track).
+    /// for anything else (standing in for a geo-blocked/unavailable track). Records
+    /// every id it was asked for, so a test can tell *which* track a prefetch went for.
     #[derive(Default)]
     struct FixtureResolver {
         fixtures: HashMap<String, String>,
+        resolved: Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     impl FixtureResolver {
@@ -318,6 +369,30 @@ mod tests {
             self.fixtures
                 .insert(id.to_string(), format!("file://{}", path.display()));
             self
+        }
+
+        fn resolved_log(&self) -> Arc<std::sync::Mutex<Vec<String>>> {
+            self.resolved.clone()
+        }
+    }
+
+    fn logged(log: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
+        match log.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    fn wait_for_resolve(log: &std::sync::Mutex<Vec<String>>, id: &str, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if logged(log).iter().any(|seen| seen == id) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -327,6 +402,10 @@ mod tests {
             track: TrackId,
             _preference: QualityPreference,
         ) -> BoxFuture<'_, Result<ResolvedStream, CoreError>> {
+            match self.resolved.lock() {
+                Ok(mut log) => log.push(track.as_str().to_string()),
+                Err(poisoned) => poisoned.into_inner().push(track.as_str().to_string()),
+            }
             let result = match self.fixtures.get(track.as_str()) {
                 Some(url) => Ok(ResolvedStream {
                     source: StreamSource::Url(url.clone()),
@@ -601,6 +680,265 @@ mod tests {
             "the unresolvable middle track should have been skipped automatically"
         );
         assert_eq!(state.status, PlaybackStatus::Playing);
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn enqueue_next_after_a_prefetch_redoes_it_for_the_new_next_track() {
+        let dir = fixture_dir("enqueue-next-reprefetch");
+        let path_a = dir.join("a.wav");
+        let path_b = dir.join("b.wav");
+        let path_c = dir.join("c.wav");
+        write_fixture(&path_a, 6.0, 440.0);
+        write_fixture(&path_b, 1.0, 660.0);
+        write_fixture(&path_c, 1.0, 880.0);
+
+        let sink = PacedSink::default();
+        let resolver = FixtureResolver::default()
+            .with_fixture("t1", &path_a)
+            .with_fixture("t2", &path_b)
+            .with_fixture("t3", &path_c);
+        let log = resolver.resolved_log();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            resolver,
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6), track("t2", 1)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        // A 6s track is inside the 10s-remaining prefetch window from its first
+        // position tick, so "t2" is pre-opened almost immediately.
+        assert!(
+            wait_for_resolve(&log, "t2", Duration::from_secs(4)),
+            "test setup: the gapless prefetch of t2 should have happened, saw {:?}",
+            logged(&log)
+        );
+
+        pollster::block_on(player.enqueue_next(vec![track("t3", 1)])).unwrap();
+        assert!(
+            wait_for_resolve(&log, "t3", Duration::from_secs(4)),
+            "enqueue-next must cancel the stale prefetch and redo it for t3, saw {:?}",
+            logged(&log)
+        );
+        let state = player.state();
+        assert_eq!(
+            state
+                .queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["t1", "t3", "t2"]
+        );
+        assert_eq!(state.queue_index, Some(0));
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn jump_to_starts_the_requested_queue_entry() {
+        let dir = fixture_dir("jump-to");
+        let path_a = dir.join("a.wav");
+        let path_c = dir.join("c.wav");
+        write_fixture(&path_a, 6.0, 440.0);
+        write_fixture(&path_c, 6.0, 880.0);
+
+        let sink = PacedSink::default();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default()
+                .with_fixture("t1", &path_a)
+                .with_fixture("t3", &path_c),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6), track("t2", 6), track("t3", 6)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+
+        pollster::block_on(player.jump_to(2)).unwrap();
+        let state = wait_until(&player, Duration::from_secs(3), |s| {
+            s.queue_index == Some(2)
+        });
+        assert_eq!(state.queue_index, Some(2));
+        assert_eq!(state.status, PlaybackStatus::Playing);
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn removing_the_playing_track_moves_onto_the_one_after_it() {
+        let dir = fixture_dir("remove-current");
+        let path_a = dir.join("a.wav");
+        let path_b = dir.join("b.wav");
+        write_fixture(&path_a, 6.0, 440.0);
+        write_fixture(&path_b, 6.0, 660.0);
+
+        let sink = PacedSink::default();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default()
+                .with_fixture("t1", &path_a)
+                .with_fixture("t2", &path_b),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6), track("t2", 6)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+
+        pollster::block_on(player.remove_from_queue(0)).unwrap();
+        let state = wait_until(&player, Duration::from_secs(3), |s| s.queue.len() == 1);
+        assert_eq!(
+            state
+                .queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["t2"]
+        );
+        assert_eq!(state.queue_index, Some(0));
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn removing_the_only_track_stops_and_empties_the_state() {
+        let dir = fixture_dir("remove-only");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 6.0, 440.0);
+
+        let sink = PacedSink::default();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+        );
+
+        pollster::block_on(player.load_queue(vec![track("t1", 6)], 0, PlayContext::None)).unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+
+        pollster::block_on(player.remove_from_queue(0)).unwrap();
+        let state = player.state();
+        assert!(state.queue.is_empty());
+        assert_eq!(state.queue_index, None);
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn shuffle_and_repeat_are_visible_in_the_player_state_and_survive_a_new_queue() {
+        let dir = fixture_dir("shuffle-repeat-state");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 6.0, 440.0);
+
+        let sink = PacedSink::default();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6), track("t2", 6), track("t3", 6)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        pollster::block_on(player.set_shuffle(true)).unwrap();
+        pollster::block_on(player.set_repeat(RepeatMode::All)).unwrap();
+
+        let state = player.state();
+        assert!(state.shuffle);
+        assert_eq!(state.repeat, RepeatMode::All);
+        assert_eq!(
+            state.current_track().map(|t| t.id.as_str().to_string()),
+            Some("t1".to_string()),
+            "shuffling must leave the playing track in place"
+        );
+
+        pollster::block_on(player.load_queue(vec![track("t1", 6)], 0, PlayContext::None)).unwrap();
+        let state = player.state();
+        assert!(state.shuffle, "shuffle must survive loading a new queue");
+        assert_eq!(state.repeat, RepeatMode::All);
+
+        pollster::block_on(player.set_shuffle(false)).unwrap();
+        assert!(!player.state().shuffle);
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn clear_queue_after_current_leaves_only_the_playing_track() {
+        let dir = fixture_dir("clear-after-current");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 6.0, 440.0);
+
+        let sink = PacedSink::default();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6), track("t2", 6), track("t3", 6)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        pollster::block_on(player.clear_queue_after_current()).unwrap();
+
+        let state = player.state();
+        assert_eq!(state.queue.len(), 1);
+        assert_eq!(state.queue_index, Some(0));
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn moving_a_queue_entry_keeps_playback_on_the_same_track() {
+        let dir = fixture_dir("move-in-queue");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 6.0, 440.0);
+
+        let sink = PacedSink::default();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 6), track("t2", 6), track("t3", 6)],
+            0,
+            PlayContext::None,
+        ))
+        .unwrap();
+        pollster::block_on(player.move_in_queue(0, 2)).unwrap();
+
+        let state = player.state();
+        assert_eq!(
+            state
+                .queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["t2", "t3", "t1"]
+        );
+        assert_eq!(state.queue_index, Some(2));
 
         cleanup(&dir);
     }
