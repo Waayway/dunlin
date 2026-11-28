@@ -200,6 +200,7 @@ impl Catalog for TidalCatalog {
             }
             tracks.truncate(PAGE_CAP);
             playlist.track_ids = tracks.iter().map(|track| track.id.clone()).collect();
+            playlist.creator = self.handle.resolve_creator_name(response.creator.id).await;
 
             Ok(PlaylistDetail { playlist, tracks })
         })

@@ -6,3 +6,4 @@ pub mod playlist;
 pub mod quality;
 pub mod search;
 pub mod track;
+pub mod user;
