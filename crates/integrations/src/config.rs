@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::lastfm::LastfmConfig;
 use crate::listenbrainz::ListenBrainzConfig;
 use crate::mpris::MprisConfig;
 use crate::scrobble::ScrobbleConfig;
@@ -14,6 +15,7 @@ pub struct IntegrationsConfig {
     /// Shared by every scrobbling service: queue size and retry policy.
     pub scrobble: ScrobbleConfig,
     pub listenbrainz: ListenBrainzConfig,
+    pub lastfm: LastfmConfig,
 }
 
 #[cfg(test)]

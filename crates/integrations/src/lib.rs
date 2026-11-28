@@ -13,6 +13,7 @@ mod config;
 mod error;
 #[cfg(test)]
 mod http_testing;
+pub mod lastfm;
 pub mod listenbrainz;
 pub mod mpris;
 pub mod scrobble;

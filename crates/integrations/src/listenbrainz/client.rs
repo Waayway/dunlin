@@ -166,7 +166,7 @@ mod tests {
         ListenBrainzConfig {
             enabled: true,
             base_url: server.base_url().to_string(),
-            timeout_secs: 1,
+            timeout_secs: 5,
         }
     }
 
@@ -290,8 +290,12 @@ mod tests {
 
     #[test]
     fn a_timeout_is_transient() {
-        let server = FakeServer::start(vec![Canned::ok("{}").after(Duration::from_secs(3))]);
-        let client = client(&server);
+        let server = FakeServer::start(vec![Canned::ok("{}").after(Duration::from_secs(5))]);
+        let config = ListenBrainzConfig {
+            timeout_secs: 1,
+            ..config(&server)
+        };
+        let client = ListenBrainzClient::new(&config, "a-user-token").unwrap();
         let err = client.submit(&[listen()]).unwrap_err();
         assert!(matches!(err, ScrobbleError::Transient(_)), "{err}");
     }
@@ -301,7 +305,7 @@ mod tests {
         // Port 1 on loopback: nothing listens there.
         let config = ListenBrainzConfig {
             base_url: "http://127.0.0.1:1".to_string(),
-            timeout_secs: 1,
+            timeout_secs: 5,
             enabled: true,
         };
         let client = ListenBrainzClient::new(&config, "token").unwrap();
