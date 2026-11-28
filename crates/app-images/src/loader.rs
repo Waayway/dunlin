@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use app_core::{BoxFuture, CoreError};
 use async_lock::Semaphore;
@@ -35,8 +36,20 @@ impl ImageLoader {
         }
     }
 
+    /// Timed `queued -> (fetched -> on disk ->) ready to show`, all at debug level
+    /// under this module's target (`app_images::loader`) — `RUST_LOG=app_images=debug`
+    /// shows the real numbers for a session. The fetched/on-disk pair only fires for a
+    /// caller that actually starts (or joins) a fetch; a cache hit skips straight from
+    /// queued to ready.
     async fn ensure_cached_inner(&self, url: String) -> FetchResult {
+        let queued_at = Instant::now();
+        tracing::debug!(url = %url, "image queued");
         if let Some(path) = self.cache.get(&url) {
+            tracing::debug!(
+                url = %url,
+                elapsed_ms = queued_at.elapsed().as_millis(),
+                "image ready to show (already on disk)"
+            );
             return Ok(path);
         }
 
@@ -49,6 +62,13 @@ impl ImageLoader {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&url);
+        if result.is_ok() {
+            tracing::debug!(
+                url = %url,
+                elapsed_ms = queued_at.elapsed().as_millis(),
+                "image ready to show"
+            );
+        }
         result
     }
 
@@ -62,12 +82,31 @@ impl ImageLoader {
         let cache = self.cache.clone();
         let concurrency = self.concurrency.clone();
         let url_for_task = url.clone();
+        let queued_at = Instant::now();
         let task: BoxFuture<'static, FetchResult> = Box::pin(async move {
             let _permit = concurrency.acquire_arc().await;
+            let fetch_started = Instant::now();
+            tracing::debug!(
+                url = %url_for_task,
+                waited_for_slot_ms = queued_at.elapsed().as_millis(),
+                "image fetch started"
+            );
             let bytes = fetch.fetch(url_for_task.clone()).await?;
-            cache
+            tracing::debug!(
+                url = %url_for_task,
+                fetch_ms = fetch_started.elapsed().as_millis(),
+                bytes = bytes.len(),
+                "image fetched"
+            );
+            let path = cache
                 .put(&url_for_task, &bytes)
-                .map_err(|err| LoaderError::Cache(err.to_string()))
+                .map_err(|err| LoaderError::Cache(err.to_string()))?;
+            tracing::debug!(
+                url = %url_for_task,
+                total_ms = queued_at.elapsed().as_millis(),
+                "image on disk"
+            );
+            Ok(path)
         });
         let shared = task.shared();
         inflight.insert(url, shared.clone());

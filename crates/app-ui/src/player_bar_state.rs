@@ -1,4 +1,4 @@
-use app_core::{PlaybackStatus, PlayerState, RepeatMode, TrackDuration};
+use app_core::{ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration};
 
 /// What the player bar shows, derived from a `PlayerState` snapshot.
 #[derive(Debug, Clone, PartialEq)]
@@ -6,6 +6,10 @@ pub struct PlayerBarViewModel {
     pub has_track: bool,
     pub title: String,
     pub artist: String,
+    /// The playing track's cover, for the same `Cover` component every other page uses
+    /// — `None` shows the gradient placeholder, same as a track with no cover anywhere
+    /// else in the app.
+    pub cover: Option<ImageId>,
     pub is_playing: bool,
     pub position_label: String,
     pub duration_label: String,
@@ -34,6 +38,7 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
                 has_track: true,
                 title: track.title.clone(),
                 artist: track.artist_name.clone(),
+                cover: track.cover.clone(),
                 is_playing: state.status == PlaybackStatus::Playing,
                 position_label: state.position.to_string(),
                 duration_label: track.duration.to_string(),
@@ -51,6 +56,7 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
             has_track: false,
             title: "Nothing playing".to_string(),
             artist: String::new(),
+            cover: None,
             is_playing: false,
             position_label: TrackDuration::ZERO.to_string(),
             duration_label: TrackDuration::ZERO.to_string(),

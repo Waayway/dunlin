@@ -9,7 +9,6 @@ use gpui::{
 
 use crate::app::AppShell;
 use crate::components::badges::quality_badge;
-use crate::components::cover::gradient_cover;
 use crate::nav::{NavAction, Route};
 use crate::player_bar_state::{self, PlayerBarAction};
 use crate::theme::Theme;
@@ -38,6 +37,9 @@ impl AppShell {
         } else {
             "placeholder".to_string()
         };
+        // The same `Cover` component every track row/card uses — real art once cached,
+        // the usual gradient placeholder until then or with nothing playing.
+        let cover = self.cover(theme, &cover_seed, vm.cover.as_ref(), px(56.0), cx);
         let visible_error = vm
             .error
             .as_ref()
@@ -63,13 +65,7 @@ impl AppShell {
                     .items_center()
                     .gap(theme.gap)
                     .px(theme.padding)
-                    .child(
-                        div()
-                            .w(px(56.0))
-                            .h(px(56.0))
-                            .rounded(theme.radius_small)
-                            .bg(gradient_cover(&cover_seed)),
-                    )
+                    .child(cover)
                     .child(
                         div()
                             .flex()

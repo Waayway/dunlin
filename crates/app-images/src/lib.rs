@@ -1,4 +1,6 @@
 mod clock;
+#[cfg(test)]
+mod concurrency_bench;
 mod disk_cache;
 mod error;
 mod http_fetch;
@@ -35,7 +37,14 @@ impl app_core::ImageLoader for NullImageLoader {
 pub const DEFAULT_ALLOWED_HOST: &str = "resources.tidal.com";
 
 const DEFAULT_MAX_CACHE_BYTES: u64 = 500 * 1024 * 1024;
-const DEFAULT_MAX_CONCURRENT_FETCHES: usize = 4;
+/// `concurrency_bench::concurrency_scaling_benchmark` measured request throughput
+/// scaling roughly linearly from 4 through 16 concurrent fetches against a CDN-like
+/// 50ms-per-request server (no plateau observed yet at 16) — see the phase-5a report
+/// for the real numbers. 10 sits in the middle of that benchmark's useful range: a
+/// large jump from the previous default of 4 (which seriously under-used a fast
+/// connection) without opening so many simultaneous connections that a real,
+/// possibly-throttling CDN or a modest uplink becomes the next bottleneck instead.
+const DEFAULT_MAX_CONCURRENT_FETCHES: usize = 10;
 
 /// Production entry point: `ReqwestFetch` restricted to `resources.tidal.com`, an
 /// on-disk LRU cache under the platform cache dir (`directories::ProjectDirs`, same
