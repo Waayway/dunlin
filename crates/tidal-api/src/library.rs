@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use app_core::{Album, Artist, BoxFuture, CoreError, Library, Playlist, Track, TrackId};
+use app_core::{
+    Album, AlbumId, Artist, ArtistId, BoxFuture, CoreError, Library, Playlist, PlaylistId, Track,
+    TrackId,
+};
 use tidlers::client::models::ResourceType;
 
 use crate::client_handle::ClientHandle;
@@ -165,6 +168,108 @@ impl Library for TidalLibrary {
                     async move {
                         client
                             .remove_from_favorites(ResourceType::Tracks, track_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn add_favorite_album(&self, id: AlbumId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let album_id = id.as_str().to_string();
+            tracing::info!(album_id = %album_id, "tidal add_to_favorites album");
+            self.handle
+                .call(|client| {
+                    let album_id = album_id.clone();
+                    async move {
+                        client
+                            .add_to_favorites(ResourceType::Albums, album_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn remove_favorite_album(&self, id: AlbumId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let album_id = id.as_str().to_string();
+            tracing::info!(album_id = %album_id, "tidal remove_from_favorites album");
+            self.handle
+                .call(|client| {
+                    let album_id = album_id.clone();
+                    async move {
+                        client
+                            .remove_from_favorites(ResourceType::Albums, album_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn add_favorite_artist(&self, id: ArtistId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let artist_id = id.as_str().to_string();
+            tracing::info!(artist_id = %artist_id, "tidal add_to_favorites artist");
+            self.handle
+                .call(|client| {
+                    let artist_id = artist_id.clone();
+                    async move {
+                        client
+                            .add_to_favorites(ResourceType::Artists, artist_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn remove_favorite_artist(&self, id: ArtistId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let artist_id = id.as_str().to_string();
+            tracing::info!(artist_id = %artist_id, "tidal remove_from_favorites artist");
+            self.handle
+                .call(|client| {
+                    let artist_id = artist_id.clone();
+                    async move {
+                        client
+                            .remove_from_favorites(ResourceType::Artists, artist_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn add_favorite_playlist(&self, id: PlaylistId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let playlist_id = id.as_str().to_string();
+            tracing::info!(playlist_id = %playlist_id, "tidal add_to_favorites playlist");
+            self.handle
+                .call(|client| {
+                    let playlist_id = playlist_id.clone();
+                    async move {
+                        client
+                            .add_to_favorites(ResourceType::Playlists, playlist_id)
+                            .await
+                    }
+                })
+                .await
+        })
+    }
+
+    fn remove_favorite_playlist(&self, id: PlaylistId) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let playlist_id = id.as_str().to_string();
+            tracing::info!(playlist_id = %playlist_id, "tidal remove_from_favorites playlist");
+            self.handle
+                .call(|client| {
+                    let playlist_id = playlist_id.clone();
+                    async move {
+                        client
+                            .remove_from_favorites(ResourceType::Playlists, playlist_id)
                             .await
                     }
                 })

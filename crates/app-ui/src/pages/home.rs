@@ -142,7 +142,7 @@ impl AppShell {
             .child(artist)
     }
 
-    fn playlist_card(
+    pub(crate) fn playlist_card(
         &mut self,
         theme: &Theme,
         playlist: Playlist,

@@ -64,6 +64,7 @@ impl AppShell {
             detail.album.artist_name.clone().into(),
             cx,
         );
+        let favorite = self.favorite_album_button(theme, &detail.album.id, cx);
 
         div()
             .flex()
@@ -94,7 +95,8 @@ impl AppShell {
                                     )
                                     .when(detail.album.explicit, |row| {
                                         row.child(explicit_badge(theme))
-                                    }),
+                                    })
+                                    .child(favorite),
                             )
                             .child(artist)
                             .child(div().text_color(theme.text_muted).child(

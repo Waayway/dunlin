@@ -37,6 +37,7 @@ impl AppShell {
                     .into_any_element(),
             )
         };
+        let favorite = self.favorite_track_button(theme, &track.id, cx);
         div()
             .id(id)
             .h(theme.row_height)
@@ -85,6 +86,7 @@ impl AppShell {
                             }),
                     ),
             )
+            .child(favorite)
             .child(quality_badge(theme, track.quality.badge_label()))
             .child(
                 div()

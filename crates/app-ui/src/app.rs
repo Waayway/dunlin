@@ -12,10 +12,11 @@ use gpui::{
     NavigationDirection, Render, Styled, Window, div, prelude::*,
 };
 
+use crate::components::favorites::FavoriteIds;
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
-use crate::pages::collection::CollectionData;
+use crate::pages::collection::{CollectionData, CollectionTab};
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
 use crate::theme::Theme;
 
@@ -37,9 +38,12 @@ pub struct AppShell {
     pub(crate) current_artist: Loadable<ArtistDetail>,
     pub(crate) current_playlist: Loadable<PlaylistDetail>,
     pub(crate) collection: Loadable<CollectionData>,
+    pub(crate) collection_tab: CollectionTab,
     pub(crate) login_redirect_input: String,
     pub(crate) login_redirect_focus: FocusHandle,
     pub(crate) cover_cache: HashMap<String, Loadable<PathBuf>>,
+    pub(crate) favorite_ids: Loadable<FavoriteIds>,
+    pub(crate) favorite_error: Option<String>,
 }
 
 impl AppShell {
@@ -58,9 +62,12 @@ impl AppShell {
             current_artist: Loadable::NotRequested,
             current_playlist: Loadable::NotRequested,
             collection: Loadable::NotRequested,
+            collection_tab: CollectionTab::default(),
             login_redirect_input: String::new(),
             login_redirect_focus: cx.focus_handle(),
             cover_cache: HashMap::new(),
+            favorite_ids: Loadable::NotRequested,
+            favorite_error: None,
         }
     }
 
@@ -396,6 +403,14 @@ impl Render for AppShell {
         if !matches!(self.services.session.state(), LoginState::LoggedIn { .. }) {
             return self.render_login(&theme, window, cx).into_any_element();
         }
+        self.ensure_favorites_loaded(cx);
+        let favorite_error = self.favorite_error.clone().map(|message| {
+            div()
+                .px(theme.padding)
+                .pt(theme.gap_small)
+                .text_color(theme.danger)
+                .child(format!("Error: {message}"))
+        });
         div()
             .id("app-shell")
             .track_focus(&self.root_focus)
@@ -420,6 +435,7 @@ impl Render for AppShell {
             .flex_col()
             .bg(theme.background)
             .text_color(theme.text)
+            .children(favorite_error)
             .child(
                 div()
                     .flex()

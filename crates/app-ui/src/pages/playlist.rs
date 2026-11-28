@@ -63,6 +63,7 @@ impl AppShell {
         for (index, track) in tracks.iter().enumerate() {
             track_rows.push(self.track_row(theme, track, tracks.clone(), index, cx));
         }
+        let favorite = self.favorite_playlist_button(theme, &detail.playlist.id, cx);
 
         div()
             .flex()
@@ -82,8 +83,16 @@ impl AppShell {
                             .gap(theme.gap_small)
                             .child(
                                 div()
-                                    .text_color(theme.text)
-                                    .child(detail.playlist.name.clone()),
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(theme.gap_small)
+                                    .child(
+                                        div()
+                                            .text_color(theme.text)
+                                            .child(detail.playlist.name.clone()),
+                                    )
+                                    .child(favorite),
                             )
                             .child(
                                 div()

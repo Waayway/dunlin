@@ -67,6 +67,7 @@ impl AppShell {
         for album in detail.albums {
             album_cards.push(self.album_card(theme, album, cx));
         }
+        let favorite = self.favorite_artist_button(theme, &detail.artist.id, cx);
 
         div()
             .flex()
@@ -81,8 +82,16 @@ impl AppShell {
                     .child(picture)
                     .child(
                         div()
-                            .text_color(theme.text)
-                            .child(detail.artist.name.clone()),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap_small)
+                            .child(
+                                div()
+                                    .text_color(theme.text)
+                                    .child(detail.artist.name.clone()),
+                            )
+                            .child(favorite),
                     ),
             )
             .when(!track_rows.is_empty(), |column| {
