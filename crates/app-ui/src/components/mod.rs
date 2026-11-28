@@ -7,4 +7,5 @@ pub mod links;
 pub mod player_bar;
 pub mod sidebar;
 pub mod status;
+pub mod text_input;
 pub mod track_row;

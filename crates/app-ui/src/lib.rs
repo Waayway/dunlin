@@ -1,12 +1,12 @@
 pub mod app;
 pub mod components;
 mod dispatch;
+mod inputs;
 pub mod loadable;
 pub mod login_action;
 pub mod menu_state;
 pub mod nav;
 pub mod pages;
-pub mod paste;
 pub mod player_bar_state;
 mod player_watch;
 mod playlist_edit;

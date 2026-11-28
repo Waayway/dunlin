@@ -14,11 +14,11 @@ use gpui::{
 
 use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
+use crate::inputs::ShellInputs;
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
 use crate::pages::collection::{CollectionData, CollectionTab};
-use crate::paste;
 use crate::player_bar_state::PlayerBarAction;
 use crate::player_watch;
 use crate::playlist_edit::NewPlaylistDraft;
@@ -37,8 +37,8 @@ pub struct AppShell {
     pub(crate) services: Services,
     pub(crate) home: Loadable<Vec<HomeSection>>,
     pub(crate) playlists: Loadable<Vec<Playlist>>,
-    pub(crate) search_query: String,
-    pub(crate) search_focus: FocusHandle,
+    /// The shell's three text boxes, all the same `TextInput` component.
+    pub(crate) inputs: ShellInputs,
     pub(crate) search_results: Loadable<SearchResults>,
     pub(crate) search_generation: u64,
     pub(crate) current_album: Loadable<AlbumDetail>,
@@ -46,8 +46,6 @@ pub struct AppShell {
     pub(crate) current_playlist: Loadable<PlaylistDetail>,
     pub(crate) collection: Loadable<CollectionData>,
     pub(crate) collection_tab: CollectionTab,
-    pub(crate) login_redirect_input: String,
-    pub(crate) login_redirect_focus: FocusHandle,
     /// The last player error the user dismissed, so it stays hidden until a *different*
     /// error (or none) replaces it — `Player` itself has no "clear the error" method, and
     /// dismissing is a UI-local concern, not a transport action.
@@ -58,7 +56,6 @@ pub struct AppShell {
     /// The open context menu, if any (`components/context_menu.rs`).
     pub(crate) menu: Option<OpenMenu>,
     pub(crate) new_playlist: Option<NewPlaylistDraft>,
-    pub(crate) new_playlist_focus: FocusHandle,
     /// The playlist a delete has been asked for but not yet confirmed.
     pub(crate) pending_delete: Option<app_core::PlaylistId>,
     pub(crate) playlist_error: Option<String>,
@@ -73,8 +70,7 @@ impl AppShell {
             services,
             home: Loadable::NotRequested,
             playlists: Loadable::NotRequested,
-            search_query: String::new(),
-            search_focus: cx.focus_handle(),
+            inputs: ShellInputs::new(cx),
             search_results: Loadable::NotRequested,
             search_generation: 0,
             current_album: Loadable::NotRequested,
@@ -82,15 +78,12 @@ impl AppShell {
             current_playlist: Loadable::NotRequested,
             collection: Loadable::NotRequested,
             collection_tab: CollectionTab::default(),
-            login_redirect_input: String::new(),
-            login_redirect_focus: cx.focus_handle(),
             player_error_dismissed: None,
             cover_cache: HashMap::new(),
             favorite_ids: Loadable::NotRequested,
             favorite_error: None,
             menu: None,
             new_playlist: None,
-            new_playlist_focus: cx.focus_handle(),
             pending_delete: None,
             playlist_error: None,
         }
@@ -182,37 +175,6 @@ impl AppShell {
         );
     }
 
-    pub(crate) fn handle_search_key(
-        &mut self,
-        event: &KeyDownEvent,
-        clipboard: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        if paste::apply_key(&mut self.search_query, &event.keystroke, clipboard)
-            == paste::TextKey::Cancel
-        {
-            self.search_query.clear();
-        }
-        self.trigger_search(cx);
-    }
-
-    /// The new-playlist dialog's name box: Enter creates, Escape closes.
-    pub(crate) fn handle_new_playlist_key(
-        &mut self,
-        event: &KeyDownEvent,
-        clipboard: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(draft) = self.new_playlist.as_mut() else {
-            return;
-        };
-        match paste::apply_key(&mut draft.title, &event.keystroke, clipboard) {
-            paste::TextKey::Submit => self.submit_new_playlist(cx),
-            paste::TextKey::Cancel => self.cancel_new_playlist(cx),
-            paste::TextKey::Changed | paste::TextKey::Ignored => cx.notify(),
-        }
-    }
-
     /// Debounces ~250ms after the last keystroke before calling `Catalog::search`,
     /// and ignores the response if a newer search started in the meantime (a
     /// `search_generation` counter bumped on every keystroke, captured here and
@@ -220,7 +182,7 @@ impl AppShell {
     pub(crate) fn trigger_search(&mut self, cx: &mut Context<Self>) {
         self.search_generation += 1;
         let generation = self.search_generation;
-        let query = self.search_query.trim().to_string();
+        let query = self.inputs.search_query(cx);
         if query.is_empty() {
             self.search_results = Loadable::NotRequested;
             return;
@@ -260,18 +222,6 @@ impl AppShell {
         .detach();
     }
 
-    pub(crate) fn handle_redirect_url_key(
-        &mut self,
-        event: &KeyDownEvent,
-        clipboard: Option<String>,
-    ) {
-        if paste::apply_key(&mut self.login_redirect_input, &event.keystroke, clipboard)
-            == paste::TextKey::Cancel
-        {
-            self.login_redirect_input.clear();
-        }
-    }
-
     /// Dispatches a login intent as a sequence of `Session` steps, run on
     /// `services.background` (a real async runtime in real mode, immediate in `--fake`
     /// mode) and notifying after each step so the screen updates as soon as it can — e.g.
@@ -300,8 +250,9 @@ impl AppShell {
                 },
             ],
             LoginAction::SubmitRedirectUrl => {
-                let url = self.login_redirect_input.clone();
-                self.login_redirect_input.clear();
+                let input = self.inputs.login_redirect.clone();
+                let url = input.read(cx).text().trim().to_string();
+                input.update(cx, |input, cx| input.clear(cx));
                 vec![Box::pin(async move {
                     let _ = session.finish_login(url).await;
                 })]
@@ -315,12 +266,6 @@ impl AppShell {
         self.run_background_steps(steps, cx);
     }
 
-    /// Whether a text box currently has the focus, so the plain-letter and arrow
-    /// shortcuts below stay out of the way of typing.
-    fn typing(&self, window: &Window) -> bool {
-        self.search_focus.is_focused(window) || self.login_redirect_focus.is_focused(window)
-    }
-
     fn handle_global_key(
         &mut self,
         event: &KeyDownEvent,
@@ -328,11 +273,12 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.keystroke.modifiers;
-        let typing = self.typing(window);
+        // Plain-letter and arrow shortcuts stay out of the way of typing.
+        let typing = self.inputs.typing(window, cx);
         match event.keystroke.key.as_str() {
             "f" if modifiers.control => {
                 self.navigate(NavAction::GoSearch, cx);
-                self.search_focus.focus(window, cx);
+                self.inputs.search.read(cx).focus_handle().focus(window, cx);
             }
             "q" if modifiers.control => {
                 self.navigate(NavAction::GoQueue, cx);
@@ -362,15 +308,10 @@ impl AppShell {
         }
     }
 
-    fn render_content(
-        &mut self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_content(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         match self.route().clone() {
             Route::Home => self.render_home(theme, cx).into_any_element(),
-            Route::Search => self.render_search(theme, window, cx).into_any_element(),
+            Route::Search => self.render_search(theme, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
@@ -390,7 +331,7 @@ impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         if !matches!(self.services.session.state(), LoginState::LoggedIn { .. }) {
-            return self.render_login(&theme, window, cx).into_any_element();
+            return self.render_login(&theme, cx).into_any_element();
         }
         self.ensure_favorites_loaded(cx);
         // Favorite and playlist-write failures share one error line: both are
@@ -448,7 +389,7 @@ impl Render for AppShell {
                             .id("content-area")
                             .flex_1()
                             .overflow_y_scroll()
-                            .child(self.render_content(&theme, window, cx)),
+                            .child(self.render_content(&theme, cx)),
                     ),
             )
             .child(self.render_player_bar(&theme, cx))

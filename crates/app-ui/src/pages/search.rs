@@ -1,4 +1,4 @@
-use gpui::{AnyElement, Context, IntoElement, KeyDownEvent, Styled, Window, div, prelude::*};
+use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
@@ -9,10 +9,11 @@ impl AppShell {
     pub(crate) fn render_search(
         &mut self,
         theme: &Theme,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let input = self.search_input(theme, window, cx);
+        // The shared `TextInput`: it owns the caret, the selection and the clipboard,
+        // and `ShellInputs` already wired its `Changed` to the debounced search.
+        let input = self.inputs.search.clone();
 
         let body: AnyElement = match self.search_results.clone() {
             Loadable::NotRequested => {
@@ -98,51 +99,5 @@ impl AppShell {
             .p(theme.padding)
             .child(input)
             .child(body)
-    }
-
-    fn search_input(
-        &mut self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let has_query = !self.search_query.is_empty();
-        let display = if has_query {
-            format!("{}▏", self.search_query)
-        } else {
-            "Search tracks, albums, artists…".to_string()
-        };
-        let focused = self.search_focus.is_focused(window);
-        div()
-            .id("search-input")
-            .track_focus(&self.search_focus)
-            .w_full()
-            .px(theme.gap)
-            .py(theme.gap_small)
-            .rounded(theme.radius_small)
-            .bg(theme.surface)
-            .border_1()
-            .border_color(if focused {
-                theme.border_focus
-            } else {
-                theme.border
-            })
-            .text_color(if has_query {
-                theme.text
-            } else {
-                theme.text_muted
-            })
-            .on_click(cx.listener(|this, _event, window, cx| {
-                this.search_focus.focus(window, cx);
-            }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                let clipboard = crate::paste::is_paste(&event.keystroke)
-                    .then(|| cx.read_from_clipboard().and_then(|item| item.text()))
-                    .flatten();
-                this.handle_search_key(event, clipboard, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }))
-            .child(display)
     }
 }

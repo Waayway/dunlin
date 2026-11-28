@@ -309,10 +309,12 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "app-settings",
  "futures-channel",
  "futures-util",
  "gpui-unofficial",
  "pollster",
+ "unicode-segmentation",
 ]
 
 [[package]]

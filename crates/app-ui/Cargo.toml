@@ -10,12 +10,14 @@ workspace = true
 
 [dependencies]
 app-core = { path = "../app-core" }
+app-settings = { path = "../app-settings" }
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false, features = [
     "std",
 ] }
 gpui = { package = "gpui-unofficial", version = "1.28" }
 pollster = "0.4"
+unicode-segmentation = "1"
 
 [dev-dependencies]
 app-fakes = { path = "../app-fakes" }
