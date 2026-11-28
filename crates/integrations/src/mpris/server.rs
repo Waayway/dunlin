@@ -8,8 +8,8 @@ use app_core::{Player, PlayerState};
 use mpris_server::zbus::{self, block_on};
 use mpris_server::{Server, Signal};
 
+use crate::mpris::MprisConfig;
 use crate::mpris::art::ArtUrlSource;
-use crate::mpris::config::MprisConfig;
 use crate::mpris::diff::{changed_properties, seeked};
 use crate::mpris::error::MprisError;
 use crate::mpris::iface::MprisPlayer;

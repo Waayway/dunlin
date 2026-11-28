@@ -7,14 +7,13 @@
 
 mod activity;
 mod backend;
-mod config;
 mod discord;
 mod error;
 mod service;
 
 pub use activity::{PresenceActivity, PresenceUpdate, Timestamps, activity};
 pub use backend::PresenceBackend;
-pub use config::{PresenceConfig, TimestampMode};
 pub use discord::{DiscordBackend, app_id_from_env};
 pub use error::PresenceError;
+pub use integration_config::{PresenceConfig, TimestampMode};
 pub use service::{PresenceHandle, PresenceService, start};

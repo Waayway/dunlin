@@ -25,4 +25,14 @@ pub trait ImageLoader: Send + Sync {
     fn clear_cache(&self) -> Result<(), CoreError> {
         Ok(())
     }
+
+    /// The local file for `url` **if it is already cached**, without fetching anything.
+    ///
+    /// Synchronous and cheap on purpose: the caller is a desktop integration handing a
+    /// `file://` URL to a media widget off the UI thread (see `integrations`'
+    /// `ArtUrlSource`), which cannot await and must not trigger a download. `None` means
+    /// "not cached", and the caller then falls back to the remote URL.
+    fn cached_path(&self, _url: &str) -> Option<PathBuf> {
+        None
+    }
 }

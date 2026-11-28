@@ -1,4 +1,8 @@
+mod art_urls;
+mod integrations_runtime;
+mod secret_store;
 mod tokio_bridge;
+mod window_control;
 
 use std::sync::Arc;
 
@@ -9,6 +13,7 @@ use audio_engine::sink::CpalSink;
 use clap::Parser;
 use gpui::{App, AppContext, Application, Focusable, WindowOptions};
 use gpui_platform::current_platform;
+use integrations_runtime::IntegrationsRuntime;
 use tokio_bridge::TokioRuntimeBridge;
 
 /// `dunlin --fake` (default for screenshots) runs entirely on in-memory fakes: no
@@ -40,6 +45,12 @@ struct Cli {
     /// the player bar's buffering indicator.
     #[arg(long, hide = true)]
     fake_player_buffering: bool,
+    /// Fakes only: also start the desktop integrations (MPRIS, scrobbling, Discord
+    /// presence) against the fake player. Off by default, because a `--fake` run must not
+    /// claim the real app's bus name or send a fake listen to a real account; with the
+    /// flag the MPRIS bus name gets a `.fake` suffix for the same reason.
+    #[arg(long)]
+    fake_integrations: bool,
     /// Force a theme instead of following the system appearance: dark, light or
     /// system (default). Mainly for screenshots, where the headless display has no
     /// real desktop appearance setting to follow.
@@ -170,6 +181,57 @@ fn open_settings(fake: bool) -> Arc<SettingsHub> {
     }
 }
 
+/// What `--fake --fake-integrations` claims on the session bus, so a screenshot run can
+/// never take `org.mpris.MediaPlayer2.dunlin` away from a real instance of the app.
+const FAKE_BUS_SUFFIX: &str = "dunlin.fake";
+
+/// Starts the desktop integrations against the player that is actually playing.
+///
+/// Three modes: real (the OS keyring behind the two user secrets), `--fake
+/// --fake-integrations` (the fake player, an in-memory secret store and a different bus
+/// name, for manual tests and screenshots) and plain `--fake`, where nothing starts at
+/// all — a screenshot run must not touch the session bus, the keyring or the network.
+///
+/// Note what is *not* here: which integrations to start. That is
+/// `Settings::integrations`, and `IntegrationsRuntime` follows the `SettingsHub` from now
+/// on, so a toggle on the settings page starts or stops one integration without a restart.
+fn start_integrations(
+    cli: &Cli,
+    services: &Services,
+    settings: &Arc<SettingsHub>,
+    window: Arc<dyn integrations::WindowControl>,
+) -> IntegrationsRuntime {
+    if cli.fake && !cli.fake_integrations {
+        return IntegrationsRuntime::off();
+    }
+    let secrets: Arc<dyn integrations::SecretStore> = if cli.fake {
+        settings.update(|settings| {
+            settings.integrations.mpris.bus_name_suffix = FAKE_BUS_SUFFIX.to_string();
+        });
+        Arc::new(integrations::MemorySecretStore::new())
+    } else {
+        match secret_store::OsKeyringSecretStore::in_app_data_dir(
+            "dunlin", "com", "dunlin", "dunlin",
+        ) {
+            Ok(store) => Arc::new(store),
+            Err(err) => {
+                eprintln!(
+                    "no secret store could be opened ({err}); ListenBrainz and Last.fm \
+                     will report that they still need setting up"
+                );
+                Arc::new(integrations::MemorySecretStore::new())
+            }
+        }
+    };
+    IntegrationsRuntime::start(
+        Arc::clone(&services.player),
+        settings,
+        secrets,
+        window,
+        Arc::clone(&services.images),
+    )
+}
+
 /// Puts the queue from the last run back, paused and unresolved. Nothing is fetched
 /// here: `Player::restore_queue` resolves no stream, so this costs no network call at
 /// startup and the first Play is where the stream is actually opened.
@@ -233,6 +295,18 @@ fn main() {
         };
         restore_saved_queue(&services, &settings_hub);
 
+        // MPRIS's Raise and Quit arrive on the D-Bus thread and have to be run on this
+        // one, so the integrations get a sender and the window gets the receiver below.
+        let (window_control, window_requests) = window_control::channel();
+        let integrations = start_integrations(&cli, &services, &settings_hub, window_control);
+        // Joins every integration thread before the process goes away, so a scrobble
+        // worker gets to finish writing its queue and the bus name is released.
+        cx.on_app_quit(move |_cx| {
+            integrations.shutdown();
+            std::future::ready(())
+        })
+        .detach();
+
         let theme_choice = settings.theme;
         let window = cx.open_window(WindowOptions::default(), move |window, cx| {
             let system_appearance = window.appearance();
@@ -255,9 +329,12 @@ fn main() {
             shell
         });
 
-        if let Err(err) = window {
-            eprintln!("failed to open window: {err}");
-            cx.quit();
+        match window {
+            Ok(window) => window_control::serve(window_requests, window, cx),
+            Err(err) => {
+                eprintln!("failed to open window: {err}");
+                cx.quit();
+            }
         }
     });
 }

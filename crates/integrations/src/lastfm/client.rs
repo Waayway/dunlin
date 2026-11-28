@@ -1,7 +1,7 @@
 use reqwest::blocking::Client;
 
+use crate::lastfm::LastfmConfig;
 use crate::lastfm::call::{http_client, post_signed};
-use crate::lastfm::config::LastfmConfig;
 use crate::lastfm::credentials::Credentials;
 use crate::lastfm::params::{now_playing_params, scrobble_params};
 use crate::scrobble::{Listen, ListenInfo, ScrobbleError, Scrobbler};

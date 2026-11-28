@@ -17,16 +17,24 @@ app-store = { path = "../app-store" }
 app-ui = { path = "../app-ui" }
 audio-engine = { path = "../audio-engine" }
 clap = { version = "4", features = ["derive"] }
+directories = "6"
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
 gpui = { package = "gpui-unofficial", version = "1.28" }
 gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "1.28", features = [
   "wayland",
   "x11",
   "font-kit",
 ] }
+integrations = { path = "../integrations" }
 playback = { path = "../playback" }
 pollster = "0.4"
 tidal-api = { path = "../tidal-api" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [[bin]]
 name = "dunlin"

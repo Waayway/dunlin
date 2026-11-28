@@ -4,9 +4,9 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use app_core::{Player, PlayerState};
 use mpris_server::zbus::fdo;
 
+use crate::mpris::MprisConfig;
 use crate::mpris::art::ArtUrlSource;
 use crate::mpris::command::MprisCommand;
-use crate::mpris::config::MprisConfig;
 use crate::mpris::snapshot::MprisSnapshot;
 use crate::window::WindowControl;
 

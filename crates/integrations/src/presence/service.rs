@@ -7,9 +7,9 @@ use std::time::{Duration, Instant, SystemTime};
 use app_core::{Player, PlayerState};
 
 use crate::backoff::Backoff;
+use crate::presence::PresenceConfig;
 use crate::presence::activity::{PresenceUpdate, activity};
 use crate::presence::backend::PresenceBackend;
-use crate::presence::config::PresenceConfig;
 use crate::presence::error::PresenceError;
 
 /// How long the worker waits for a player update before checking whether to stop.
@@ -176,8 +176,8 @@ pub fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presence::TimestampMode;
     use crate::presence::activity::PresenceActivity;
-    use crate::presence::config::TimestampMode;
     use app_core::{PlaybackStatus, TrackDuration};
     use app_fakes::FakePlayer;
     use std::sync::Mutex;

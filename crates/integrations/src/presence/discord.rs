@@ -1,9 +1,9 @@
 use discord_rich_presence::activity::{Activity, Assets, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 
+use crate::presence::PresenceConfig;
 use crate::presence::activity::PresenceActivity;
 use crate::presence::backend::PresenceBackend;
-use crate::presence::config::PresenceConfig;
 use crate::presence::error::PresenceError;
 
 const APP_ID_VAR: &str = "DUNLIN_DISCORD_APP_ID";

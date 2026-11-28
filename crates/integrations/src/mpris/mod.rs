@@ -9,7 +9,6 @@
 mod apply;
 mod art;
 mod command;
-mod config;
 mod diff;
 mod error;
 mod iface;
@@ -24,9 +23,9 @@ mod track_path;
 pub use apply::apply;
 pub use art::{ArtUrlSource, NoArtUrls, TidalCoverArt};
 pub use command::{MprisCommand, PlayerAction, plan};
-pub use config::MprisConfig;
 pub use error::MprisError;
 pub use iface::MprisPlayer;
+pub use integration_config::MprisConfig;
 pub use runner::CommandRunner;
 pub use server::{MprisHandle, start};
 pub use snapshot::MprisSnapshot;

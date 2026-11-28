@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 app-core = { path = "../app-core" }
 app-settings = { path = "../app-settings" }
+integration-config = { path = "../integration-config" }
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false, features = [
     "std",

@@ -9,8 +9,8 @@
 //! panic: `start` returns a handle whose parts log at warn/debug and retry with backoff.
 
 mod backoff;
-mod config;
 mod error;
+mod handle;
 #[cfg(test)]
 mod http_testing;
 pub mod lastfm;
@@ -20,15 +20,17 @@ pub mod presence;
 mod runner;
 pub mod scrobble;
 mod secrets;
+mod starters;
 mod status;
-mod toggles;
+mod status_hub;
 mod window;
 
 pub use backoff::Backoff;
-pub use config::IntegrationsConfig;
 pub use error::IntegrationError;
-pub use runner::{Integrations, IntegrationsHandle};
+pub use handle::IntegrationsHandle;
+pub use integration_config::IntegrationsConfig;
+pub use runner::Integrations;
 pub use secrets::{MemorySecretStore, SecretError, SecretStore, keys};
 pub use status::{IntegrationState, IntegrationStatus};
-pub use toggles::{apply_toggles, toggles_of};
+pub use status_hub::StatusHub;
 pub use window::{IgnoreWindowControl, WindowControl};

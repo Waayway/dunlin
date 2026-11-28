@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Settings shared by every scrobbling service: how much to keep, how hard to retry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct ScrobbleConfig {
     /// How many unsent listens to keep on disk. Beyond this the oldest are dropped, so a
     /// month offline cannot grow the file without bound.
