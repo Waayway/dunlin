@@ -56,6 +56,7 @@ fn map_search_track(hit: &SearchTrackHit) -> Track {
         album_id,
         album_title,
         track_number: hit.track_number.unwrap_or(1),
+        disc_number: hit.volume_number.unwrap_or(1),
         duration: TrackDuration::from_secs(hit.duration),
         quality: map_quality(hit.audio_quality.as_deref().unwrap_or("")),
         explicit: hit.explicit,

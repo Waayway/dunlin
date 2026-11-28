@@ -37,6 +37,7 @@ impl Play {
             album_id: self.album_id.clone(),
             album_title: self.album_title.clone(),
             track_number: 0,
+            disc_number: 1,
             duration: self.duration,
             quality: self.quality,
             explicit: false,

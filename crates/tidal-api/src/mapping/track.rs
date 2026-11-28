@@ -25,6 +25,7 @@ pub fn map_track(track: &TidalTrack) -> Track {
         album_id,
         album_title,
         track_number: track.track_number,
+        disc_number: track.volume_number,
         duration: TrackDuration::from_secs(track.duration),
         quality: map_quality(&track.audio_quality),
         explicit: track.explicit,
@@ -56,7 +57,7 @@ mod tests {
         "streamStartDate": null,
         "premiumStreamingOnly": false,
         "trackNumber": 3,
-        "volumeNumber": 1,
+        "volumeNumber": 2,
         "version": null,
         "popularity": 53,
         "copyright": null,
@@ -145,6 +146,8 @@ mod tests {
         assert_eq!(mapped.artist_name, "The Mars Volta");
         assert_eq!(mapped.album_id, app_core::AlbumId::new("231039905"));
         assert_eq!(mapped.album_title, "Blacklight Shine");
+        assert_eq!(mapped.track_number, 3);
+        assert_eq!(mapped.disc_number, 2);
         assert!(mapped.explicit);
         assert_eq!(mapped.quality, Quality::HiRes);
         assert_eq!(

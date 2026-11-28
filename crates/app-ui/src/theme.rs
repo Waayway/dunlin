@@ -30,6 +30,11 @@ pub struct Theme {
     pub gap: Pixels,
     pub gap_small: Pixels,
     pub padding: Pixels,
+    /// A track row's leading number column: wide enough for 3 digits, right-aligned,
+    /// the same width on every page so track titles line up across them.
+    pub row_number_width: Pixels,
+    /// Small square covers: sidebar playlist entries and "Add to playlist" submenu rows.
+    pub small_cover_size: Pixels,
     /// How wide a one-line text field on a settings card is. A token is longer than
     /// this, which is fine: the box scrolls with the caret. Full width would make the
     /// card read as a form.
@@ -72,6 +77,8 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
+            row_number_width: px(32.0),
+            small_cover_size: px(28.0),
             field_width: px(360.0),
 
             lyrics_text: px(24.0),
@@ -105,6 +112,8 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
+            row_number_width: px(32.0),
+            small_cover_size: px(28.0),
             field_width: px(360.0),
 
             lyrics_text: px(24.0),

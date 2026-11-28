@@ -191,6 +191,7 @@ mod tests {
             album_id: AlbumId::new("al1"),
             album_title: "Album".to_string(),
             track_number: 1,
+            disc_number: 1,
             duration: TrackDuration::from_secs(200),
             quality: Quality::Lossless,
             explicit: false,

@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use app_core::{PlayContext, Track};
 use gpui::{
-    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
-    prelude::*, px,
+    AnyElement, Context, FontFeatures, IntoElement, MouseButton, MouseDownEvent, SharedString,
+    Styled, div, prelude::*, px,
 };
 
 use crate::app::AppShell;
@@ -9,6 +11,12 @@ use crate::components::badges::{explicit_badge, quality_badge};
 use crate::menu_state::MenuTarget;
 use crate::nav::Route;
 use crate::theme::Theme;
+
+/// OpenType tabular figures (`tnum`): every digit the same advance width, so "10" and
+/// "11" line up with single digits by their last digit instead of their first.
+fn tabular_figures() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".to_string(), 1)]))
+}
 
 /// What clicking a track row does. Catalog pages start a fresh queue from the list the
 /// row came from; the queue page jumps within the queue it is already showing.
@@ -24,20 +32,25 @@ pub(crate) enum TrackRowClick {
     JumpInUserQueue(usize),
 }
 
-/// What a row's leading number column shows. Catalog pages show the track's own album
-/// position; the queue page's sections show a 1-based position within that section —
-/// never the album track number, which a mixed-source queue would render as a
-/// meaningless repeating 1/2/3/....
+/// What a row's leading number column shows. The album page is the only page that
+/// shows a track's own position *on its album* (`Track`, with a "disc-track" prefix
+/// when the album has more than one disc); every other list — playlist, search
+/// results, artist top tracks, favorites, history, the queue sections — shows the
+/// row's own 1-based position in *that list* (`Index`), never the album track number,
+/// which a mixed-source list would render as a meaningless repeating 1/2/3/....
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowPosition {
-    Track,
+    Track { multi_disc: bool },
     Index(usize),
 }
 
 impl RowPosition {
     fn label(self, track: &Track) -> String {
         match self {
-            RowPosition::Track => track.track_number.to_string(),
+            RowPosition::Track { multi_disc: true } => {
+                format!("{}-{}", track.disc_number, track.track_number)
+            }
+            RowPosition::Track { multi_disc: false } => track.track_number.to_string(),
             RowPosition::Index(index) => index.to_string(),
         }
     }
@@ -59,6 +72,9 @@ pub(crate) struct TrackRowOptions {
 }
 
 impl TrackRowOptions {
+    /// Defaults the row's position to its 1-based index in `tracks` — the right
+    /// default for every page-level caller except the album page, which overrides
+    /// `position` to `RowPosition::Track` after calling this.
     pub(crate) fn play_from(
         track: &Track,
         tracks: Vec<Track>,
@@ -76,7 +92,7 @@ impl TrackRowOptions {
             },
             trailing: Vec::new(),
             highlight: false,
-            position: RowPosition::Track,
+            position: RowPosition::Index(index + 1),
         }
     }
 }
@@ -174,7 +190,10 @@ impl AppShell {
             )
             .child(
                 div()
-                    .w(px(28.0))
+                    .w(theme.row_number_width)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_features(tabular_figures())
                     .text_color(theme.text_muted)
                     .child(position_label),
             )
@@ -223,5 +242,49 @@ impl AppShell {
                     this.open_menu(right_click_target.clone(), event.position, cx);
                 }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::{AlbumId, ArtistId, Quality, TrackDuration, TrackId};
+
+    use super::*;
+
+    fn track(track_number: u32, disc_number: u32) -> Track {
+        Track {
+            id: TrackId::new("track-1"),
+            title: "A Track".to_string(),
+            artist_id: ArtistId::new("artist-1"),
+            artist_name: "An Artist".to_string(),
+            album_id: AlbumId::new("album-1"),
+            album_title: "An Album".to_string(),
+            track_number,
+            disc_number,
+            duration: TrackDuration::from_secs(200),
+            quality: Quality::Lossless,
+            explicit: false,
+            cover: None,
+        }
+    }
+
+    #[test]
+    fn a_single_disc_album_shows_only_the_track_number() {
+        let position = RowPosition::Track { multi_disc: false };
+        assert_eq!(position.label(&track(7, 1)), "7");
+    }
+
+    #[test]
+    fn a_multi_disc_album_prefixes_the_disc_number() {
+        let position = RowPosition::Track { multi_disc: true };
+        assert_eq!(position.label(&track(3, 2)), "2-3");
+    }
+
+    #[test]
+    fn a_list_position_ignores_the_track_s_own_album_number() {
+        let position = RowPosition::Index(11);
+        // The track claims to be album track 1 of disc 1 — the list position (11)
+        // must win, since this is what a playlist/search/queue row shows.
+        assert_eq!(position.label(&track(1, 1)), "11");
     }
 }

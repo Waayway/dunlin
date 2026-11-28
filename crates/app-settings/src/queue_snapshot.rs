@@ -20,6 +20,8 @@ pub struct SnapshotTrack {
     pub album_title: String,
     #[serde(default)]
     pub track_number: u32,
+    #[serde(default)]
+    pub disc_number: u32,
     pub duration_secs: u64,
     #[serde(default)]
     pub explicit: bool,
@@ -43,6 +45,7 @@ impl SnapshotTrack {
             album_id: track.album_id.as_str().to_string(),
             album_title: track.album_title.clone(),
             track_number: track.track_number,
+            disc_number: track.disc_number,
             duration_secs: track.duration.as_secs(),
             explicit: track.explicit,
             cover: track.cover.as_ref().map(|id| id.as_str().to_string()),
@@ -58,6 +61,7 @@ impl SnapshotTrack {
             album_id: AlbumId::new(&self.album_id),
             album_title: self.album_title.clone(),
             track_number: self.track_number,
+            disc_number: self.disc_number,
             duration: TrackDuration::from_secs(self.duration_secs),
             quality: RESTORED_QUALITY,
             explicit: self.explicit,
@@ -200,6 +204,7 @@ mod tests {
             album_id: AlbumId::new("album-1"),
             album_title: "Album".to_string(),
             track_number: 3,
+            disc_number: 1,
             duration: TrackDuration::from_secs(210),
             quality: Quality::Lossless,
             explicit: true,
@@ -218,6 +223,7 @@ mod tests {
         assert_eq!(restored.album_id, original.album_id);
         assert_eq!(restored.album_title, original.album_title);
         assert_eq!(restored.track_number, original.track_number);
+        assert_eq!(restored.disc_number, original.disc_number);
         assert_eq!(restored.duration, original.duration);
         assert_eq!(restored.explicit, original.explicit);
         assert_eq!(restored.cover, original.cover);

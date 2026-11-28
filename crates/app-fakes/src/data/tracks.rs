@@ -148,6 +148,8 @@ pub fn build_tracks() -> Vec<Track> {
                     album_id: AlbumId::new(album.album_id),
                     album_title: album.album_title.to_string(),
                     track_number: *number,
+                    // Every fixture album is single-disc.
+                    disc_number: 1,
                     duration: TrackDuration::from_secs(*secs),
                     quality: album.quality,
                     explicit: album.explicit,
@@ -157,5 +159,14 @@ pub fn build_tracks() -> Vec<Track> {
                     ))),
                 })
         })
+        .collect()
+}
+
+/// Every fixture track's id, in `build_tracks()`'s order — lets `build_long_playlist`
+/// build a synthetic long list that still resolves to real tracks.
+pub(crate) fn fixture_track_ids() -> Vec<&'static str> {
+    ALBUM_TRACKS
+        .iter()
+        .flat_map(|album| album.tracks.iter().map(|(id, ..)| *id))
         .collect()
 }

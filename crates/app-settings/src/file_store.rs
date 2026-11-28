@@ -282,6 +282,7 @@ mod tests {
                 album_id: "al1".to_string(),
                 album_title: "Album".to_string(),
                 track_number: 1,
+                disc_number: 1,
                 duration_secs: 100,
                 explicit: false,
                 cover: None,

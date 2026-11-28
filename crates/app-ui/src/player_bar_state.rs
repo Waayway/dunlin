@@ -173,6 +173,7 @@ mod tests {
             album_id: app_core::AlbumId::new("al1"),
             album_title: "Amber Static".to_string(),
             track_number: 1,
+            disc_number: 1,
             duration: TrackDuration::from_secs(200),
             quality: Quality::Lossless,
             explicit: false,

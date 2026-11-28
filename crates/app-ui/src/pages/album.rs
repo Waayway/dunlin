@@ -4,6 +4,7 @@ use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
 use crate::app::AppShell;
 use crate::components::badges::explicit_badge;
 use crate::components::status::{loading_line, retry_block};
+use crate::components::track_row::{RowPosition, TrackRowOptions};
 use crate::loadable::Loadable;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
@@ -48,15 +49,24 @@ impl AppShell {
     ) -> impl IntoElement + use<> {
         let tracks = detail.tracks.clone();
         let context = app_core::PlayContext::Album(detail.album.id.clone());
+        // The disc-number prefix ("1-3") only earns its place once the album actually
+        // has more than one disc; a single-disc album just shows the track number.
+        let multi_disc = tracks.iter().map(|t| t.disc_number).max().unwrap_or(1) > 1;
         let mut track_rows = Vec::new();
         for (index, track) in tracks.iter().enumerate() {
-            track_rows.push(self.track_row(
+            track_rows.push(self.track_row_with(
                 theme,
                 track,
-                tracks.clone(),
-                index,
-                context.clone(),
-                detail.album.title.clone(),
+                TrackRowOptions {
+                    position: RowPosition::Track { multi_disc },
+                    ..TrackRowOptions::play_from(
+                        track,
+                        tracks.clone(),
+                        index,
+                        context.clone(),
+                        detail.album.title.clone(),
+                    )
+                },
                 cx,
             ));
         }
