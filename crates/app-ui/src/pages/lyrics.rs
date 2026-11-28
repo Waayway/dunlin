@@ -156,11 +156,27 @@ impl AppShell {
         }
 
         let mut children: Vec<AnyElement> = Vec::new();
-        children.push(div().h(theme.lyrics_edge_pad).into_any_element());
+        // `flex_shrink_0`, here and on every line: without it the flex column squeezes
+        // its children down to fit the viewport instead of overflowing it, which leaves
+        // almost nothing to scroll — and so nothing for the auto-scroll to do.
+        children.push(
+            div()
+                .h(theme.lyrics_edge_pad)
+                .flex_shrink_0()
+                .into_any_element(),
+        );
         for (index, line) in lyrics.lines.iter().enumerate() {
             children.push(self.lyric_line(theme, index, line, current == Some(index), cx));
         }
-        children.push(div().h(theme.lyrics_edge_pad).into_any_element());
+        // `flex_shrink_0`, here and on every line: without it the flex column squeezes
+        // its children down to fit the viewport instead of overflowing it, which leaves
+        // almost nothing to scroll — and so nothing for the auto-scroll to do.
+        children.push(
+            div()
+                .h(theme.lyrics_edge_pad)
+                .flex_shrink_0()
+                .into_any_element(),
+        );
 
         div()
             .id("lyrics-scroll")
@@ -199,6 +215,7 @@ impl AppShell {
         };
         let row = div()
             .id(SharedString::from(format!("lyric-{index}")))
+            .flex_shrink_0()
             .text_size(theme.lyrics_text)
             .text_color(if is_current {
                 theme.text

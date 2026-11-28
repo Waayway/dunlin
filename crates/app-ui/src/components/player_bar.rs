@@ -74,7 +74,12 @@ impl AppShell {
                         div()
                             .flex()
                             .flex_col()
-                            .w(px(180.0))
+                            // A maximum, not a fixed width: with the mode buttons and the
+                            // volume control also on this row, a fixed 180px here left the
+                            // seek bar about 120px wide at 1280 — too short to aim at. The
+                            // title gives way first, the seek bar keeps its `min_w` below.
+                            .max_w(px(180.0))
+                            .overflow_hidden()
                             .child(div().text_color(theme.text).child(vm.title.clone()))
                             .child(div().text_color(theme.text_muted).child(vm.artist.clone())),
                     )
@@ -83,6 +88,7 @@ impl AppShell {
                         div()
                             .flex()
                             .flex_1()
+                            .min_w(px(260.0))
                             .items_center()
                             .gap(theme.gap_small)
                             .child(
@@ -353,7 +359,9 @@ impl AppShell {
                     } else {
                         theme.text
                     })
-                    .hover(|row| row.bg(theme.surface_hover))
+                    .when(!on_lyrics_page, |row| {
+                        row.hover(|row| row.bg(theme.surface_hover))
+                    })
                     .on_click(cx.listener(|this, _event, _window, cx| {
                         this.toggle_lyrics(cx);
                     }))
@@ -376,7 +384,9 @@ impl AppShell {
                     } else {
                         theme.text
                     })
-                    .hover(|row| row.bg(theme.surface_hover))
+                    .when(!on_queue_page, |row| {
+                        row.hover(|row| row.bg(theme.surface_hover))
+                    })
                     .on_click(cx.listener(|this, _event, _window, cx| {
                         this.navigate(NavAction::GoQueue, cx);
                     }))

@@ -2,7 +2,9 @@
 # Headless screenshot of dunlin on fake data: Xvfb + Mesa lavapipe (no GPU needed).
 #
 # Usage: scripts/shot.sh <output.png> \
-#          [home|search|album|artist|playlist|playing|seeking|collection|login|login-device] \
+#          [home|search|album|artist|playlist|playing|seeking|collection|queue|track-menu| \
+#           playlist-submenu|new-playlist|lyrics|lyrics-plain|history|history-top|login| \
+#           login-device] \
 #          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>] \
 #          [--fake-player-error] [--fake-player-buffering]
 #   home          (default) screenshot of the Home page, nothing else.
@@ -13,6 +15,15 @@
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   collection    clicks "My Collection" in the sidebar.
+#   queue         plays a track, then opens the queue page (Ctrl+Q).
+#   track-menu    right-clicks the first track row on an album page.
+#   playlist-submenu  as track-menu, then opens "Add to playlist…".
+#   new-playlist  opens the new-playlist dialog from the sidebar and types a name.
+#   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
+#                 lyrics panel with L (so a middle line is highlighted and centred).
+#   lyrics-plain  the same for the fixture track whose lyric has no timestamps.
+#   history       clicks "History" in the sidebar ("Recently played").
+#   history-top   as history, then switches to the "Most played" tab.
 #   login         the logged-out login screen (primary/secondary sign-in buttons).
 #   login-device  the device-code screen (link + code + copy button).
 #   --fake-login-state <name> overrides the fake session's starting state (one of
@@ -41,13 +52,14 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playing | seeking | collection | queue | \
-    track-menu | playlist-submenu | new-playlist)
+    track-menu | playlist-submenu | new-playlist | lyrics | lyrics-plain | history | \
+    history-top)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, new-playlist, lyrics, lyrics-plain, history, history-top, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -135,7 +147,7 @@ case "$page" in
     sleep 1
     ;;
   playlist)
-    DISPLAY="$display" xdotool mousemove --sync 113 255 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 288 click 1
     sleep 1
     ;;
   playing)
@@ -150,8 +162,9 @@ case "$page" in
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
-    # Click ~70% along the seek bar (it spans roughly x=540..1030 at 1280 wide).
-    DISPLAY="$display" xdotool mousemove --sync 883 752 click 1
+    # Click ~70% along the seek bar. It now spans roughly x=470..658 at 1280 wide: the
+    # mode buttons squeeze it, and the player bar gives it a 260px minimum.
+    DISPLAY="$display" xdotool mousemove --sync 602 752 click 1
     sleep 2
     ;;
   collection)
@@ -185,9 +198,48 @@ case "$page" in
     ;;
   new-playlist)
     # The "+" next to the sidebar's Playlists heading opens the new-playlist dialog.
-    DISPLAY="$display" xdotool mousemove --sync 191 217 click 1
+    DISPLAY="$display" xdotool mousemove --sync 191 250 click 1
     sleep 1
     DISPLAY="$display" xdotool type --delay 50 "Night Drive"
+    sleep 1
+    ;;
+  lyrics)
+    # Play Low Tide (which the fakes give a synced lyric), seek a third of the way in so
+    # a line in the middle is the current one, then open the panel with L.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    # Ten Right presses (+5s each) is a steadier way in than aiming at the seek bar.
+    DISPLAY="$display" xdotool key --repeat 10 --repeat-delay 120 Right
+    sleep 2
+    DISPLAY="$display" xdotool key l
+    # Long enough for the auto-scroll to ease the current line to the middle. Frames are
+    # produced slowly under Xvfb + lavapipe, so this is far longer than it needs to be
+    # on a real display.
+    sleep 10
+    ;;
+  lyrics-plain)
+    # Salt Years (track 3) is the fixture track with a plain, unsynced lyric.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 358 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key l
+    sleep 2
+    ;;
+  history)
+    DISPLAY="$display" xdotool mousemove --sync 100 200 click 1
+    sleep 2
+    ;;
+  history-top)
+    DISPLAY="$display" xdotool mousemove --sync 100 200 click 1
+    sleep 2
+    # The "Most played" tab, next to "Recently played" in the page header.
+    DISPLAY="$display" xdotool mousemove --sync 520 35 click 1
+    sleep 2
+    # Park the pointer off the tab, so the shot shows the selected state and not hover.
+    DISPLAY="$display" xdotool mousemove --sync 900 660
     sleep 1
     ;;
 esac

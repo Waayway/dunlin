@@ -163,7 +163,10 @@ impl AppShell {
             } else {
                 theme.text
             })
-            .hover(|row| row.bg(theme.surface_hover))
+            // Only when it is not the selected tab: hovering an active one would swap the
+            // accent background for the hover grey and leave `accent_text` (near-black in
+            // the dark theme) on it, which is unreadable.
+            .when(!active, |row| row.hover(|row| row.bg(theme.surface_hover)))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.set_history_tab(tab, cx);
             }))
