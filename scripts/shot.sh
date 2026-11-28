@@ -11,7 +11,11 @@
 #   search        types "grav" into the search box (Ctrl+F to focus it first).
 #   album         clicks the first album card on the Home page.
 #   artist        clicks the first album's artist link on the Home page.
-#   playlist      clicks the first playlist in the sidebar.
+#   playlist      clicks the first playlist in the sidebar (single-image cover).
+#   playlist-mosaic  clicks "Commute Static" (no playlist-level cover): a 2x2 mosaic
+#                 of its first four distinct track covers.
+#   playlist-numbers  clicks "Current obsessions" (103 fixture tracks): row numbers up
+#                 to 3 digits, to check the number column's alignment.
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   collection    clicks "My Collection" in the sidebar.
@@ -70,7 +74,8 @@ display_num="${TIDAL_SHOT_DISPLAY:-93}"
 display=":${display_num}"
 
 case "$page" in
-  home | search | album | artist | playlist | playing | seeking | collection | queue | \
+  home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
+    playing | seeking | collection | queue | \
     track-menu | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | \
     new-playlist | lyrics | lyrics-plain | history | \
@@ -80,7 +85,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -198,7 +203,24 @@ case "$page" in
     sleep 1
     ;;
   playlist)
-    DISPLAY="$display" xdotool mousemove --sync 113 288 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    sleep 1
+    ;;
+  playlist-mosaic)
+    # "Commute Static": third sidebar playlist, no playlist-level cover.
+    DISPLAY="$display" xdotool mousemove --sync 113 392 click 1
+    sleep 1
+    ;;
+  playlist-numbers)
+    # "Current obsessions": last sidebar playlist, 103 fixture tracks. Scrolled well
+    # past row 10 so 1/2/3-digit positions are all on screen at once, to check the
+    # number column's right-aligned width against each other.
+    DISPLAY="$display" xdotool mousemove --sync 113 576 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 700 400
+    for _ in $(seq 1 95); do
+      DISPLAY="$display" xdotool click 5
+    done
     sleep 1
     ;;
   playing)

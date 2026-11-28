@@ -239,8 +239,19 @@ impl AppShell {
                     this.apply_menu_action(action.clone(), cx);
                 }),
             )
-            .child(cover)
-            .child(SharedString::from(playlist.name.clone()))
+            // `flex_shrink_0` keeps the cover at its real size — without it, a long
+            // playlist name's unconstrained text starves the fixed-size cover down to
+            // nothing in the same flex row (confirmed empirically: a long name made the
+            // cover disappear entirely). The name truncates instead of overflowing the
+            // menu's fixed width, same as the sidebar's own long-name fix.
+            .child(div().flex_shrink_0().child(cover))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .child(SharedString::from(playlist.name.clone())),
+            )
             .into_any_element()
     }
 
