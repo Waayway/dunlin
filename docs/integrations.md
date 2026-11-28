@@ -1,0 +1,165 @@
+# Integrations: MPRIS, scrobbling, Discord presence
+
+The `integrations` crate holds everything that connects the player to the rest of the desktop. Each part
+reads the app's player through `app_core::Player` (`state()` and `subscribe()`) and calls the same trait
+back when it controls playback, so none of it knows about gpui or TIDAL.
+
+Nothing here can take the app down: no session bus, no token, no Discord and no network each end as a
+status line, not an error dialog.
+
+```rust
+let mut integrations = Integrations::start(player, config.integrations, secrets, window);
+for status in integrations.statuses() {
+    println!("{}: {:?}", status.name, status.state);
+}
+// on quit
+integrations.shutdown();
+```
+
+`statuses()` has one entry per integration, in order: MPRIS, ListenBrainz, Last.fm, Discord. Each is
+`Running`, `Disabled` (off in the config), `NotConfigured` (the user has not set it up — show it calmly)
+or `Failed` (it should have run and could not).
+
+## Environment variables
+
+| Variable | What it is | Needed for |
+| --- | --- | --- |
+| `DUNLIN_LASTFM_API_KEY` | the application's Last.fm API key, from <https://www.last.fm/api/account/create> | Last.fm |
+| `DUNLIN_LASTFM_API_SECRET` | the shared secret of that same application | Last.fm |
+| `DUNLIN_DISCORD_APP_ID` | a Discord application id, from <https://discord.com/developers/applications> | Discord presence |
+| `DBUS_SESSION_BUS_ADDRESS` | set by the desktop session; read, never written | MPRIS |
+
+The API key and secret are deliberately not compiled in: they belong to whoever builds the app, and a
+secret in the source would be published with it. Without them Last.fm reports `NotConfigured` and
+everything else keeps working.
+
+User secrets — the ListenBrainz token and the Last.fm session key — never go in the config file. They go
+through the `SecretStore` trait, which the app implements on the OS keyring, under these keys:
+
+- `listenbrainz.user-token`
+- `lastfm.session-key`
+- `lastfm.username` (not secret, stored alongside so both are cleared together)
+
+## Config keys
+
+Serde, with a default for every field, so an old or partial config file still loads. Shown as JSON with
+the defaults:
+
+```json
+{
+  "mpris":    { "enabled": true,  "bus_name_suffix": "dunlin", "identity": "Dunlin", "desktop_entry": "dunlin" },
+  "scrobble": { "queue_capacity": 1000, "retry_base_secs": 30, "retry_max_secs": 3600, "max_attempts": 20, "queue_dir": null },
+  "listenbrainz": { "enabled": false, "base_url": "https://api.listenbrainz.org", "timeout_secs": 10 },
+  "lastfm":   { "enabled": false, "api_url": "https://ws.audioscrobbler.com/2.0/", "timeout_secs": 10 },
+  "presence": { "enabled": false, "app_id": "", "timestamps": "elapsed", "large_image": "" }
+}
+```
+
+- `mpris.bus_name_suffix` ends up as `org.mpris.MediaPlayer2.<suffix>`. Two instances of the app cannot
+  own the same name; the second one reports `Failed`.
+- `scrobble.queue_dir` unset means the app data dir (`~/.local/share/dunlin` on Linux), where the queues
+  are `scrobbles-listenbrainz.jsonl` and `scrobbles-lastfm.jsonl`.
+- `listenbrainz.base_url` can point at a self-hosted instance.
+- `presence.timestamps` is `elapsed`, `remaining` or `off`. `presence.enabled: false` is the
+  `--no-presence` switch.
+- `presence.large_image` is an asset key uploaded to the Discord application; empty sends no image.
+
+## What the scrobbling rules are
+
+Both services get the same decision, from `ListenTracker`:
+
+- now-playing as soon as a track starts playing;
+- a scrobble once the track has *actually been played* for half its length or four minutes, whichever
+  comes first, and only for tracks longer than 30 seconds;
+- pausing does not count (the position stands still), seeking does not count (the jump is too large to be
+  playback), restarting a track is a new listen, and skipping early does not scrobble at all;
+- the timestamp is when playback of that track started, not when the scrobble was sent.
+
+Listens that could not be sent go to a bounded file of JSON lines, written atomically, and are retried
+with exponential backoff (30 s doubling to an hour). A service that refuses a listen for good gets it
+dropped; a service that needs the user (an expired Last.fm session) keeps everything queued until the
+user authorises again.
+
+## Manual tests on the owner's machine
+
+None of this needs a TIDAL account except playback itself.
+
+### MPRIS (needs a desktop session)
+
+Start the app, play something, then in a terminal:
+
+```sh
+nix shell nixpkgs#playerctl
+playerctl --list-all                 # expect org.mpris.MediaPlayer2.dunlin, shown as "dunlin"
+playerctl -p dunlin metadata         # title, artist, album, length, artUrl, trackid
+playerctl -p dunlin status           # Playing
+playerctl -p dunlin pause            # the app pauses; status becomes Paused
+playerctl -p dunlin play-pause
+playerctl -p dunlin next
+playerctl -p dunlin previous
+playerctl -p dunlin position 30      # jumps to 0:30
+playerctl -p dunlin position 10+     # relative seek
+playerctl -p dunlin volume 0.3       # the app's volume slider moves
+playerctl -p dunlin stop             # pauses and rewinds to the start
+playerctl -p dunlin raise            # the window comes to the front
+```
+
+Also worth a look: the media keys on the keyboard, and the media widget in GNOME Shell or KDE Plasma
+(title, artist, album art and the transport buttons). `dbus-monitor "type='signal',
+interface='org.freedesktop.DBus.Properties'"` shows the property updates; there should be one per track
+change, not one per second.
+
+### ListenBrainz
+
+1. Log in at <https://listenbrainz.org> and copy the user token from <https://listenbrainz.org/settings/>.
+2. Paste it into the app's ListenBrainz setting (it goes to the keyring, not to the config file) and turn
+   the integration on.
+3. The app validates it with `GET /1/validate-token`; a wrong token says so at once.
+4. Play a track past half its length, then look at <https://listenbrainz.org/user/YOUR_NAME/> — the listen
+   should be there, with the right timestamp.
+5. Offline test: disconnect the network, play two tracks through, reconnect. Both listens should arrive
+   within the backoff window, oldest first. `~/.local/share/dunlin/scrobbles-listenbrainz.jsonl` holds
+   them in the meantime and is empty afterwards.
+
+### Last.fm
+
+1. Create an API account at <https://www.last.fm/api/account/create>; it gives an API key and a shared
+   secret.
+2. Export them before starting the app:
+   ```sh
+   export DUNLIN_LASTFM_API_KEY=...
+   export DUNLIN_LASTFM_API_SECRET=...
+   ```
+3. In the app, start the Last.fm authorisation. It calls `auth.getToken` and opens
+   `https://www.last.fm/api/auth/?api_key=...&token=...` in the browser.
+4. Click "Yes, allow access" there, then come back and confirm in the app: it calls `auth.getSession` and
+   stores the session key in the keyring. The session key does not expire.
+5. Play a track past half its length and check <https://www.last.fm/user/YOUR_NAME> — the scrobble should
+   appear, and "Scrobbling now" should have appeared when the track started.
+6. To test re-authorisation, revoke the application at
+   <https://www.last.fm/settings/applications> and play another track: the app should report that Last.fm
+   needs authorising again and keep the listen queued.
+
+### Discord presence
+
+1. Create an application at <https://discord.com/developers/applications>, copy its id, and optionally
+   upload art under Rich Presence → Art Assets (the key goes in `presence.large_image`).
+2. `export DUNLIN_DISCORD_APP_ID=...`, turn `presence.enabled` on, start the app with Discord running.
+3. Play something: the Discord profile should read the track title, the artist below it, the album as the
+   image tooltip, and a time bar that counts up (or down, with `"timestamps": "remaining"`).
+4. Pause: the presence disappears. Resume: it comes back.
+5. Quit Discord while the app plays on, then start Discord again: the presence should reappear by itself
+   within a few minutes (reconnect backs off from 15 s to 5 minutes).
+
+## What is verified without a desktop
+
+`cargo test -p integrations` covers the pure mappers, the tracker rules, the queue (persistence, bounds,
+retries, dropping), both HTTP clients against an in-process server (success, 401/403, 429 with
+`Retry-After`, 400, 500, timeout, refused connection, Last.fm's documented error codes), the presence
+activity builder and its reconnect behaviour against a fake backend, and the assembly end to end: a fake
+player plays a track and a real HTTP request arrives at a fake ListenBrainz.
+
+The MPRIS server is also tested end to end over a real session bus when one is available
+(`crates/integrations/tests/mpris_session_bus.rs`), and skips itself when there is none. Media keys,
+desktop widgets, Discord's own client and the real Last.fm and ListenBrainz services can only be checked
+on a desktop, which is what the steps above are for.
