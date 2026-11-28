@@ -40,7 +40,7 @@ impl AppShell {
                     .flex_col()
                     .gap(theme.gap)
                     .w(gpui::px(420.0))
-                    .child(div().text_color(theme.text).child("dunlin"))
+                    .child(div().text_color(theme.text).child(crate::brand::APP_NAME))
                     .child(body),
             )
     }

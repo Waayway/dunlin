@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use crate::{BackgroundRuntime, Catalog, ImageLoader, Library, Player, Session, StreamResolver};
+use crate::{
+    AudioDevices, BackgroundRuntime, Catalog, ImageLoader, Library, Player, PlayerSettings,
+    Session, StreamResolver,
+};
 
 /// Every service the UI needs, as trait objects so `app-ui` never depends on a concrete
 /// implementation — fakes in phase 0/1a, `tidal-api`/`audio-engine` for real.
@@ -13,4 +16,10 @@ pub struct Services {
     pub background: Arc<dyn BackgroundRuntime>,
     pub resolver: Arc<dyn StreamResolver>,
     pub images: Arc<dyn ImageLoader>,
+    /// The live settings the player applies. Usually the same object as `player` (an
+    /// `EnginePlayer` implements both), but held separately so a view that only changes
+    /// settings cannot reach the transport.
+    pub player_settings: Arc<dyn PlayerSettings>,
+    /// The machine's output devices, for the settings page's dropdown.
+    pub devices: Arc<dyn AudioDevices>,
 }

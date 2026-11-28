@@ -4,7 +4,7 @@ use crate::engine::command::{Command, TrackMeta};
 use crate::engine::event::{EngineEvent, PlaybackState};
 use crate::engine::gain::{FadeGoal, GainRamp};
 use crate::error::AudioError;
-use crate::replaygain::{self, ReplayGainInfo, ReplayGainSettings};
+use crate::replaygain::{self, ReplayGainInfo};
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
 use crate::source::{AudioSource, TimeSeekSource};
@@ -25,6 +25,8 @@ where
             Command::Seek(position) => self.seek(position),
             Command::SetVolume(volume) => self.set_volume(volume),
             Command::SetDevice(name) => self.set_device(name),
+            Command::SetReplayGain(settings) => self.replaygain = settings,
+            Command::SetOutputRatePolicy(policy) => self.policy = policy,
         }
     }
 
@@ -57,7 +59,7 @@ where
         };
         let format = decoder.format();
         self.replaygain_scale = gain
-            .map(|g| replaygain::linear_scale(&g, &ReplayGainSettings::default()))
+            .map(|g| replaygain::linear_scale(&g, &self.replaygain))
             .unwrap_or(1.0);
 
         let output_rate = self.policy.output_rate_for(format.sample_rate);
@@ -117,7 +119,7 @@ where
         };
         let format = decoder.format();
         let replaygain_scale = gain
-            .map(|g| replaygain::linear_scale(&g, &ReplayGainSettings::default()))
+            .map(|g| replaygain::linear_scale(&g, &self.replaygain))
             .unwrap_or(1.0);
         let resampler = self.resampler_for(format);
         self.next = Some(QueuedTrack {

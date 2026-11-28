@@ -5,6 +5,7 @@ mod image_loader;
 mod library;
 mod play_reporter;
 mod player;
+mod player_settings;
 mod runtime;
 mod session;
 mod sim;
@@ -20,6 +21,7 @@ pub use image_loader::image_loader;
 pub use library::FakeLibrary;
 pub use play_reporter::NoopPlayReporter;
 pub use player::{FakePlayer, PlayerSim};
+pub use player_settings::{AppliedSettings, FakeDevices, FakePlayerSettings};
 pub use runtime::ImmediateRuntime;
 pub use session::FakeSession;
 pub use sim::Sim;
@@ -49,5 +51,7 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         background: Arc::new(ImmediateRuntime),
         resolver: Arc::new(FakeStreamResolver::new()),
         images: image_loader(),
+        player_settings: Arc::new(FakePlayerSettings::new()),
+        devices: Arc::new(FakeDevices::new()),
     }
 }

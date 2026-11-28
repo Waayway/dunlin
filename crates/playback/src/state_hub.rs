@@ -32,6 +32,11 @@ pub(crate) struct Inner {
     /// tick — cleared whenever the current track actually changes.
     pub(crate) prefetch_attempted_for_index: Option<usize>,
     pub(crate) consecutive_failures: u32,
+    /// Set by `Player::restore_queue`: the queue is on screen but no stream has been
+    /// resolved for it yet, so the first `play()` has to do that before transporting.
+    /// Cleared by `load::resolve_and_load`, i.e. wherever a track actually reaches the
+    /// engine, so no caller has to remember to.
+    pub(crate) needs_load: bool,
     /// The position last credited to `listen_tracker`, so only genuine forward playback
     /// (never a seek's jump, never paused time) is credited.
     pub(crate) last_credit_position: Option<TrackDuration>,

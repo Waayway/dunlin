@@ -12,8 +12,11 @@ pub struct ReplayGainInfo {
 }
 
 /// User-facing ReplayGain tuning.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ReplayGainSettings {
+    /// Off means no tag is applied at all — not the same as a 0 dB pre-amp on top of
+    /// a -7 dB album tag, which is why this is a flag and not just `pre_amp_db = 0`.
+    pub enabled: bool,
     /// Extra gain (dB) applied on top of the tag, positive or negative.
     pub pre_amp_db: f32,
     /// Prefer album gain over track gain when both are present.
@@ -23,6 +26,7 @@ pub struct ReplayGainSettings {
 impl Default for ReplayGainSettings {
     fn default() -> Self {
         Self {
+            enabled: true,
             pre_amp_db: 0.0,
             use_album_gain: false,
         }
@@ -31,8 +35,11 @@ impl Default for ReplayGainSettings {
 
 /// Converts gain (dB) + pre-amp into a linear scale, clamped so that
 /// `scale * peak` never exceeds 1.0 (no clipping) when a peak is known.
-/// Returns `1.0` (no-op) when no usable gain is present.
+/// Returns `1.0` (no-op) when ReplayGain is off or no usable gain is present.
 pub fn linear_scale(info: &ReplayGainInfo, settings: &ReplayGainSettings) -> f32 {
+    if !settings.enabled {
+        return 1.0;
+    }
     let (gain_db, peak) = if settings.use_album_gain {
         (
             info.album_gain_db.or(info.track_gain_db),

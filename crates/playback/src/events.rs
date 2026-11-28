@@ -4,8 +4,8 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, PlayReporter, PlaybackStatus, QualityPreference, StreamInfo,
-    StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, PlayReporter, PlaybackStatus, StreamInfo, StreamResolver, Track,
+    TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 
@@ -22,7 +22,7 @@ pub(crate) struct Deps {
     pub(crate) resolver: Arc<dyn StreamResolver>,
     pub(crate) reporter: Arc<dyn PlayReporter>,
     pub(crate) background: Arc<dyn BackgroundRuntime>,
-    pub(crate) preference: QualityPreference,
+    pub(crate) preference: Arc<crate::quality_cell::QualityCell>,
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -70,7 +70,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                                 &hub,
                                 &sender,
                                 deps.resolver.as_ref(),
-                                deps.preference,
+                                deps.preference.get(),
                                 next_track,
                             )
                             .await
@@ -252,7 +252,7 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
                 &hub,
                 &sender,
                 deps.resolver.as_ref(),
-                deps.preference,
+                deps.preference.get(),
                 track,
             )
             .await;

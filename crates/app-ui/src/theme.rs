@@ -1,3 +1,4 @@
+use app_settings::ThemeChoice;
 use gpui::{Global, Pixels, Rgba, WindowAppearance, px, rgb};
 
 /// Every color and size used by the shell, in one place, so no view hardcodes a value.
@@ -90,6 +91,17 @@ impl Theme {
         match appearance {
             WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::dark(),
+        }
+    }
+
+    /// The palette for a persisted [`ThemeChoice`], falling back to `system_appearance`
+    /// when the user has not overridden it. The settings page goes through here, so
+    /// "follow the system" keeps working after an override has been set and cleared.
+    pub fn for_choice(choice: ThemeChoice, system_appearance: WindowAppearance) -> Self {
+        match choice {
+            ThemeChoice::System => Self::for_appearance(system_appearance),
+            ThemeChoice::Light => Self::light(),
+            ThemeChoice::Dark => Self::dark(),
         }
     }
 }
@@ -191,6 +203,34 @@ mod tests {
             Theme::for_appearance(WindowAppearance::VibrantLight).background,
             Theme::light().background
         );
+    }
+
+    #[test]
+    fn an_override_wins_over_the_system_appearance() {
+        // The system says dark; the user said light.
+        assert_eq!(
+            Theme::for_choice(ThemeChoice::Light, WindowAppearance::Dark).background,
+            Theme::light().background
+        );
+        assert_eq!(
+            Theme::for_choice(ThemeChoice::Dark, WindowAppearance::Light).background,
+            Theme::dark().background
+        );
+    }
+
+    #[test]
+    fn following_the_system_still_follows_it() {
+        for (appearance, expected) in [
+            (WindowAppearance::Dark, Theme::dark().background),
+            (WindowAppearance::VibrantDark, Theme::dark().background),
+            (WindowAppearance::Light, Theme::light().background),
+            (WindowAppearance::VibrantLight, Theme::light().background),
+        ] {
+            assert_eq!(
+                Theme::for_choice(ThemeChoice::System, appearance).background,
+                expected
+            );
+        }
     }
 
     #[test]

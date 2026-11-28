@@ -67,6 +67,21 @@ pub trait Player: Send + Sync {
         start_index: usize,
         context: PlayContext,
     ) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Puts a saved queue back, **paused and unresolved**: no stream is fetched and
+    /// nothing is sent to the audio device, so restoring at startup costs no network
+    /// call and no TIDAL request. The first `play()` resolves the current track.
+    ///
+    /// Separate from `load_queue` because `load_queue` means "the user picked this, play
+    /// it"; this means "this is where you were". Defaulted to `load_queue`'s behaviour
+    /// minus the position for implementations with nothing to be lazy about.
+    fn restore_queue(
+        &self,
+        tracks: Vec<Track>,
+        start_index: usize,
+        context: PlayContext,
+        position: TrackDuration,
+    ) -> BoxFuture<'_, Result<(), CoreError>>;
+
     fn play(&self) -> BoxFuture<'_, Result<(), CoreError>>;
     fn pause(&self) -> BoxFuture<'_, Result<(), CoreError>>;
     fn next(&self) -> BoxFuture<'_, Result<(), CoreError>>;

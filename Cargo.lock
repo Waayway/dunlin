@@ -1625,6 +1625,7 @@ dependencies = [
  "app-core",
  "app-fakes",
  "app-images",
+ "app-settings",
  "app-store",
  "app-ui",
  "audio-engine",
@@ -3111,6 +3112,7 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "app-settings",
  "directories",
  "discord-rich-presence",
  "md5",

@@ -1,6 +1,7 @@
 use app_core::{OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db};
 use serde::{Deserialize, Serialize};
 
+use crate::integration_toggles::IntegrationToggles;
 use crate::migrate::CURRENT_VERSION;
 use crate::theme_choice::ThemeChoice;
 
@@ -43,6 +44,9 @@ pub struct Settings {
     // Library
     /// Reload the queue the app was closed with, paused, at startup.
     pub restore_queue: bool,
+
+    // Integrations (the on/off half; the tokens live in `integrations`' SecretStore)
+    pub integrations: IntegrationToggles,
 }
 
 impl Default for Settings {
@@ -57,6 +61,7 @@ impl Default for Settings {
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
             restore_queue: true,
+            integrations: IntegrationToggles::default(),
         }
     }
 }

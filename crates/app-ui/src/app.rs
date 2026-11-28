@@ -1,15 +1,17 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, LoginState, Playlist,
     PlaylistDetail, SearchResults, Services,
 };
+use app_settings::SettingsHub;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    NavigationDirection, Render, Styled, Window, div, prelude::*,
+    NavigationDirection, Render, Styled, Window, WindowAppearance, div, prelude::*,
 };
 
 use crate::components::context_menu::OpenMenu;
@@ -22,6 +24,8 @@ use crate::pages::collection::{CollectionData, CollectionTab};
 use crate::player_bar_state::PlayerBarAction;
 use crate::player_watch;
 use crate::playlist_edit::NewPlaylistDraft;
+use crate::queue_persist;
+use crate::settings_watch;
 use crate::theme::Theme;
 
 /// How far the Left/Right arrow shortcuts seek.
@@ -59,11 +63,35 @@ pub struct AppShell {
     /// The playlist a delete has been asked for but not yet confirmed.
     pub(crate) pending_delete: Option<app_core::PlaylistId>,
     pub(crate) playlist_error: Option<String>,
+    /// The persisted settings, shared with the theme and the player. The settings page
+    /// edits them through `AppShell::edit_settings`, never directly.
+    pub(crate) settings: Arc<SettingsHub>,
+    /// The last save failure, shown on the settings page.
+    pub(crate) settings_error: Option<String>,
+    /// Bumped per edit so only the newest debounced save actually writes.
+    pub(crate) settings_save_generation: u64,
+    /// The system's own light/dark preference, so `ThemeChoice::System` has something
+    /// to follow after an override has been set and cleared again.
+    pub(crate) system_appearance: WindowAppearance,
+    /// The image cache's measured size, kept until something invalidates it (walking
+    /// the cache directory on every repaint would be silly).
+    pub(crate) cache_usage_bytes: Option<u64>,
+    /// What the current queue was started from, for the saved-queue snapshot.
+    pub(crate) last_play_context: app_core::PlayContext,
 }
 
 impl AppShell {
-    pub fn new(services: Services, cx: &mut Context<Self>) -> Self {
+    /// `system_appearance` is the desktop's own light/dark setting, which the window
+    /// reports; the shell keeps it so `ThemeChoice::System` stays meaningful.
+    pub fn new(
+        services: Services,
+        settings: Arc<SettingsHub>,
+        system_appearance: WindowAppearance,
+        cx: &mut Context<Self>,
+    ) -> Self {
         player_watch::spawn(&services, cx);
+        settings_watch::spawn(&settings, cx);
+        queue_persist::spawn(&services, &settings, cx);
         Self {
             root_focus: cx.focus_handle(),
             nav: NavHistory::default(),
@@ -86,7 +114,17 @@ impl AppShell {
             new_playlist: None,
             pending_delete: None,
             playlist_error: None,
+            settings,
+            settings_error: None,
+            settings_save_generation: 0,
+            system_appearance,
+            cache_usage_bytes: None,
+            last_play_context: app_core::PlayContext::default(),
         }
+    }
+
+    pub(crate) fn play_context(&self) -> app_core::PlayContext {
+        self.last_play_context.clone()
     }
 
     pub(crate) fn route(&self) -> &Route {
@@ -133,7 +171,11 @@ impl AppShell {
                 Route::Album(id) => self.load_album(id.clone(), cx),
                 Route::Artist(id) => self.load_artist(id.clone(), cx),
                 Route::Playlist(id) => self.load_playlist(id.clone(), cx),
-                Route::Home | Route::Search | Route::Collection | Route::Queue => {}
+                Route::Home
+                | Route::Search
+                | Route::Collection
+                | Route::Queue
+                | Route::Settings => {}
             }
         }
         cx.notify();
@@ -283,6 +325,10 @@ impl AppShell {
             "q" if modifiers.control => {
                 self.navigate(NavAction::GoQueue, cx);
             }
+            // Ctrl+, is the settings shortcut on every desktop platform.
+            "," if modifiers.control => {
+                self.navigate(NavAction::GoSettings, cx);
+            }
             "space" if !modifiers.modified() && !typing => {
                 self.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
             }
@@ -314,6 +360,7 @@ impl AppShell {
             Route::Search => self.render_search(theme, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
+            Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
             Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),

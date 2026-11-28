@@ -39,6 +39,8 @@ struct Worker<F> {
     gain: GainRamp,
     fade_goal: FadeGoal,
     replaygain_scale: f32,
+    /// The live ReplayGain tuning, changed by `Command::SetReplayGain`.
+    replaygain: crate::replaygain::ReplayGainSettings,
     policy: OutputRatePolicy,
     output_rate: u32,
     output_channels: u16,
@@ -78,6 +80,7 @@ pub(super) fn run<F>(
         gain: GainRamp::new(),
         fade_goal: FadeGoal::None,
         replaygain_scale: 1.0,
+        replaygain: crate::replaygain::ReplayGainSettings::default(),
         policy,
         output_rate: 0,
         output_channels: 0,

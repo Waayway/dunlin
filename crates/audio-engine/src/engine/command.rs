@@ -1,4 +1,5 @@
-use crate::replaygain::ReplayGainInfo;
+use crate::engine::output_rate::OutputRatePolicy;
+use crate::replaygain::{ReplayGainInfo, ReplayGainSettings};
 use crate::source::AudioSource;
 use std::time::Duration;
 
@@ -32,4 +33,9 @@ pub enum Command {
     Seek(Duration),
     SetVolume(f32),
     SetDevice(Option<String>),
+    /// Applies from the next `Load`/`QueueNext` on: the gain of a track already
+    /// decoding was fixed when it was loaded.
+    SetReplayGain(ReplayGainSettings),
+    /// Applies at the next `Load`, which is where the sink is opened.
+    SetOutputRatePolicy(OutputRatePolicy),
 }

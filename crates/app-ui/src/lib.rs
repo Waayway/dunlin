@@ -1,4 +1,5 @@
 pub mod app;
+pub mod brand;
 pub mod components;
 mod dispatch;
 mod inputs;
@@ -11,8 +12,12 @@ pub mod player_bar_state;
 mod player_watch;
 mod playlist_edit;
 pub mod queue_action;
+mod queue_persist;
+mod settings_action;
+mod settings_watch;
 pub mod theme;
 
 pub use app::AppShell;
+pub use brand::APP_NAME;
 pub use loadable::Loadable;
 pub use theme::Theme;

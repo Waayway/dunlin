@@ -116,6 +116,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.player_error_dismissed = None;
+        // Remembered so the queue snapshot (`queue_persist`) can record what the queue
+        // was started from: `PlayerState` itself does not carry the context.
+        self.last_play_context = context.clone();
         let player = self.services.player.clone();
         let step: BoxFuture<'static, ()> = Box::pin(async move {
             let _ = player.load_queue(tracks, index, context).await;

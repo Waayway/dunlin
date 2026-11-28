@@ -102,6 +102,28 @@ impl Player for FakePlayer {
         })
     }
 
+    fn restore_queue(
+        &self,
+        tracks: Vec<Track>,
+        start_index: usize,
+        _context: PlayContext,
+        position: TrackDuration,
+    ) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            if tracks.is_empty() {
+                return Ok(());
+            }
+            self.edit(|edit| {
+                edit.load(tracks, start_index);
+                edit.state.position = position;
+                // Paused, not playing: coming back to the app must not start making
+                // noise on its own.
+                edit.state.status = PlaybackStatus::Paused;
+            });
+            Ok(())
+        })
+    }
+
     fn play(&self) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             if self.state().current_track().is_none() {
