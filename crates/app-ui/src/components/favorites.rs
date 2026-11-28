@@ -251,16 +251,19 @@ impl AppShell {
         .detach();
     }
 
+    /// `key` disambiguates this button's element id from another heart for the same
+    /// track elsewhere in the same list — the queue can hold one track twice.
     pub(crate) fn favorite_track_button(
         &mut self,
         theme: &Theme,
         id: &TrackId,
+        key: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let filled = self.is_favorite_track(id);
         let target = id.clone();
         div()
-            .id(SharedString::from(format!("fav-track-{id}")))
+            .id(SharedString::from(format!("fav-track-{key}")))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 cx.stop_propagation();

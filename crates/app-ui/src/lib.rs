@@ -7,6 +7,7 @@ pub mod pages;
 pub mod paste;
 pub mod player_bar_state;
 mod player_watch;
+pub mod queue_action;
 pub mod theme;
 
 pub use app::AppShell;

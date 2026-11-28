@@ -1,4 +1,4 @@
-use app_core::{PlaybackStatus, PlayerState, TrackDuration};
+use app_core::{PlaybackStatus, PlayerState, RepeatMode, TrackDuration};
 
 /// What the player bar shows, derived from a `PlayerState` snapshot.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,12 +14,17 @@ pub struct PlayerBarViewModel {
     pub quality_label: String,
     pub buffering: bool,
     pub error: Option<String>,
+    pub shuffle: bool,
+    pub repeat: RepeatMode,
+    /// How many tracks the queue holds, for the queue button's count.
+    pub queue_length: usize,
 }
 
 pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
     let volume_percent = (state.volume * 100.0).round() as u8;
     let quality_label = quality_label(state);
     let common = (state.buffering, state.error.clone());
+    let modes = (state.shuffle, state.repeat, state.queue.len());
     match state.current_track() {
         Some(track) => {
             let total = track.duration.as_secs().max(1);
@@ -36,6 +41,9 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
                 quality_label,
                 buffering: common.0,
                 error: common.1,
+                shuffle: modes.0,
+                repeat: modes.1,
+                queue_length: modes.2,
             }
         }
         None => PlayerBarViewModel {
@@ -50,6 +58,9 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
             quality_label,
             buffering: common.0,
             error: common.1,
+            shuffle: modes.0,
+            repeat: modes.1,
+            queue_length: modes.2,
         },
     }
 }
@@ -87,6 +98,11 @@ pub enum PlayerBarAction {
     Next,
     Previous,
     SetVolume(f32),
+    ToggleShuffle,
+    /// One press of the single repeat button, cycling off -> all -> one -> off.
+    CycleRepeat,
+    /// A relative seek, in seconds — the Left/Right arrow shortcuts.
+    SeekBy(i64),
 }
 
 /// What transport call that intent should trigger.
@@ -97,15 +113,19 @@ pub enum PlayerIntent {
     Next,
     Previous,
     SetVolume(f32),
+    SetShuffle(bool),
+    SetRepeat(RepeatMode),
+    /// Already resolved to an absolute position, clamped into the current track.
+    Seek(TrackDuration),
 }
 
-/// Pure player-state reducer: current status + a UI action -> the transport intent to carry
-/// out. Only `TogglePlayPause` actually depends on the current state (everything else is a
-/// 1:1 mapping), which is exactly the bit worth covering without a real player or gpui.
-pub fn reduce(status: PlaybackStatus, action: PlayerBarAction) -> PlayerIntent {
+/// Pure player-state reducer: the current state + a UI action -> the transport intent to
+/// carry out. Everything that depends on where the player already is lives here:
+/// play/pause, the shuffle toggle, the repeat cycle and a relative seek's clamping.
+pub fn reduce(state: &PlayerState, action: PlayerBarAction) -> PlayerIntent {
     match action {
         PlayerBarAction::TogglePlayPause => {
-            if status == PlaybackStatus::Playing {
+            if state.status == PlaybackStatus::Playing {
                 PlayerIntent::Pause
             } else {
                 PlayerIntent::Play
@@ -114,7 +134,21 @@ pub fn reduce(status: PlaybackStatus, action: PlayerBarAction) -> PlayerIntent {
         PlayerBarAction::Next => PlayerIntent::Next,
         PlayerBarAction::Previous => PlayerIntent::Previous,
         PlayerBarAction::SetVolume(volume) => PlayerIntent::SetVolume(volume),
+        PlayerBarAction::ToggleShuffle => PlayerIntent::SetShuffle(!state.shuffle),
+        PlayerBarAction::CycleRepeat => PlayerIntent::SetRepeat(state.repeat.next()),
+        PlayerBarAction::SeekBy(offset) => PlayerIntent::Seek(seek_target(state, offset)),
     }
+}
+
+/// `offset` seconds from the current position, never before the start and never past
+/// the current track's end (seeking past the end would just drop the rest of it).
+fn seek_target(state: &PlayerState, offset: i64) -> TrackDuration {
+    let position = state.position.as_secs() as i64;
+    let limit = state
+        .current_track()
+        .map_or(0, |track| track.duration.as_secs());
+    let target = position.saturating_add(offset).max(0) as u64;
+    TrackDuration::from_secs(target.min(limit))
 }
 
 #[cfg(test)]
@@ -208,18 +242,34 @@ mod tests {
         assert_eq!(view_model(&state).volume_percent, 76);
     }
 
+    fn with_status(status: PlaybackStatus) -> PlayerState {
+        PlayerState {
+            status,
+            ..PlayerState::default()
+        }
+    }
+
     #[test]
     fn toggle_play_pause_depends_on_current_status() {
         assert_eq!(
-            reduce(PlaybackStatus::Stopped, PlayerBarAction::TogglePlayPause),
+            reduce(
+                &with_status(PlaybackStatus::Stopped),
+                PlayerBarAction::TogglePlayPause
+            ),
             PlayerIntent::Play
         );
         assert_eq!(
-            reduce(PlaybackStatus::Paused, PlayerBarAction::TogglePlayPause),
+            reduce(
+                &with_status(PlaybackStatus::Paused),
+                PlayerBarAction::TogglePlayPause
+            ),
             PlayerIntent::Play
         );
         assert_eq!(
-            reduce(PlaybackStatus::Playing, PlayerBarAction::TogglePlayPause),
+            reduce(
+                &with_status(PlaybackStatus::Playing),
+                PlayerBarAction::TogglePlayPause
+            ),
             PlayerIntent::Pause
         );
     }
@@ -231,15 +281,120 @@ mod tests {
             PlaybackStatus::Playing,
             PlaybackStatus::Paused,
         ] {
-            assert_eq!(reduce(status, PlayerBarAction::Next), PlayerIntent::Next);
+            let state = with_status(status);
+            assert_eq!(reduce(&state, PlayerBarAction::Next), PlayerIntent::Next);
             assert_eq!(
-                reduce(status, PlayerBarAction::Previous),
+                reduce(&state, PlayerBarAction::Previous),
                 PlayerIntent::Previous
             );
             assert_eq!(
-                reduce(status, PlayerBarAction::SetVolume(0.4)),
+                reduce(&state, PlayerBarAction::SetVolume(0.4)),
                 PlayerIntent::SetVolume(0.4)
             );
         }
+    }
+
+    #[test]
+    fn the_shuffle_button_toggles_whatever_the_player_reports() {
+        let off = PlayerState::default();
+        assert_eq!(
+            reduce(&off, PlayerBarAction::ToggleShuffle),
+            PlayerIntent::SetShuffle(true)
+        );
+        let on = PlayerState {
+            shuffle: true,
+            ..PlayerState::default()
+        };
+        assert_eq!(
+            reduce(&on, PlayerBarAction::ToggleShuffle),
+            PlayerIntent::SetShuffle(false)
+        );
+    }
+
+    #[test]
+    fn the_repeat_button_cycles_off_all_one_off() {
+        let mut mode = RepeatMode::Off;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            let state = PlayerState {
+                repeat: mode,
+                ..PlayerState::default()
+            };
+            let PlayerIntent::SetRepeat(next) = reduce(&state, PlayerBarAction::CycleRepeat) else {
+                panic!("the repeat button must produce a repeat intent");
+            };
+            seen.push(next);
+            mode = next;
+        }
+        assert_eq!(
+            seen,
+            vec![RepeatMode::All, RepeatMode::One, RepeatMode::Off]
+        );
+    }
+
+    #[test]
+    fn a_relative_seek_is_clamped_into_the_current_track() {
+        let state = PlayerState {
+            queue: vec![track()],
+            queue_index: Some(0),
+            position: TrackDuration::from_secs(100),
+            ..PlayerState::default()
+        };
+        assert_eq!(
+            reduce(&state, PlayerBarAction::SeekBy(5)),
+            PlayerIntent::Seek(TrackDuration::from_secs(105))
+        );
+        assert_eq!(
+            reduce(&state, PlayerBarAction::SeekBy(-5)),
+            PlayerIntent::Seek(TrackDuration::from_secs(95))
+        );
+
+        let near_start = PlayerState {
+            position: TrackDuration::from_secs(2),
+            ..state.clone()
+        };
+        assert_eq!(
+            reduce(&near_start, PlayerBarAction::SeekBy(-5)),
+            PlayerIntent::Seek(TrackDuration::ZERO),
+            "seeking back past the start must land on the start"
+        );
+
+        let near_end = PlayerState {
+            position: TrackDuration::from_secs(198),
+            ..state
+        };
+        assert_eq!(
+            reduce(&near_end, PlayerBarAction::SeekBy(5)),
+            PlayerIntent::Seek(TrackDuration::from_secs(200)),
+            "seeking past the end must land on the end, not beyond it"
+        );
+    }
+
+    #[test]
+    fn a_relative_seek_with_nothing_playing_stays_at_zero() {
+        assert_eq!(
+            reduce(&PlayerState::default(), PlayerBarAction::SeekBy(5)),
+            PlayerIntent::Seek(TrackDuration::ZERO)
+        );
+    }
+
+    #[test]
+    fn the_queue_length_and_modes_reach_the_view_model() {
+        let state = PlayerState {
+            queue: vec![track(), track()],
+            queue_index: Some(0),
+            shuffle: true,
+            repeat: RepeatMode::One,
+            ..PlayerState::default()
+        };
+        let vm = view_model(&state);
+        assert_eq!(vm.queue_length, 2);
+        assert!(vm.shuffle);
+        assert_eq!(vm.repeat, RepeatMode::One);
+
+        let empty = view_model(&PlayerState::default());
+        assert_eq!(empty.queue_length, 0);
+        assert!(!empty.shuffle);
+        assert_eq!(empty.repeat, RepeatMode::Off);
     }
 }

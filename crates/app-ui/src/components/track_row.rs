@@ -6,6 +6,52 @@ use crate::components::badges::{explicit_badge, quality_badge};
 use crate::nav::Route;
 use crate::theme::Theme;
 
+/// What clicking a track row does. Catalog pages start a fresh queue from the list the
+/// row came from; the queue page jumps within the queue it is already showing.
+#[derive(Debug, Clone)]
+pub(crate) enum TrackRowClick {
+    PlayFrom {
+        tracks: Vec<Track>,
+        index: usize,
+        context: PlayContext,
+    },
+    JumpInQueue(usize),
+}
+
+/// Everything a track row varies by beyond the track itself. Built by
+/// `TrackRowOptions::play_from` for the catalog pages and filled in by hand (trailing
+/// controls, the now-playing highlight) by the queue page.
+pub(crate) struct TrackRowOptions {
+    /// Appended to this row's element ids, so a track appearing twice in one list (a
+    /// queue can hold the same track more than once) still gets unique ids.
+    pub(crate) key: String,
+    pub(crate) click: TrackRowClick,
+    /// Extra controls shown at the end of the row (the queue page's remove/move
+    /// buttons); built by the caller so this component stays generic.
+    pub(crate) trailing: Vec<AnyElement>,
+    pub(crate) highlight: bool,
+}
+
+impl TrackRowOptions {
+    pub(crate) fn play_from(
+        track: &Track,
+        tracks: Vec<Track>,
+        index: usize,
+        context: PlayContext,
+    ) -> Self {
+        Self {
+            key: track.id.as_str().to_string(),
+            click: TrackRowClick::PlayFrom {
+                tracks,
+                index,
+                context,
+            },
+            trailing: Vec::new(),
+            highlight: false,
+        }
+    }
+}
+
 impl AppShell {
     /// A single clickable track row. Clicking it loads `tracks` into the player, starting at
     /// `index`, so Next/Previous move through the same list the row came from. `context` is
@@ -20,7 +66,30 @@ impl AppShell {
         context: PlayContext,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let id = SharedString::from(format!("track-{}", track.id));
+        self.track_row_with(
+            theme,
+            track,
+            TrackRowOptions::play_from(track, tracks, index, context),
+            cx,
+        )
+    }
+
+    /// [`Self::track_row`] with the click action, trailing controls and highlight spelled
+    /// out — what the queue page builds its rows from, so there is one track row in the
+    /// app rather than two that drift apart.
+    pub(crate) fn track_row_with(
+        &mut self,
+        theme: &Theme,
+        track: &Track,
+        options: TrackRowOptions,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let TrackRowOptions {
+            key,
+            click,
+            trailing,
+            highlight,
+        } = options;
         let cover = self.cover(theme, track.id.as_str(), track.cover.as_ref(), px(32.0), cx);
         let artist = self.artist_link(
             theme,
@@ -40,9 +109,9 @@ impl AppShell {
                     .into_any_element(),
             )
         };
-        let favorite = self.favorite_track_button(theme, &track.id, cx);
+        let favorite = self.favorite_track_button(theme, &track.id, &key, cx);
         div()
-            .id(id)
+            .id(SharedString::from(format!("track-{key}")))
             .h(theme.row_height)
             .flex()
             .flex_row()
@@ -51,10 +120,18 @@ impl AppShell {
             .px(theme.gap)
             .rounded(theme.radius_small)
             .cursor_pointer()
+            .when(highlight, |row| row.bg(theme.surface_active))
             .hover(|row| row.bg(theme.surface_hover))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.play_track_now(tracks.clone(), index, context.clone(), cx);
-            }))
+            .on_click(
+                cx.listener(move |this, _event, _window, cx| match click.clone() {
+                    TrackRowClick::PlayFrom {
+                        tracks,
+                        index,
+                        context,
+                    } => this.play_track_now(tracks, index, context, cx),
+                    TrackRowClick::JumpInQueue(index) => this.dispatch_queue_jump(index, cx),
+                }),
+            )
             .child(
                 div()
                     .w(px(28.0))
@@ -97,5 +174,6 @@ impl AppShell {
                     .text_color(theme.text_muted)
                     .child(track.duration.to_string()),
             )
+            .children(trailing)
     }
 }

@@ -7,6 +7,7 @@ pub enum Route {
     Home,
     Search,
     Collection,
+    Queue,
     Album(AlbumId),
     Artist(ArtistId),
     Playlist(PlaylistId),
@@ -17,6 +18,7 @@ pub enum NavAction {
     GoHome,
     GoSearch,
     GoCollection,
+    GoQueue,
     OpenAlbum(AlbumId),
     OpenArtist(ArtistId),
     OpenPlaylist(PlaylistId),
@@ -32,6 +34,7 @@ fn route_for(action: &NavAction) -> Option<Route> {
         NavAction::GoHome => Some(Route::Home),
         NavAction::GoSearch => Some(Route::Search),
         NavAction::GoCollection => Some(Route::Collection),
+        NavAction::GoQueue => Some(Route::Queue),
         NavAction::OpenAlbum(id) => Some(Route::Album(id.clone())),
         NavAction::OpenArtist(id) => Some(Route::Artist(id.clone())),
         NavAction::OpenPlaylist(id) => Some(Route::Playlist(id.clone())),
@@ -116,6 +119,7 @@ mod tests {
         for start_action in [
             NavAction::GoSearch,
             NavAction::GoCollection,
+            NavAction::GoQueue,
             NavAction::OpenAlbum(AlbumId::new("x")),
             NavAction::OpenArtist(ArtistId::new("y")),
             NavAction::OpenPlaylist(PlaylistId::new("z")),
@@ -130,7 +134,22 @@ mod tests {
                 reduce(&start, NavAction::GoCollection).current(),
                 &Route::Collection
             );
+            assert_eq!(reduce(&start, NavAction::GoQueue).current(), &Route::Queue);
         }
+    }
+
+    #[test]
+    fn the_queue_is_a_normal_history_entry() {
+        let history = reduce(&NavHistory::default(), NavAction::GoCollection);
+        let history = reduce(&history, NavAction::GoQueue);
+        assert_eq!(history.current(), &Route::Queue);
+
+        // Opening the queue twice (the player bar button, then Ctrl+Q) must not stack
+        // two entries, so one Back still lands where the user came from.
+        let history = reduce(&history, NavAction::GoQueue);
+        let history = reduce(&history, NavAction::Back);
+        assert_eq!(history.current(), &Route::Collection);
+        assert!(history.can_go_forward());
     }
 
     #[test]

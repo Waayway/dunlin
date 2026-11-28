@@ -19,7 +19,11 @@ use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
 use crate::pages::collection::{CollectionData, CollectionTab};
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
 use crate::player_watch;
+use crate::queue_action::{self, QueueAction, QueueIntent};
 use crate::theme::Theme;
+
+/// How far the Left/Right arrow shortcuts seek.
+const SEEK_STEP_SECS: i64 = 5;
 
 /// The whole shell: one entity owns navigation, the services facade and UI-local state,
 /// and farms out rendering to per-concern methods defined in sibling files (components/,
@@ -122,7 +126,7 @@ impl AppShell {
                 Route::Album(id) => self.load_album(id.clone(), cx),
                 Route::Artist(id) => self.load_artist(id.clone(), cx),
                 Route::Playlist(id) => self.load_playlist(id.clone(), cx),
-                Route::Home | Route::Search | Route::Collection => {}
+                Route::Home | Route::Search | Route::Collection | Route::Queue => {}
             }
         }
         cx.notify();
@@ -174,7 +178,7 @@ impl AppShell {
         action: PlayerBarAction,
         cx: &mut Context<Self>,
     ) {
-        let intent = player_bar_state::reduce(self.services.player.state().status, action);
+        let intent = player_bar_state::reduce(&self.services.player.state(), action);
         let player = self.services.player.clone();
         let step: BoxFuture<'static, ()> = Box::pin(async move {
             let _ = match intent {
@@ -183,9 +187,39 @@ impl AppShell {
                 PlayerIntent::Next => player.next().await,
                 PlayerIntent::Previous => player.previous().await,
                 PlayerIntent::SetVolume(volume) => player.set_volume(volume).await,
+                PlayerIntent::SetShuffle(shuffle) => player.set_shuffle(shuffle).await,
+                PlayerIntent::SetRepeat(repeat) => player.set_repeat(repeat).await,
+                PlayerIntent::Seek(position) => player.seek(position).await,
             };
         });
         self.run_background_steps(vec![step], cx);
+    }
+
+    /// The queue page's own edits, through the same non-blocking path. The pure
+    /// `queue_action::reduce` decides whether the action can go anywhere at all (edges,
+    /// stale indices), so nothing here has to re-check the queue.
+    pub(crate) fn dispatch_queue_action(&mut self, action: QueueAction, cx: &mut Context<Self>) {
+        let state = self.services.player.state();
+        let Some(intent) = queue_action::reduce(action, state.queue_index, state.queue.len())
+        else {
+            return;
+        };
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = match intent {
+                QueueIntent::Remove(index) => player.remove_from_queue(index).await,
+                QueueIntent::Move { from, to } => player.move_in_queue(from, to).await,
+                QueueIntent::ClearAfterCurrent => player.clear_queue_after_current().await,
+                QueueIntent::Jump(index) => player.jump_to(index).await,
+            };
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// Clicking a queue row: start playing that entry.
+    pub(crate) fn dispatch_queue_jump(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.player_error_dismissed = None;
+        self.dispatch_queue_action(QueueAction::Jump(index), cx);
     }
 
     /// The seek bar's click/drag handler: `fraction` (0.0 to 1.0) is converted to a
@@ -392,6 +426,12 @@ impl AppShell {
         .detach();
     }
 
+    /// Whether a text box currently has the focus, so the plain-letter and arrow
+    /// shortcuts below stay out of the way of typing.
+    fn typing(&self, window: &Window) -> bool {
+        self.search_focus.is_focused(window) || self.login_redirect_focus.is_focused(window)
+    }
+
     fn handle_global_key(
         &mut self,
         event: &KeyDownEvent,
@@ -399,19 +439,35 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.keystroke.modifiers;
+        let typing = self.typing(window);
         match event.keystroke.key.as_str() {
             "f" if modifiers.control => {
                 self.navigate(NavAction::GoSearch, cx);
                 self.search_focus.focus(window, cx);
             }
-            "space" if !modifiers.modified() => {
+            "q" if modifiers.control => {
+                self.navigate(NavAction::GoQueue, cx);
+            }
+            "space" if !modifiers.modified() && !typing => {
                 self.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
+            }
+            "n" if !modifiers.modified() && !typing => {
+                self.dispatch_player_action(PlayerBarAction::Next, cx);
+            }
+            "p" if !modifiers.modified() && !typing => {
+                self.dispatch_player_action(PlayerBarAction::Previous, cx);
             }
             "left" if modifiers.alt => {
                 self.navigate(NavAction::Back, cx);
             }
             "right" if modifiers.alt => {
                 self.navigate(NavAction::Forward, cx);
+            }
+            "left" if !modifiers.modified() && !typing => {
+                self.dispatch_player_action(PlayerBarAction::SeekBy(-SEEK_STEP_SECS), cx);
+            }
+            "right" if !modifiers.modified() && !typing => {
+                self.dispatch_player_action(PlayerBarAction::SeekBy(SEEK_STEP_SECS), cx);
             }
             _ => {}
         }
@@ -427,6 +483,7 @@ impl AppShell {
             Route::Home => self.render_home(theme, cx).into_any_element(),
             Route::Search => self.render_search(theme, window, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
+            Route::Queue => self.render_queue(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
             Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),

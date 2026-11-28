@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use app_core::PlaybackStatus;
+use app_core::{PlaybackStatus, RepeatMode};
 use gpui::{
     Bounds, Context, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
     SharedString, Styled, canvas, div, prelude::*, px, relative,
@@ -10,6 +10,7 @@ use gpui::{
 use crate::app::AppShell;
 use crate::components::badges::quality_badge;
 use crate::components::cover::gradient_cover;
+use crate::nav::{NavAction, Route};
 use crate::player_bar_state::{self, PlayerBarAction};
 use crate::theme::Theme;
 
@@ -98,6 +99,7 @@ impl AppShell {
                     )
                     .when(vm.buffering, |row| row.child(buffering_indicator(theme)))
                     .child(quality_badge(theme, vm.quality_label.clone()))
+                    .child(self.mode_controls(theme, vm.shuffle, vm.repeat, vm.queue_length, cx))
                     .child(self.volume_control(theme, vm.volume_percent, cx)),
             )
     }
@@ -276,7 +278,14 @@ impl AppShell {
             .flex_row()
             .items_center()
             .gap(theme.gap_small)
-            .child(self.transport_button(theme, "prev", "Prev", PlayerBarAction::Previous, cx))
+            .child(self.transport_button(
+                theme,
+                "prev",
+                "Prev",
+                false,
+                PlayerBarAction::Previous,
+                cx,
+            ))
             .child(self.transport_button(
                 theme,
                 "play-pause",
@@ -285,10 +294,68 @@ impl AppShell {
                 } else {
                     "Play"
                 },
+                false,
                 PlayerBarAction::TogglePlayPause,
                 cx,
             ))
-            .child(self.transport_button(theme, "next", "Next", PlayerBarAction::Next, cx))
+            .child(self.transport_button(theme, "next", "Next", false, PlayerBarAction::Next, cx))
+    }
+
+    /// Shuffle, repeat and the queue button. Shuffle and repeat show their state by
+    /// colour (accent when on) as well as by label, so neither depends on an icon font.
+    fn mode_controls(
+        &mut self,
+        theme: &Theme,
+        shuffle: bool,
+        repeat: RepeatMode,
+        queue_length: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let on_queue_page = matches!(self.route(), Route::Queue);
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.gap_small)
+            .child(self.transport_button(
+                theme,
+                "shuffle",
+                "⤮ Shuffle",
+                shuffle,
+                PlayerBarAction::ToggleShuffle,
+                cx,
+            ))
+            .child(self.transport_button(
+                theme,
+                "repeat",
+                repeat.label(),
+                repeat != RepeatMode::Off,
+                PlayerBarAction::CycleRepeat,
+                cx,
+            ))
+            .child(
+                div()
+                    .id("queue-page")
+                    .px(theme.gap)
+                    .py(theme.gap_small)
+                    .rounded(theme.radius_small)
+                    .cursor_pointer()
+                    .bg(if on_queue_page {
+                        theme.accent
+                    } else {
+                        theme.surface_active
+                    })
+                    .text_color(if on_queue_page {
+                        theme.accent_text
+                    } else {
+                        theme.text
+                    })
+                    .hover(|row| row.bg(theme.surface_hover))
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.navigate(NavAction::GoQueue, cx);
+                    }))
+                    .child(format!("Queue ({queue_length})")),
+            )
     }
 
     fn transport_button(
@@ -296,6 +363,7 @@ impl AppShell {
         theme: &Theme,
         id: &'static str,
         label: &'static str,
+        active: bool,
         action: PlayerBarAction,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -305,8 +373,16 @@ impl AppShell {
             .py(theme.gap_small)
             .rounded(theme.radius_small)
             .cursor_pointer()
-            .bg(theme.surface_active)
-            .text_color(theme.text)
+            .bg(if active {
+                theme.accent
+            } else {
+                theme.surface_active
+            })
+            .text_color(if active {
+                theme.accent_text
+            } else {
+                theme.text
+            })
             .hover(|row| row.bg(theme.surface_hover))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.dispatch_player_action(action, cx);
