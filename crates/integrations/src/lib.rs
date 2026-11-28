@@ -11,7 +11,11 @@
 mod backoff;
 mod config;
 mod error;
+#[cfg(test)]
+mod http_testing;
+pub mod listenbrainz;
 pub mod mpris;
+pub mod scrobble;
 mod secrets;
 mod window;
 

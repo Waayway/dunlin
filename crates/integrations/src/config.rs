@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use crate::listenbrainz::ListenBrainzConfig;
 use crate::mpris::MprisConfig;
+use crate::scrobble::ScrobbleConfig;
 
 /// Everything the integrations read from the app's config file. Each integration has its
 /// own table with an `enabled` flag, and every field has a default, so an old or partial
@@ -9,6 +11,9 @@ use crate::mpris::MprisConfig;
 #[serde(default, deny_unknown_fields)]
 pub struct IntegrationsConfig {
     pub mpris: MprisConfig,
+    /// Shared by every scrobbling service: queue size and retry policy.
+    pub scrobble: ScrobbleConfig,
+    pub listenbrainz: ListenBrainzConfig,
 }
 
 #[cfg(test)]
