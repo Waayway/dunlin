@@ -6,6 +6,7 @@ use gpui::{
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::components::tooltip::simple_tooltip;
 use crate::loadable::Loadable;
 use crate::login_action::LoginAction;
 use crate::menu_state::MenuTarget;
@@ -62,6 +63,21 @@ impl AppShell {
                         playlist: playlist.clone(),
                         tracks: Vec::new(),
                     };
+                    // Truncated to one line with an ellipsis rather than overflowing
+                    // into the page next to it; the full name is still a hover tooltip
+                    // away. `min_w(0)` is what lets a flex child shrink to the row's
+                    // available width at all — without it `truncate()` has nothing to
+                    // truncate against, since the box would just grow to fit the text.
+                    let name = div()
+                        .id(SharedString::from(format!(
+                            "sidebar-playlist-name-{}",
+                            playlist.id
+                        )))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .child(playlist.name.clone())
+                        .tooltip(simple_tooltip(playlist.name.clone()));
                     rows.push(
                         div()
                             .id(SharedString::from(format!(
@@ -89,7 +105,7 @@ impl AppShell {
                                 this.navigate(NavAction::OpenPlaylist(id.clone()), cx);
                             }))
                             .child(cover)
-                            .child(playlist.name),
+                            .child(name),
                     );
                 }
                 div()
@@ -112,7 +128,6 @@ impl AppShell {
             .gap(theme.gap_small)
             .child(
                 div()
-                    .flex_1()
                     .flex()
                     .flex_col()
                     .gap(theme.gap_small)
@@ -171,7 +186,19 @@ impl AppShell {
                                     }))
                                     .child("+"),
                             ),
-                    )
+                    ),
+            )
+            // Its own scroll region, independent of the fixed nav links above and the
+            // account footer below: `flex_1` + `min_h(0)` is what lets this box shrink
+            // below its content's height at all (a flex child's default min-height is
+            // its content size, which would just push the footer out of the window
+            // instead of scrolling) — the same pattern `app.rs`'s `content_area` uses.
+            .child(
+                div()
+                    .id("sidebar-playlists")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
                     .child(playlists_body),
             )
             .child(self.sidebar_account_footer(theme, cx))
