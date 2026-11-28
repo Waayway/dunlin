@@ -45,23 +45,48 @@ impl AppShell {
                         cx,
                     ));
                 }
-                let album_rows = results.albums.into_iter().map(|album| {
-                    div()
-                        .text_color(theme.text)
-                        .child(format!("Album: {} — {}", album.title, album.artist_name))
-                });
-                let artist_rows = results.artists.into_iter().map(|artist| {
-                    div()
-                        .text_color(theme.text)
-                        .child(format!("Artist: {}", artist.name))
-                });
+                let mut album_cards = Vec::new();
+                for album in results.albums {
+                    album_cards.push(self.album_card(theme, album, cx));
+                }
+                let mut artist_cards = Vec::new();
+                for artist in results.artists {
+                    artist_cards.push(self.artist_card(theme, artist, cx));
+                }
+
                 div()
                     .flex()
                     .flex_col()
-                    .gap(theme.gap_small)
-                    .children(track_rows)
-                    .children(album_rows)
-                    .children(artist_rows)
+                    .gap(theme.gap)
+                    .when(!track_rows.is_empty(), |column| {
+                        column.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(theme.gap_small)
+                                .children(track_rows),
+                        )
+                    })
+                    .when(!album_cards.is_empty(), |column| {
+                        column.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap(theme.gap)
+                                .children(album_cards),
+                        )
+                    })
+                    .when(!artist_cards.is_empty(), |column| {
+                        column.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap(theme.gap)
+                                .children(artist_cards),
+                        )
+                    })
                     .into_any_element()
             }
         };

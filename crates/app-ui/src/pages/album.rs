@@ -3,7 +3,6 @@ use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::badges::explicit_badge;
-use crate::components::cover::gradient_cover;
 use crate::components::status::{loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::nav::{NavAction, Route};
@@ -15,6 +14,7 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let back = self.back_button(theme, cx);
         let body: AnyElement = match self.current_album.clone() {
             Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),
             Loadable::Failed { message } => retry_block(
@@ -22,7 +22,7 @@ impl AppShell {
                 &message,
                 "retry-album",
                 cx.listener(|this, _, _, cx| {
-                    if let Route::Album(id) = this.route.clone() {
+                    if let Route::Album(id) = this.route().clone() {
                         this.navigate(NavAction::OpenAlbum(id), cx);
                     }
                 }),
@@ -36,6 +36,7 @@ impl AppShell {
             .flex_col()
             .gap(theme.gap)
             .p(theme.padding)
+            .child(back)
             .child(body)
     }
 
@@ -58,6 +59,20 @@ impl AppShell {
                 cx,
             ));
         }
+        let cover = self.cover(
+            theme,
+            detail.album.id.as_str(),
+            detail.album.cover.as_ref(),
+            theme.cover_size,
+            cx,
+        );
+        let artist = self.artist_link(
+            theme,
+            &detail.album.artist_id,
+            detail.album.artist_name.clone().into(),
+            cx,
+        );
+        let favorite = self.favorite_album_button(theme, &detail.album.id, cx);
 
         div()
             .flex()
@@ -69,13 +84,7 @@ impl AppShell {
                     .flex_row()
                     .gap(theme.gap)
                     .items_center()
-                    .child(
-                        div()
-                            .w(theme.cover_size)
-                            .h(theme.cover_size)
-                            .rounded(theme.radius)
-                            .bg(gradient_cover(detail.album.id.as_str())),
-                    )
+                    .child(cover)
                     .child(
                         div()
                             .flex()
@@ -94,13 +103,10 @@ impl AppShell {
                                     )
                                     .when(detail.album.explicit, |row| {
                                         row.child(explicit_badge(theme))
-                                    }),
+                                    })
+                                    .child(favorite),
                             )
-                            .child(
-                                div()
-                                    .text_color(theme.text_muted)
-                                    .child(detail.album.artist_name.clone()),
-                            )
+                            .child(artist)
                             .child(div().text_color(theme.text_muted).child(
                                 match detail.album.release_year {
                                     Some(year) => year.to_string(),

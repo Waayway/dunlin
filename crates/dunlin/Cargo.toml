@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 app-core = { path = "../app-core" }
 app-fakes = { path = "../app-fakes" }
+app-images = { path = "../app-images" }
 app-store = { path = "../app-store" }
 app-ui = { path = "../app-ui" }
 audio-engine = { path = "../audio-engine" }

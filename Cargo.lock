@@ -256,8 +256,26 @@ name = "app-fakes"
 version = "0.0.0"
 dependencies = [
  "app-core",
+ "app-images",
  "futures-channel",
+ "image",
  "pollster",
+ "tempfile",
+]
+
+[[package]]
+name = "app-images"
+version = "0.0.0"
+dependencies = [
+ "app-core",
+ "async-lock",
+ "directories",
+ "futures",
+ "pollster",
+ "reqwest",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -1574,6 +1592,7 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "app-images",
  "app-store",
  "app-ui",
  "audio-engine",

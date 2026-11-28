@@ -1,5 +1,6 @@
 mod catalog;
 mod data;
+mod image_loader;
 mod library;
 mod play_reporter;
 mod player;
@@ -14,6 +15,7 @@ use app_core::{LoginState, Services};
 
 pub use catalog::FakeCatalog;
 pub use data::{build_albums, build_artists, build_playlists, build_tracks};
+pub use image_loader::image_loader;
 pub use library::FakeLibrary;
 pub use play_reporter::NoopPlayReporter;
 pub use player::{FakePlayer, PlayerSim};
@@ -45,5 +47,6 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         session: Arc::new(FakeSession::with_state(state)),
         background: Arc::new(ImmediateRuntime),
         resolver: Arc::new(FakeStreamResolver::new()),
+        images: image_loader(),
     }
 }

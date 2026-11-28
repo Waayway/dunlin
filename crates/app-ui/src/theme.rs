@@ -1,6 +1,8 @@
-use gpui::{Global, Pixels, Rgba, px, rgb};
+use gpui::{Global, Pixels, Rgba, WindowAppearance, px, rgb};
 
 /// Every color and size used by the shell, in one place, so no view hardcodes a value.
+/// Two palettes (`dark`/`light`) share the same token names and sizes; only the colors
+/// differ, picked by `Theme::for_appearance` from the system's `WindowAppearance`.
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     pub background: Rgba,
@@ -26,14 +28,17 @@ pub struct Theme {
     pub padding: Pixels,
 }
 
-impl Default for Theme {
-    fn default() -> Self {
+impl Theme {
+    /// Today's look: a near-black shell with a bright cyan-blue accent.
+    pub fn dark() -> Self {
         Self {
             background: rgb(0x121212),
             surface: rgb(0x181818),
             surface_hover: rgb(0x242424),
             surface_active: rgb(0x2a2a2a),
-            border: rgb(0x2e2e2e),
+            // Brighter than a strictly decorative divider would need, so it clears the
+            // 3:1 UI-border contrast bar checked in this module's tests.
+            border: rgb(0x686868),
             border_focus: rgb(0x3ba7e0),
             text: rgb(0xf2f2f2),
             text_muted: rgb(0x9a9a9a),
@@ -52,6 +57,147 @@ impl Default for Theme {
             padding: px(16.0),
         }
     }
+
+    /// A calm, off-white light palette at the same contrast bar as `dark`.
+    pub fn light() -> Self {
+        Self {
+            background: rgb(0xf4f4f2),
+            surface: rgb(0xffffff),
+            surface_hover: rgb(0xe9e9e6),
+            surface_active: rgb(0xdedede),
+            border: rgb(0x8a8a8a),
+            border_focus: rgb(0x0f6fa3),
+            text: rgb(0x1c1c1a),
+            text_muted: rgb(0x5a5a57),
+            accent: rgb(0x0f6fa3),
+            accent_text: rgb(0xffffff),
+            danger: rgb(0x9c2b22),
+
+            sidebar_width: px(220.0),
+            player_bar_height: px(96.0),
+            cover_size: px(160.0),
+            row_height: px(48.0),
+            radius: px(8.0),
+            radius_small: px(4.0),
+            gap: px(12.0),
+            gap_small: px(6.0),
+            padding: px(16.0),
+        }
+    }
+
+    /// Picks the palette matching the system's reported window appearance.
+    pub fn for_appearance(appearance: WindowAppearance) -> Self {
+        match appearance {
+            WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::dark(),
+        }
+    }
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self::dark()
+    }
 }
 
 impl Global for Theme {}
+
+/// WCAG relative luminance of an sRGB color (gamma-decoded channels, Rec. 709 weights).
+fn relative_luminance(color: Rgba) -> f32 {
+    fn channel(c: f32) -> f32 {
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+}
+
+/// WCAG contrast ratio between two colors, always >= 1.0 regardless of argument order.
+pub fn contrast_ratio(a: Rgba, b: Rgba) -> f32 {
+    let (la, lb) = (relative_luminance(a), relative_luminance(b));
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BODY_TEXT_MIN: f32 = 4.5;
+    const UI_BORDER_MIN: f32 = 3.0;
+
+    fn assert_each_palette(label: &str, theme: Theme) {
+        for (name, bg) in [("background", theme.background), ("surface", theme.surface)] {
+            assert!(
+                contrast_ratio(theme.text, bg) >= BODY_TEXT_MIN,
+                "{label}: text on {name} is only {:.2}:1",
+                contrast_ratio(theme.text, bg)
+            );
+            assert!(
+                contrast_ratio(theme.text_muted, bg) >= BODY_TEXT_MIN,
+                "{label}: text_muted on {name} is only {:.2}:1",
+                contrast_ratio(theme.text_muted, bg)
+            );
+            assert!(
+                contrast_ratio(theme.danger, bg) >= BODY_TEXT_MIN,
+                "{label}: danger on {name} is only {:.2}:1",
+                contrast_ratio(theme.danger, bg)
+            );
+            assert!(
+                contrast_ratio(theme.border, bg) >= UI_BORDER_MIN,
+                "{label}: border on {name} is only {:.2}:1",
+                contrast_ratio(theme.border, bg)
+            );
+            assert!(
+                contrast_ratio(theme.border_focus, bg) >= UI_BORDER_MIN,
+                "{label}: border_focus on {name} is only {:.2}:1",
+                contrast_ratio(theme.border_focus, bg)
+            );
+        }
+        assert!(
+            contrast_ratio(theme.accent_text, theme.accent) >= BODY_TEXT_MIN,
+            "{label}: accent_text on accent is only {:.2}:1",
+            contrast_ratio(theme.accent_text, theme.accent)
+        );
+    }
+
+    #[test]
+    fn dark_palette_meets_the_contrast_bar() {
+        assert_each_palette("dark", Theme::dark());
+    }
+
+    #[test]
+    fn light_palette_meets_the_contrast_bar() {
+        assert_each_palette("light", Theme::light());
+    }
+
+    #[test]
+    fn appearance_picks_the_matching_palette() {
+        assert_eq!(
+            Theme::for_appearance(WindowAppearance::Dark).background,
+            Theme::dark().background
+        );
+        assert_eq!(
+            Theme::for_appearance(WindowAppearance::VibrantDark).background,
+            Theme::dark().background
+        );
+        assert_eq!(
+            Theme::for_appearance(WindowAppearance::Light).background,
+            Theme::light().background
+        );
+        assert_eq!(
+            Theme::for_appearance(WindowAppearance::VibrantLight).background,
+            Theme::light().background
+        );
+    }
+
+    #[test]
+    fn contrast_ratio_is_order_independent_and_at_least_one() {
+        let white = rgb(0xffffff);
+        let black = rgb(0x000000);
+        assert_eq!(contrast_ratio(white, black), contrast_ratio(black, white));
+        assert!(contrast_ratio(white, white) >= 1.0);
+    }
+}

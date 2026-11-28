@@ -1,8 +1,9 @@
 use app_core::{PlayContext, Track};
-use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
 use crate::components::badges::{explicit_badge, quality_badge};
+use crate::nav::Route;
 use crate::theme::Theme;
 
 impl AppShell {
@@ -20,6 +21,26 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = SharedString::from(format!("track-{}", track.id));
+        let cover = self.cover(theme, track.id.as_str(), track.cover.as_ref(), px(32.0), cx);
+        let artist = self.artist_link(
+            theme,
+            &track.artist_id,
+            track.artist_name.clone().into(),
+            cx,
+        );
+        // Omitted on the track's own album page — a link back to the page already
+        // showing would be a pointless reload, not a useful link.
+        let on_its_own_album_page =
+            matches!(self.route(), Route::Album(id) if *id == track.album_id);
+        let album: Option<AnyElement> = if on_its_own_album_page {
+            None
+        } else {
+            Some(
+                self.album_link(theme, &track.album_id, track.album_title.clone().into(), cx)
+                    .into_any_element(),
+            )
+        };
+        let favorite = self.favorite_track_button(theme, &track.id, cx);
         div()
             .id(id)
             .h(theme.row_height)
@@ -40,6 +61,7 @@ impl AppShell {
                     .text_color(theme.text_muted)
                     .child(track.track_number.to_string()),
             )
+            .child(cover)
             .child(
                 div()
                     .flex()
@@ -56,10 +78,18 @@ impl AppShell {
                     )
                     .child(
                         div()
-                            .text_color(theme.text_muted)
-                            .child(track.artist_name.clone()),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap_small)
+                            .child(artist)
+                            .when_some(album, |row, album| {
+                                row.child(div().text_color(theme.text_muted).child("·"))
+                                    .child(album)
+                            }),
                     ),
             )
+            .child(favorite)
             .child(quality_badge(theme, track.quality.badge_label()))
             .child(
                 div()

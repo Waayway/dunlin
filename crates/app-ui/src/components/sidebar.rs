@@ -1,5 +1,5 @@
 use app_core::LoginState;
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
@@ -40,19 +40,47 @@ impl AppShell {
             Loadable::Ready(playlists) if playlists.is_empty() => {
                 empty_line(theme, "No playlists yet.").into_any_element()
             }
-            Loadable::Ready(playlists) => div()
-                .flex()
-                .flex_col()
-                .gap(theme.gap_small)
-                .children(playlists.into_iter().map(|playlist| {
-                    div()
-                        .px(theme.gap)
-                        .py(theme.gap_small)
-                        .rounded(theme.radius_small)
-                        .text_color(theme.text_muted)
-                        .child(playlist.name)
-                }))
-                .into_any_element(),
+            Loadable::Ready(playlists) => {
+                let mut rows = Vec::new();
+                for playlist in playlists {
+                    let id = playlist.id.clone();
+                    let cover = self.cover(
+                        theme,
+                        playlist.id.as_str(),
+                        playlist.cover.as_ref(),
+                        px(24.0),
+                        cx,
+                    );
+                    rows.push(
+                        div()
+                            .id(SharedString::from(format!(
+                                "sidebar-playlist-{}",
+                                playlist.id
+                            )))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap_small)
+                            .px(theme.gap)
+                            .py(theme.gap_small)
+                            .rounded(theme.radius_small)
+                            .cursor_pointer()
+                            .text_color(theme.text_muted)
+                            .hover(|row| row.bg(theme.surface_hover))
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                this.navigate(NavAction::OpenPlaylist(id.clone()), cx);
+                            }))
+                            .child(cover)
+                            .child(playlist.name),
+                    );
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.gap_small)
+                    .children(rows)
+                    .into_any_element()
+            }
         };
         div()
             .w(theme.sidebar_width)
@@ -74,21 +102,21 @@ impl AppShell {
                     .child(self.nav_row(
                         theme,
                         "Home",
-                        matches!(self.route, Route::Home),
+                        matches!(self.route(), Route::Home),
                         NavAction::GoHome,
                         cx,
                     ))
                     .child(self.nav_row(
                         theme,
                         "Search",
-                        matches!(self.route, Route::Search),
+                        matches!(self.route(), Route::Search),
                         NavAction::GoSearch,
                         cx,
                     ))
                     .child(self.nav_row(
                         theme,
                         "My Collection",
-                        matches!(self.route, Route::Collection),
+                        matches!(self.route(), Route::Collection),
                         NavAction::GoCollection,
                         cx,
                     ))

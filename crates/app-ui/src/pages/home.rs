@@ -3,7 +3,6 @@ use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude:
 
 use crate::app::AppShell;
 use crate::components::badges::explicit_badge;
-use crate::components::cover::gradient_cover;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::nav::NavAction;
@@ -93,8 +92,10 @@ impl AppShell {
     ) -> AnyElement {
         match item {
             HomeItem::Album(album) => self.album_card(theme, album, cx).into_any_element(),
-            HomeItem::Playlist(playlist) => self.playlist_card(theme, playlist).into_any_element(),
-            HomeItem::Artist(artist) => self.artist_card(theme, artist).into_any_element(),
+            HomeItem::Playlist(playlist) => {
+                self.playlist_card(theme, playlist, cx).into_any_element()
+            }
+            HomeItem::Artist(artist) => self.artist_card(theme, artist, cx).into_any_element(),
         }
     }
 
@@ -105,6 +106,19 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = album.id.clone();
+        let cover = self.cover(
+            theme,
+            album.id.as_str(),
+            album.cover.as_ref(),
+            theme.cover_size,
+            cx,
+        );
+        let artist = self.artist_link(
+            theme,
+            &album.artist_id,
+            album.artist_name.clone().into(),
+            cx,
+        );
         div()
             .id(SharedString::from(format!("album-{}", album.id)))
             .flex()
@@ -115,13 +129,7 @@ impl AppShell {
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.navigate(NavAction::OpenAlbum(id.clone()), cx);
             }))
-            .child(
-                div()
-                    .w(theme.cover_size)
-                    .h(theme.cover_size)
-                    .rounded(theme.radius)
-                    .bg(gradient_cover(album.id.as_str())),
-            )
+            .child(cover)
             .child(
                 div()
                     .flex()
@@ -131,24 +139,34 @@ impl AppShell {
                     .child(div().text_color(theme.text).child(album.title))
                     .when(album.explicit, |row| row.child(explicit_badge(theme))),
             )
-            .child(div().text_color(theme.text_muted).child(album.artist_name))
+            .child(artist)
     }
 
-    /// Playlist and artist pages are the next slice: these home cards show the item but
-    /// are not clickable yet.
-    fn playlist_card(&mut self, theme: &Theme, playlist: Playlist) -> impl IntoElement + use<> {
+    pub(crate) fn playlist_card(
+        &mut self,
+        theme: &Theme,
+        playlist: Playlist,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let id = playlist.id.clone();
+        let cover = self.cover(
+            theme,
+            playlist.id.as_str(),
+            playlist.cover.as_ref(),
+            theme.cover_size,
+            cx,
+        );
         div()
+            .id(SharedString::from(format!("playlist-{}", playlist.id)))
             .flex()
             .flex_col()
             .w(theme.cover_size)
             .gap(theme.gap_small)
-            .child(
-                div()
-                    .w(theme.cover_size)
-                    .h(theme.cover_size)
-                    .rounded(theme.radius)
-                    .bg(gradient_cover(playlist.id.as_str())),
-            )
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                this.navigate(NavAction::OpenPlaylist(id.clone()), cx);
+            }))
+            .child(cover)
             .child(div().text_color(theme.text).child(playlist.name))
             .child(
                 div()
@@ -157,19 +175,31 @@ impl AppShell {
             )
     }
 
-    fn artist_card(&mut self, theme: &Theme, artist: Artist) -> impl IntoElement + use<> {
+    pub(crate) fn artist_card(
+        &mut self,
+        theme: &Theme,
+        artist: Artist,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let id = artist.id.clone();
+        let cover = self.cover(
+            theme,
+            artist.id.as_str(),
+            artist.picture.as_ref(),
+            theme.cover_size,
+            cx,
+        );
         div()
+            .id(SharedString::from(format!("artist-{}", artist.id)))
             .flex()
             .flex_col()
             .w(theme.cover_size)
             .gap(theme.gap_small)
-            .child(
-                div()
-                    .w(theme.cover_size)
-                    .h(theme.cover_size)
-                    .rounded(theme.radius)
-                    .bg(gradient_cover(artist.id.as_str())),
-            )
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                this.navigate(NavAction::OpenArtist(id.clone()), cx);
+            }))
+            .child(cover)
             .child(div().text_color(theme.text).child(artist.name))
     }
 }

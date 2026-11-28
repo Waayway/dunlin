@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Headless screenshot of dunlin on fake data: Xvfb + Mesa lavapipe (no GPU needed).
 #
-# Usage: scripts/shot.sh <output.png> [home|search|album|playing|seeking|collection|login|login-device] \
-#          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] \
+# Usage: scripts/shot.sh <output.png> \
+#          [home|search|album|artist|playlist|playing|seeking|collection|login|login-device] \
+#          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>] \
 #          [--fake-player-error] [--fake-player-buffering]
 #   home          (default) screenshot of the Home page, nothing else.
 #   search        types "grav" into the search box (Ctrl+F to focus it first).
 #   album         clicks the first album card on the Home page.
+#   artist        clicks the first album's artist link on the Home page.
+#   playlist      clicks the first playlist in the sidebar.
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   collection    clicks "My Collection" in the sidebar.
@@ -14,8 +17,8 @@
 #   login-device  the device-code screen (link + code + copy button).
 #   --fake-login-state <name> overrides the fake session's starting state (one of
 #     logged-out, awaiting-browser, awaiting-device-code, failed, logged-in); without it,
-#     home/search/album/playing/seeking/collection use logged-in, login uses logged-out,
-#     login-device uses awaiting-device-code.
+#     home/search/album/artist/playlist/playing/seeking/collection use logged-in, login uses
+#     logged-out, login-device uses awaiting-device-code.
 #   --fake-delay-ms <ms>  delays every fake catalog/library call, to screenshot the
 #     Loadable::Loading state (hidden app flag; pair with a short sleep below the delay).
 #   --fake-fail  fails every fake catalog/library call, to screenshot the
@@ -24,22 +27,26 @@
 #     the player bar's dismissible error line (hidden app flag).
 #   --fake-player-buffering  starts the fake player already buffering, to screenshot the
 #     player bar's buffering indicator (hidden app flag).
+#   --theme <name>  dark, light or system (default: dark, so screenshots are
+#     deterministic regardless of the headless display's reported appearance).
 #
 # Must run inside the devShell (direnv exec . scripts/shot.sh ...).
 
 set -euo pipefail
 
-out="${1:?usage: scripts/shot.sh <output.png> [home|search|album|playing|seeking|collection|login|login-device] [options]}"
+out="${1:?usage: scripts/shot.sh <output.png> [home|search|album|artist|playlist|playing|seeking|collection|login|login-device] [options]}"
 page="${2:-home}"
 display_num="${TIDAL_SHOT_DISPLAY:-93}"
 display=":${display_num}"
 
 case "$page" in
-  home | search | album | playing | seeking | collection) fake_login_state="logged-in" ;;
+  home | search | album | artist | playlist | playing | seeking | collection)
+    fake_login_state="logged-in"
+    ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, playing, seeking, collection, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playing, seeking, collection, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -48,6 +55,7 @@ fake_delay_ms=""
 fake_fail=""
 fake_player_error=""
 fake_player_buffering=""
+theme="dark"
 shift $(( $# < 2 ? $# : 2 ))
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -70,6 +78,10 @@ while [ $# -gt 0 ]; do
     --fake-player-buffering)
       fake_player_buffering="1"
       shift
+      ;;
+    --theme)
+      theme="${2:?--theme needs a value}"
+      shift 2
       ;;
     *)
       echo "unknown option: $1" >&2
@@ -95,7 +107,7 @@ Xvfb "$display" -screen 0 1280x800x24 &
 xvfb_pid=$!
 sleep 2
 
-app_args=(--fake --fake-login-state "$fake_login_state")
+app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_delay_ms" ] && app_args+=(--fake-delay-ms "$fake_delay_ms")
 [ -n "$fake_fail" ] && app_args+=(--fake-fail)
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
@@ -117,17 +129,25 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
     ;;
+  artist)
+    DISPLAY="$display" xdotool mousemove --sync 293 259 click 1
+    sleep 1
+    ;;
+  playlist)
+    DISPLAY="$display" xdotool mousemove --sync 113 255 click 1
+    sleep 1
+    ;;
   playing)
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
-    # First track row, just below the album header block.
-    DISPLAY="$display" xdotool mousemove --sync 600 212 click 1
+    # First track row, below the back bar and the album header block.
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
     ;;
   seeking)
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 600 212 click 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
     # Click ~70% along the seek bar (it spans roughly x=540..1030 at 1280 wide).
     DISPLAY="$display" xdotool mousemove --sync 883 752 click 1

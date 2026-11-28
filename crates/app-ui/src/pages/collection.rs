@@ -1,16 +1,46 @@
-use app_core::{Album, Track};
-use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
+use app_core::{Album, Artist, PlayContext, Playlist, Track};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::theme::Theme;
 
-/// The signed-in user's favorites, loaded together so the page has one `Loadable`.
+/// The signed-in user's favorites across every kind, loaded together so the page has
+/// one `Loadable` (the active tab picks which part of it to render).
 #[derive(Debug, Clone)]
 pub(crate) struct CollectionData {
-    pub(crate) favorite_albums: Vec<Album>,
     pub(crate) favorite_tracks: Vec<Track>,
+    pub(crate) favorite_albums: Vec<Album>,
+    pub(crate) favorite_artists: Vec<Artist>,
+    pub(crate) playlists: Vec<Playlist>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum CollectionTab {
+    #[default]
+    Tracks,
+    Albums,
+    Artists,
+    Playlists,
+}
+
+impl CollectionTab {
+    const ALL: [CollectionTab; 4] = [
+        CollectionTab::Tracks,
+        CollectionTab::Albums,
+        CollectionTab::Artists,
+        CollectionTab::Playlists,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            CollectionTab::Tracks => "Tracks",
+            CollectionTab::Albums => "Albums",
+            CollectionTab::Artists => "Artists",
+            CollectionTab::Playlists => "Playlists",
+        }
+    }
 }
 
 impl AppShell {
@@ -25,17 +55,22 @@ impl AppShell {
             self.load(
                 cx,
                 async move {
-                    let favorite_albums = library.favorite_albums().await?;
                     let favorite_tracks = library.favorite_tracks().await?;
+                    let favorite_albums = library.favorite_albums().await?;
+                    let favorite_artists = library.favorite_artists().await?;
+                    let playlists = library.playlists().await?;
                     Ok(CollectionData {
-                        favorite_albums,
                         favorite_tracks,
+                        favorite_albums,
+                        favorite_artists,
+                        playlists,
                     })
                 },
                 |shell, loaded| shell.collection = loaded,
             );
         }
 
+        let tabs = self.collection_tabs(theme, cx);
         let body: AnyElement = match self.collection.clone() {
             Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),
             Loadable::Failed { message } => retry_block(
@@ -49,11 +84,14 @@ impl AppShell {
             )
             .into_any_element(),
             Loadable::Ready(data)
-                if data.favorite_albums.is_empty() && data.favorite_tracks.is_empty() =>
+                if data.favorite_tracks.is_empty()
+                    && data.favorite_albums.is_empty()
+                    && data.favorite_artists.is_empty()
+                    && data.playlists.is_empty() =>
             {
                 empty_line(theme, "No favorites yet.").into_any_element()
             }
-            Loadable::Ready(data) => self.collection_view(theme, data, cx).into_any_element(),
+            Loadable::Ready(data) => self.collection_tab_view(theme, data, cx).into_any_element(),
         };
 
         div()
@@ -61,57 +99,120 @@ impl AppShell {
             .flex_col()
             .gap(theme.gap)
             .p(theme.padding)
+            .child(tabs)
             .child(body)
     }
 
-    fn collection_view(
+    fn collection_tabs(
+        &mut self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let active = self.collection_tab;
+        let mut tabs = Vec::new();
+        for tab in CollectionTab::ALL {
+            let is_active = tab == active;
+            tabs.push(
+                div()
+                    .id(SharedString::from(tab.label()))
+                    .px(theme.gap)
+                    .py(theme.gap_small)
+                    .rounded(theme.radius_small)
+                    .cursor_pointer()
+                    .text_color(if is_active {
+                        theme.text
+                    } else {
+                        theme.text_muted
+                    })
+                    .when(is_active, |row| row.bg(theme.surface_active))
+                    .hover(|row| row.bg(theme.surface_hover))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.collection_tab = tab;
+                        cx.notify();
+                    }))
+                    .child(tab.label()),
+            );
+        }
+        div().flex().flex_row().gap(theme.gap_small).children(tabs)
+    }
+
+    fn collection_tab_view(
         &mut self,
         theme: &Theme,
         data: CollectionData,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let mut album_cards = Vec::new();
-        for album in data.favorite_albums {
-            album_cards.push(self.album_card(theme, album, cx));
-        }
-
-        let mut track_rows = Vec::new();
-        for (index, track) in data.favorite_tracks.iter().enumerate() {
-            track_rows.push(self.track_row(
-                theme,
-                track,
-                data.favorite_tracks.clone(),
-                index,
-                app_core::PlayContext::Favorites,
-                cx,
-            ));
-        }
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap)
-            .child(div().text_color(theme.text).child("Favorite Albums"))
-            .child(
+    ) -> AnyElement {
+        match self.collection_tab {
+            CollectionTab::Tracks if data.favorite_tracks.is_empty() => {
+                empty_line(theme, "No favorite tracks yet.").into_any_element()
+            }
+            CollectionTab::Tracks => {
+                let mut track_rows = Vec::new();
+                for (index, track) in data.favorite_tracks.iter().enumerate() {
+                    track_rows.push(self.track_row(
+                        theme,
+                        track,
+                        data.favorite_tracks.clone(),
+                        index,
+                        PlayContext::Favorites,
+                        cx,
+                    ));
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.gap_small)
+                    .children(track_rows)
+                    .into_any_element()
+            }
+            CollectionTab::Albums if data.favorite_albums.is_empty() => {
+                empty_line(theme, "No favorite albums yet.").into_any_element()
+            }
+            CollectionTab::Albums => {
+                let mut album_cards = Vec::new();
+                for album in data.favorite_albums {
+                    album_cards.push(self.album_card(theme, album, cx));
+                }
                 div()
                     .flex()
                     .flex_row()
                     .flex_wrap()
                     .gap(theme.gap)
-                    .children(album_cards),
-            )
-            .child(
-                div()
-                    .text_color(theme.text)
-                    .mt(theme.gap)
-                    .child("Favorite Tracks"),
-            )
-            .child(
+                    .children(album_cards)
+                    .into_any_element()
+            }
+            CollectionTab::Artists if data.favorite_artists.is_empty() => {
+                empty_line(theme, "No favorite artists yet.").into_any_element()
+            }
+            CollectionTab::Artists => {
+                let mut artist_cards = Vec::new();
+                for artist in data.favorite_artists {
+                    artist_cards.push(self.artist_card(theme, artist, cx));
+                }
                 div()
                     .flex()
-                    .flex_col()
-                    .gap(theme.gap_small)
-                    .children(track_rows),
-            )
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(theme.gap)
+                    .children(artist_cards)
+                    .into_any_element()
+            }
+            CollectionTab::Playlists if data.playlists.is_empty() => {
+                empty_line(theme, "No playlists yet.").into_any_element()
+            }
+            CollectionTab::Playlists => {
+                let mut playlist_cards = Vec::new();
+                for playlist in data.playlists {
+                    playlist_cards.push(self.playlist_card(theme, playlist, cx));
+                }
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(theme.gap)
+                    .children(playlist_cards)
+                    .into_any_element()
+            }
+        }
     }
 }
