@@ -107,6 +107,12 @@ impl AppShell {
             .flex_row()
             .items_center()
             .min_w(px(0.0))
+            // Not `.truncate()`: its `text_ellipsis()` only has an effect on a single
+            // text run, and this row has three children (the artist link, "-", the
+            // album) — confirmed empirically (no "…" appeared at a narrow window).
+            // `overflow_hidden` + `whitespace_nowrap` alone still deliver the part
+            // that matters, a clipped line instead of a wrapped one; the full text is
+            // still a tooltip away.
             .overflow_hidden()
             .whitespace_nowrap()
             .gap(theme.gap_small)

@@ -22,11 +22,16 @@ pub struct FakePlayer {
     inner: Mutex<Inner>,
 }
 
-/// Seeds a `FakePlayer`'s initial state for screenshotting the player bar's buffering/
-/// error/long-title UI without a real engine —
-/// `dunlin --fake-player-buffering`/`--fake-player-error`/`--fake-player-long-title`.
+/// Seeds a `FakePlayer`'s initial state for screenshotting the player bar's playing/
+/// buffering/error/long-title UI without a real engine — `dunlin --fake-player-playing`/
+/// `--fake-player-buffering`/`--fake-player-error`/`--fake-player-long-title`.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerSim {
+    /// Starts on an ordinary playing track, with nothing else simulated — for
+    /// screenshots that need the player bar live without depending on a
+    /// window-width-sensitive sequence of clicks to reach it (e.g. the responsive
+    /// layout shots in phase 5d, taken at several `--width`s).
+    pub playing: bool,
     pub buffering: bool,
     pub error: Option<String>,
     /// Swaps the placeholder track's title for a deliberately long one, to prove the
@@ -47,7 +52,7 @@ impl FakePlayer {
     /// `FakePlayer::new()` (via `PlayerSim::default()`) stays an empty, idle player.
     pub fn with_sim(sim: PlayerSim) -> Self {
         let mut state = PlayerState::default();
-        if (sim.buffering || sim.error.is_some() || sim.long_title)
+        if (sim.playing || sim.buffering || sim.error.is_some() || sim.long_title)
             && let Some(mut track) = crate::data::build_tracks().into_iter().next()
         {
             if sim.long_title {

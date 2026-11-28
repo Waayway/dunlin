@@ -6,7 +6,8 @@
 #           playlist-submenu|new-playlist|lyrics|lyrics-plain|history|history-top| \
 #           settings|settings-bottom|text-input|login|login-device] \
 #          [--fake-login-state <name>] [--fake-delay-ms <ms>] [--fake-fail] [--theme <name>] \
-#          [--fake-player-error] [--fake-player-buffering] [--fake-player-long-title] [--width <px>]
+#          [--fake-player-playing] [--fake-player-error] [--fake-player-buffering] \
+#          [--fake-player-long-title] [--width <px>]
 #   home          (default) screenshot of the Home page, nothing else.
 #   search        types "grav" into the search box (Ctrl+F to focus it first).
 #   album         clicks the first album card on the Home page.
@@ -18,6 +19,12 @@
 #                 to 3 digits, to check the number column's alignment.
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
+#   player-paused   as playing, then clicks the play/pause button again (the paused icon).
+#   player-shuffle  as playing, then clicks the shuffle button (its accent-on state).
+#   player-repeat-one  as playing, then clicks the repeat button twice (Off -> All -> One,
+#                 the repeat-1 icon).
+#   player-muted  as playing, then clicks the left edge of the volume slider (0%, the
+#                 volume-x icon).
 #   collection    clicks "My Collection" in the sidebar.
 #   queue         plays a track, then opens the queue page (Ctrl+Q).
 #   track-menu    right-clicks the first track row on an album page.
@@ -51,6 +58,11 @@
 #     Loadable::Loading state (hidden app flag; pair with a short sleep below the delay).
 #   --fake-fail  fails every fake catalog/library call, to screenshot the
 #     Loadable::Failed + Retry state (hidden app flag).
+#   --fake-player-playing  starts the fake player already playing an ordinary track, to
+#     screenshot the player bar without a click sequence to reach it — use this (plus
+#     --width) for responsive-width shots, since a window-width-sensitive click (a Home
+#     album card's grid position, even a sidebar playlist row in practice) is not
+#     reliable at every width (hidden app flag).
 #   --fake-player-error  starts the fake player already showing an error, to screenshot
 #     the player bar's dismissible error line (hidden app flag).
 #   --fake-player-buffering  starts the fake player already buffering, to screenshot the
@@ -77,7 +89,8 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
-    playing | seeking | collection | queue | \
+    playing | seeking | player-paused | player-shuffle | player-repeat-one | \
+    player-muted | collection | queue | \
     track-menu | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | \
     new-playlist | lyrics | lyrics-plain | history | \
@@ -87,13 +100,14 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
 
 fake_delay_ms=""
 fake_fail=""
+fake_player_playing=""
 fake_player_error=""
 fake_player_buffering=""
 fake_player_long_title=""
@@ -122,6 +136,10 @@ while [ $# -gt 0 ]; do
       ;;
     --fake-fail)
       fake_fail="1"
+      shift
+      ;;
+    --fake-player-playing)
+      fake_player_playing="1"
       shift
       ;;
     --fake-player-error)
@@ -180,6 +198,7 @@ sleep 2
 app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_delay_ms" ] && app_args+=(--fake-delay-ms "$fake_delay_ms")
 [ -n "$fake_fail" ] && app_args+=(--fake-fail)
+[ -n "$fake_player_playing" ] && app_args+=(--fake-player-playing)
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
 [ -n "$fake_player_long_title" ] && app_args+=(--fake-player-long-title)
@@ -243,10 +262,61 @@ case "$page" in
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
-    # Click ~70% along the seek bar. It now spans roughly x=470..658 at 1280 wide: the
-    # mode buttons squeeze it, and the player bar gives it a 260px minimum.
-    DISPLAY="$display" xdotool mousemove --sync 602 752 click 1
+    # Row 1 (the seek bar) is the full bar width now, at the very top edge of the
+    # (84px-tall) player bar: y=726 at the default 800px window height. It spans
+    # roughly x=76..1204 at 1280 wide (padding + the fixed-width elapsed/total
+    # labels either side) — this clicks ~70% along it.
+    DISPLAY="$display" xdotool mousemove --sync 866 726 click 1
     sleep 2
+    ;;
+  player-paused)
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    # The play/pause button, dead-centre of the controls row (y=768 at the default
+    # 800px window height) — a second click pauses what the first click started.
+    DISPLAY="$display" xdotool mousemove --sync 640 768 click 1
+    sleep 1
+    # Off the button, so the screenshot shows the icon's resting state rather than
+    # a tooltip left over from before the click (gpui does not refresh an
+    # already-open tooltip's text when the label under it changes mid-hover).
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
+    ;;
+  player-shuffle)
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
+    ;;
+  player-repeat-one)
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    # The repeat button cycles Off -> All -> One: two clicks lands on One.
+    DISPLAY="$display" xdotool mousemove --sync 732 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 732 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
+    ;;
+  player-muted)
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    # The volume slider's left edge, in the bar's right zone.
+    DISPLAY="$display" xdotool mousemove --sync 1186 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
     ;;
   collection)
     DISPLAY="$display" xdotool mousemove --sync 100 167 click 1

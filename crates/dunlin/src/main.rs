@@ -39,6 +39,10 @@ struct Cli {
     /// the error + Retry state.
     #[arg(long, hide = true)]
     fake_fail: bool,
+    /// Fakes only, hidden: start the fake player already playing an ordinary track, for
+    /// screenshotting the player bar without a click sequence to reach it.
+    #[arg(long, hide = true)]
+    fake_player_playing: bool,
     /// Fakes only, hidden: start the fake player already showing an error, for
     /// screenshotting the player bar's dismissible error line.
     #[arg(long, hide = true)]
@@ -356,10 +360,14 @@ fn main() {
                     fail: cli.fake_fail,
                 };
                 let mut services = app_fakes::services_with_login_state_and_sim(state, sim);
-                if cli.fake_player_buffering || cli.fake_player_error || cli.fake_player_long_title
+                if cli.fake_player_playing
+                    || cli.fake_player_buffering
+                    || cli.fake_player_error
+                    || cli.fake_player_long_title
                 {
                     services.player =
                         Arc::new(app_fakes::FakePlayer::with_sim(app_fakes::PlayerSim {
+                            playing: cli.fake_player_playing,
                             buffering: cli.fake_player_buffering,
                             error: cli.fake_player_error.then(|| {
                                 "simulated player error (--fake-player-error)".to_string()
