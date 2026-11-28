@@ -3,10 +3,12 @@ use crate::decoder::Decoder;
 use crate::engine::command::{Command, TrackMeta};
 use crate::engine::event::{EngineEvent, PlaybackState};
 use crate::engine::gain::{FadeGoal, GainRamp};
+use crate::error::AudioError;
 use crate::replaygain::{self, ReplayGainInfo, ReplayGainSettings};
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
-use crate::source::AudioSource;
+use crate::source::{AudioSource, TimeSeekSource};
+use std::sync::Arc;
 use std::time::Duration;
 
 impl<F> Worker<F>
@@ -39,6 +41,12 @@ where
         self.fade_goal = FadeGoal::None;
         self.gain = GainRamp::new();
         self.frames_written = 0;
+        self.discard_frames = 0;
+
+        // Both are read off the source before the decoder takes ownership of
+        // it; from then on only symphonia can reach it.
+        let time_seek = source.time_seek();
+        let byte_seekable = source.is_seekable();
 
         let decoder = match Decoder::new(source) {
             Ok(decoder) => decoder,
@@ -52,18 +60,18 @@ where
             .map(|g| replaygain::linear_scale(&g, &ReplayGainSettings::default()))
             .unwrap_or(1.0);
 
+        let output_rate = self.policy.output_rate_for(format.sample_rate);
         self.sink.close();
-        if let Err(e) = self.sink.open(format.sample_rate, format.channels) {
+        if let Err(e) = self.sink.open(output_rate, format.channels) {
             self.emit(EngineEvent::Error(format!("failed to open sink: {e}")));
             return;
         }
-        self.output_rate = format.sample_rate;
+        self.output_rate = output_rate;
         self.output_channels = format.channels;
-        // Rates match today (sinks are reopened per track at its native
-        // rate); the resampler is a real conversion path once a future
-        // device constraint forces a fixed output rate (see research notes).
-        self.resampler =
-            Resampler::new(format.sample_rate, format.sample_rate, format.channels).ok();
+        self.resampler = self.resampler_for(format);
+        self.time_seek = time_seek;
+        self.byte_seekable = byte_seekable;
+        self.source_format = Some(format);
         self.state = PlaybackState::Stopped;
         self.emit(EngineEvent::FormatChanged {
             sample_rate: format.sample_rate,
@@ -71,6 +79,14 @@ where
             channels: format.channels,
         });
         self.decoder = Some(decoder);
+    }
+
+    /// The resampler for a track decoded at `format` given the output-rate
+    /// policy. Under `Native` the rates match and it is a no-op pass-through;
+    /// under `Fixed` it is the real conversion into the device's rate.
+    pub(super) fn resampler_for(&self, format: crate::decoder::TrackFormat) -> Option<Resampler> {
+        let output_rate = self.policy.output_rate_for(format.sample_rate);
+        Resampler::new(format.sample_rate, output_rate, format.channels).ok()
     }
 
     /// Pre-opens the next track now (so a bad URL/corrupt file surfaces as
@@ -88,6 +104,8 @@ where
             ));
             return;
         }
+        let time_seek = source.time_seek();
+        let byte_seekable = source.is_seekable();
         let decoder = match Decoder::new(source) {
             Ok(decoder) => decoder,
             Err(e) => {
@@ -101,14 +119,15 @@ where
         let replaygain_scale = gain
             .map(|g| replaygain::linear_scale(&g, &ReplayGainSettings::default()))
             .unwrap_or(1.0);
-        let resampler =
-            Resampler::new(format.sample_rate, format.sample_rate, format.channels).ok();
+        let resampler = self.resampler_for(format);
         self.next = Some(QueuedTrack {
             decoder,
             resampler,
             replaygain_scale,
             format,
             hint,
+            time_seek,
+            byte_seekable,
         });
     }
 
@@ -139,6 +158,10 @@ where
         self.fade_goal = FadeGoal::None;
         self.gain = GainRamp::new();
         self.frames_written = 0;
+        self.discard_frames = 0;
+        self.time_seek = None;
+        self.byte_seekable = false;
+        self.source_format = None;
         self.sink.close();
         if self.state != PlaybackState::Stopped {
             self.state = PlaybackState::Stopped;
@@ -159,21 +182,64 @@ where
         }
     }
 
+    /// Three cases, in order of preference: a byte-seekable source is seeked
+    /// through symphonia; a source that offers [`TimeSeekSource`] (DASH, whose
+    /// byte offsets mean nothing) is restarted at the segment holding
+    /// `position` and then over-decoded frames are discarded; anything else
+    /// reports an error and keeps playing where it was, which is the behaviour
+    /// this engine has always had for an unseekable stream.
     pub(super) fn perform_seek(&mut self, position: Duration) {
-        if let Some(decoder) = &mut self.decoder {
-            match decoder.seek(position) {
-                Ok(()) => {
-                    self.resampler =
-                        Resampler::new(self.output_rate, self.output_rate, self.output_channels)
-                            .ok();
-                    self.frames_written = (position.as_secs_f64() * self.output_rate as f64) as u64;
-                }
-                Err(e) => self.emit(EngineEvent::Error(format!("seek failed: {e}"))),
+        if self.decoder.is_some() {
+            let result = if self.byte_seekable {
+                self.seek_by_bytes(position)
+            } else if let Some(handle) = self.time_seek.clone() {
+                self.seek_by_time(&handle, position)
+            } else {
+                Err(AudioError::Seek(
+                    "this stream supports neither byte nor time seeking".to_string(),
+                ))
+            };
+            if let Err(e) = result {
+                self.emit(EngineEvent::Error(format!("seek failed: {e}")));
             }
         }
         if self.state == PlaybackState::Playing {
             self.gain.set_target(self.volume);
         }
+    }
+
+    fn seek_by_bytes(&mut self, position: Duration) -> Result<(), AudioError> {
+        let Some(decoder) = &mut self.decoder else {
+            return Ok(());
+        };
+        decoder.seek(position)?;
+        let format = decoder.format();
+        self.resampler = self.resampler_for(format);
+        self.discard_frames = 0;
+        self.frames_written = (position.as_secs_f64() * self.output_rate as f64) as u64;
+        Ok(())
+    }
+
+    /// Restarts the stream at a segment boundary and decodes from there. The
+    /// old decoder (and with it the old source and its fetch thread) is
+    /// dropped, so nothing of the pre-seek stream is left to confuse the
+    /// demuxer.
+    fn seek_by_time(
+        &mut self,
+        handle: &Arc<dyn TimeSeekSource>,
+        position: Duration,
+    ) -> Result<(), AudioError> {
+        let restart = handle.restart_at(position)?;
+        let start = restart.start;
+        let decoder = Decoder::new(restart.source)?;
+        let format = decoder.format();
+        self.decoder = Some(decoder);
+        self.resampler = self.resampler_for(format);
+        // Decoder-rate frames: the discard happens before resampling.
+        let overshoot = position.saturating_sub(start);
+        self.discard_frames = (overshoot.as_secs_f64() * format.sample_rate as f64).round() as u64;
+        self.frames_written = (position.as_secs_f64() * self.output_rate as f64) as u64;
+        Ok(())
     }
 
     fn set_volume(&mut self, volume: f32) {

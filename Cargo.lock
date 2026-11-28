@@ -6203,6 +6203,7 @@ dependencies = [
  "app-store",
  "open",
  "pollster",
+ "quick-xml",
  "reqwest",
  "serde_json",
  "thiserror 2.0.21",

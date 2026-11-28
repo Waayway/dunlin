@@ -3,9 +3,12 @@ mod commands;
 use super::command::{Command, TrackMeta};
 use super::event::{EngineEvent, PlaybackState};
 use super::gain::{FadeGoal, GainRamp};
+use super::output_rate::OutputRatePolicy;
 use crate::decoder::{Decoder, TrackFormat};
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
+use crate::source::TimeSeekSource;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -20,6 +23,8 @@ struct QueuedTrack {
     replaygain_scale: f32,
     format: TrackFormat,
     hint: TrackMeta,
+    time_seek: Option<Arc<dyn TimeSeekSource>>,
+    byte_seekable: bool,
 }
 
 struct Worker<F> {
@@ -34,14 +39,30 @@ struct Worker<F> {
     gain: GainRamp,
     fade_goal: FadeGoal,
     replaygain_scale: f32,
+    policy: OutputRatePolicy,
     output_rate: u32,
     output_channels: u16,
+    /// The format of the track being decoded, which is what the UI's quality
+    /// badge wants — not the same thing as the sink's rate under
+    /// `OutputRatePolicy::Fixed`.
+    source_format: Option<TrackFormat>,
+    /// Time seeking for the current track, when its source offers it (DASH).
+    time_seek: Option<Arc<dyn TimeSeekSource>>,
+    /// Whether the current track's source can be seeked by byte offset.
+    byte_seekable: bool,
+    /// Decoded frames still to be thrown away after a time seek restarted the
+    /// stream at a segment boundary ahead of the requested time.
+    discard_frames: u64,
     frames_written: u64,
     last_position_emit: Instant,
 }
 
-pub(super) fn run<F>(sink_factory: F, commands: Receiver<Command>, events: Sender<EngineEvent>)
-where
+pub(super) fn run<F>(
+    sink_factory: F,
+    commands: Receiver<Command>,
+    events: Sender<EngineEvent>,
+    policy: OutputRatePolicy,
+) where
     F: Fn(Option<&str>) -> Box<dyn AudioSink>,
 {
     let initial_sink = sink_factory(None);
@@ -57,8 +78,13 @@ where
         gain: GainRamp::new(),
         fade_goal: FadeGoal::None,
         replaygain_scale: 1.0,
+        policy,
         output_rate: 0,
         output_channels: 0,
+        source_format: None,
+        time_seek: None,
+        byte_seekable: false,
+        discard_frames: 0,
         frames_written: 0,
         last_position_emit: Instant::now(),
     };
@@ -84,6 +110,15 @@ where
 enum ControlFlow {
     Continue,
     Shutdown,
+}
+
+/// Whether two tracks look the same to the quality badge.
+fn same_format(current: Option<&TrackFormat>, next: &TrackFormat) -> bool {
+    current.is_some_and(|f| {
+        f.sample_rate == next.sample_rate
+            && f.channels == next.channels
+            && f.bits_per_sample == next.bits_per_sample
+    })
 }
 
 fn drain_commands<F>(commands: &Receiver<Command>, worker: &mut Worker<F>) -> ControlFlow
@@ -112,13 +147,40 @@ where
             return;
         };
         match decoder.next_packet() {
-            Ok(Some(buffer)) => self.handle_decoded(buffer),
+            Ok(Some(buffer)) => {
+                if let Some(buffer) = self.after_discard(buffer) {
+                    self.handle_decoded(buffer)
+                }
+            }
             Ok(None) => self.finish_track(),
             Err(e) => {
                 self.emit(EngineEvent::Error(format!("decode error: {e}")));
                 self.stop();
             }
         }
+    }
+
+    /// Drops the frames a time seek overshot by: the stream restarts at a
+    /// segment boundary, which is at or before the time asked for, so the
+    /// difference is thrown away here instead of being played back.
+    fn after_discard(
+        &mut self,
+        mut buffer: crate::decoder::AudioBuffer,
+    ) -> Option<crate::decoder::AudioBuffer> {
+        if self.discard_frames == 0 {
+            return Some(buffer);
+        }
+        let frames = buffer.frames() as u64;
+        if frames <= self.discard_frames {
+            self.discard_frames -= frames;
+            return None;
+        }
+        let drop_samples = self.discard_frames as usize * buffer.channels.max(1) as usize;
+        buffer
+            .samples
+            .drain(..drop_samples.min(buffer.samples.len()));
+        self.discard_frames = 0;
+        Some(buffer)
     }
 
     fn finish_track(&mut self) {
@@ -149,14 +211,10 @@ where
     /// reopen (the smallest gap this crate can offer without a real
     /// double-buffered device path) otherwise.
     fn continue_gaplessly(&mut self, next: QueuedTrack) {
-        if next.format.sample_rate != self.output_rate
-            || next.format.channels != self.output_channels
-        {
+        let target_rate = self.policy.output_rate_for(next.format.sample_rate);
+        if target_rate != self.output_rate || next.format.channels != self.output_channels {
             self.sink.close();
-            if let Err(e) = self
-                .sink
-                .open(next.format.sample_rate, next.format.channels)
-            {
+            if let Err(e) = self.sink.open(target_rate, next.format.channels) {
                 self.emit(EngineEvent::Error(format!(
                     "failed to open sink for queued track: {e}"
                 )));
@@ -165,16 +223,30 @@ where
                 self.emit(EngineEvent::StateChanged(PlaybackState::Stopped));
                 return;
             }
-            self.output_rate = next.format.sample_rate;
+            self.output_rate = target_rate;
             self.output_channels = next.format.channels;
+        }
+        // Reported per *track*, not per sink open: under
+        // `OutputRatePolicy::Fixed` a 44.1 -> 96 kHz boundary never reopens
+        // the sink, but the quality badge still has to change.
+        if !same_format(self.source_format.as_ref(), &next.format) {
             self.emit(EngineEvent::FormatChanged {
                 sample_rate: next.format.sample_rate,
                 bit_depth: next.format.bits_per_sample,
                 channels: next.format.channels,
             });
         }
+        self.source_format = Some(next.format);
         self.decoder = Some(next.decoder);
         self.resampler = next.resampler;
+        self.time_seek = next.time_seek;
+        self.byte_seekable = next.byte_seekable;
+        self.discard_frames = 0;
+        // The position counter belongs to the track that is playing, so it
+        // restarts here; otherwise the new track would report the previous
+        // one's elapsed time (and, across a rate change, scaled by the wrong
+        // rate).
+        self.frames_written = 0;
         self.replaygain_scale = next.replaygain_scale;
         self.emit(EngineEvent::TrackStarted { hint: next.hint });
         // `state` stays `Playing`: no stop/restart, no silence inserted.

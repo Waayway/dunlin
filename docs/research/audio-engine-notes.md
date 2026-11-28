@@ -92,6 +92,28 @@ real TIDAL hi-res DASH manifest's segments match this exact box layout (this fix
 box structure — that needs a real manifest + real segments, which this host has no account or
 network access to fetch).
 
+## The DASH fixture set (phase 2c)
+
+`crates/audio-engine/tests/fixtures/dash/` is a real DASH set, not hand-cut bytes — ffmpeg's own
+`dash` muxer accepts FLAC, so the segments have the box layout a DASH packager produces:
+
+```
+ffmpeg -f lavfi -i "sine=frequency=440:duration=2:sample_rate=44100" -ac 2 -c:a flac -strict -2 \
+  -f dash -seg_duration 0.5 -use_template 1 -use_timeline 1 \
+  -init_seg_name init.mp4 -media_seg_name 'seg-$Number$.m4s' out.mpd
+```
+
+That is `init.mp4` (760 B) + four ~8 KB `seg-N.m4s` segments + the MPD ffmpeg wrote, kept as
+`stream.mpd` because its `SegmentTemplate`/`SegmentTimeline` (`timescale="44100"`,
+`<S t="0" d="22528" r="2"/><S d="20752"/>`) is the timeline the tests seek against. 44 KB in total.
+
+What this set proves (`source::dash::tests`, `engine::tests::dash`): symphonia's `isomp4` reader
+decodes init+segments concatenated over HTTP out of a **non-seekable** source (phase 2a only proved
+it from a seekable local file), the four segments hold exactly 88 200 frames, and a restart at a
+segment boundary re-probes cleanly — the thing the phase 2b report flagged as "the thing to spike
+first". What it does not prove: that TIDAL's own packager produces this box layout, or that a real
+hi-res manifest's timeline matches (no account, no network here).
+
 ## 24-bit precision note
 
 `Decoder::next_packet` always returns interleaved `f32`. `f32`'s mantissa is 24 bits (23 explicit +

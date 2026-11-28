@@ -95,3 +95,57 @@ fn downsample_96000_to_44100_preserves_length_and_pitch() {
         "estimated frequency {freq} Hz, expected ~1000 Hz"
     );
 }
+
+/// What `OutputRatePolicy::Fixed` costs: the CPU to resample one minute of
+/// hi-res stereo audio (96 kHz) down to a device running at 48 kHz, in
+/// `CHUNK_SIZE` blocks, exactly as the engine's write path does it.
+///
+/// `#[ignore]`d because it is a measurement, not an assertion about
+/// behaviour, and a loaded CI box would make the number meaningless. Run it
+/// with `cargo test -p audio-engine -- --ignored --nocapture`; the figure it
+/// printed (and the decision it informed) is in the phase 2c report. The one
+/// assertion is a sanity floor, not the point: if resampling ever costs more
+/// than real time, `Fixed` would be unusable rather than merely more
+/// expensive.
+#[test]
+#[ignore]
+fn resampling_96k_to_48k_costs_a_small_fraction_of_real_time() {
+    const SECONDS: usize = 60;
+    const IN_RATE: u32 = 96_000;
+    const OUT_RATE: u32 = 48_000;
+    const CHANNELS: u16 = 2;
+
+    let frames = SECONDS * IN_RATE as usize;
+    let samples: Vec<f32> = (0..frames * CHANNELS as usize)
+        .map(|i| {
+            let frame = (i / CHANNELS as usize) as f32;
+            (std::f32::consts::TAU * 1_000.0 * frame / IN_RATE as f32).sin() * 0.5
+        })
+        .collect();
+
+    let mut resampler = Resampler::new(IN_RATE, OUT_RATE, CHANNELS).unwrap();
+    let chunk = CHUNK_SIZE * CHANNELS as usize;
+    let started = std::time::Instant::now();
+    let mut out_frames = 0usize;
+    for block in samples.chunks(chunk) {
+        let input = AudioBuffer {
+            samples: block.to_vec(),
+            channels: CHANNELS,
+            sample_rate: IN_RATE,
+        };
+        out_frames += resampler.process(&input).unwrap().samples.len() / CHANNELS as usize;
+    }
+    let elapsed = started.elapsed();
+
+    let realtime_fraction = elapsed.as_secs_f64() / SECONDS as f64;
+    println!(
+        "resampled {SECONDS}s of {IN_RATE} Hz stereo to {OUT_RATE} Hz in {elapsed:?} \
+         ({out_frames} frames out, {:.4}x of real time, i.e. {:.2}% of one core)",
+        realtime_fraction,
+        realtime_fraction * 100.0
+    );
+    assert!(
+        realtime_fraction < 1.0,
+        "resampling cost {realtime_fraction}x real time, which would starve playback"
+    );
+}
