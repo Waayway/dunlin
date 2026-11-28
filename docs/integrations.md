@@ -82,11 +82,16 @@ user authorises again.
 
 ## Manual tests on the owner's machine
 
-None of this needs a TIDAL account except playback itself.
+None of this needs a TIDAL account except playback itself. Every toggle below is in
+Settings (**Ctrl+,**) → Integrations, and each one takes effect immediately — no restart,
+because the settings page's `enabled` flags are followed live by the app and started or
+stopped on their own thread.
 
 ### MPRIS (needs a desktop session)
 
-Start the app, play something, then in a terminal:
+Turn "Desktop media controls (MPRIS)" on in the Integrations section; the row says
+"Running on the session bus as org.mpris.MediaPlayer2.dunlin" once it has, or "No session
+bus" if there is none. Start the app, play something, then in a terminal:
 
 ```sh
 nix shell nixpkgs#playerctl
@@ -112,12 +117,15 @@ change, not one per second.
 ### ListenBrainz
 
 1. Log in at <https://listenbrainz.org> and copy the user token from <https://listenbrainz.org/settings/>.
-2. Paste it into the app's ListenBrainz setting (it goes to the keyring, not to the config file) and turn
-   the integration on.
-3. The app validates it with `GET /1/validate-token`; a wrong token says so at once.
-4. Play a track past half its length, then look at <https://listenbrainz.org/user/YOUR_NAME/> — the listen
+2. Turn "ListenBrainz scrobbling" on, paste the token into the masked box (it only ever shows dots — the
+   box also refuses Copy and Cut) and press "Check token". The app validates it with
+   `GET /1/validate-token` before saving anything: a wrong token is refused and nothing goes to the
+   keyring; a good one is stored there (never in the settings file) and the row shows your account name,
+   the number of listens waiting and when one was last submitted. "Forget token" deletes it again, which
+   turns the row back to "No user token yet".
+3. Play a track past half its length, then look at <https://listenbrainz.org/user/YOUR_NAME/> — the listen
    should be there, with the right timestamp.
-5. Offline test: disconnect the network, play two tracks through, reconnect. Both listens should arrive
+4. Offline test: disconnect the network, play two tracks through, reconnect. Both listens should arrive
    within the backoff window, oldest first. `~/.local/share/dunlin/scrobbles-listenbrainz.jsonl` holds
    them in the meantime and is empty afterwards.
 
@@ -130,26 +138,35 @@ change, not one per second.
    export DUNLIN_LASTFM_API_KEY=...
    export DUNLIN_LASTFM_API_SECRET=...
    ```
-3. In the app, start the Last.fm authorisation. It calls `auth.getToken` and opens
-   `https://www.last.fm/api/auth/?api_key=...&token=...` in the browser.
-4. Click "Yes, allow access" there, then come back and confirm in the app: it calls `auth.getSession` and
-   stores the session key in the keyring. The session key does not expire.
+   Without them the row says "Not configured: set the API key (see docs/integrations.md)" and offers no
+   button — there is nothing it could do yet.
+3. Turn "Last.fm scrobbling" on and press "Connect". That calls `auth.getToken` and opens
+   `https://www.last.fm/api/auth/?api_key=...&token=...` in your browser (and shows the same URL under the
+   button, in case nothing opened it for you).
+4. Click "Yes, allow access" there, then come back and press "I have authorized": it calls
+   `auth.getSession` and stores the session key in the keyring — never in the settings file. The session
+   key does not expire. The row now shows your account name and a "Disconnect" button in place of
+   "Connect"/"I have authorized".
 5. Play a track past half its length and check <https://www.last.fm/user/YOUR_NAME> — the scrobble should
    appear, and "Scrobbling now" should have appeared when the track started.
 6. To test re-authorisation, revoke the application at
    <https://www.last.fm/settings/applications> and play another track: the app should report that Last.fm
-   needs authorising again and keep the listen queued.
+   needs authorising again and keep the listen queued. "Disconnect" deletes the stored session (and the
+   remembered account name) and puts "Connect" back.
 
 ### Discord presence
 
 1. Create an application at <https://discord.com/developers/applications>, copy its id, and optionally
    upload art under Rich Presence → Art Assets (the key goes in `presence.large_image`).
-2. `export DUNLIN_DISCORD_APP_ID=...`, turn `presence.enabled` on, start the app with Discord running.
+2. `export DUNLIN_DISCORD_APP_ID=...` and turn "Discord rich presence" on in the settings page. Without the
+   variable the row says "Not configured: set DUNLIN_DISCORD_APP_ID" and there is nothing further to do;
+   with it, start the app with Discord running.
 3. Play something: the Discord profile should read the track title, the artist below it, the album as the
    image tooltip, and a time bar that counts up (or down, with `"timestamps": "remaining"`).
 4. Pause: the presence disappears. Resume: it comes back.
-5. Quit Discord while the app plays on, then start Discord again: the presence should reappear by itself
-   within a few minutes (reconnect backs off from 15 s to 5 minutes).
+5. Quit Discord while the app plays on: the row should say "Discord is not running" rather than an error.
+   Start Discord again and the presence should reappear by itself within a few minutes (reconnect backs
+   off from 15 s to 5 minutes), and the row goes back to "Connected to Discord".
 
 ## What is verified without a desktop
 
