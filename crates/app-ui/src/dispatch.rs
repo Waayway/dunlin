@@ -1,0 +1,146 @@
+use app_core::{BoxFuture, PlayContext, Track, TrackDuration};
+use gpui::Context;
+
+use crate::app::AppShell;
+use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
+use crate::queue_action::{self, QueueAction, QueueIntent};
+
+/// Every user action that ends in a `Player` call. They all share one shape: reduce the
+/// action against the player's current state (the pure reducers in `player_bar_state` and
+/// `queue_action`), then run the resulting call as a background step — never
+/// `pollster::block_on` on the UI thread.
+impl AppShell {
+    /// Dispatches a player bar intent through `services.background`, the same mechanism
+    /// `load`/`dispatch_login_action` use — never `pollster::block_on` on the UI thread.
+    /// The outer `async move` block owns `player` (an `Arc<dyn Player>`), which is what
+    /// lets the inner `player.play()`-style calls (each a `BoxFuture<'_, _>` borrowing
+    /// `&player`) still produce a `'static` step: the borrow never escapes this block.
+    pub(crate) fn dispatch_player_action(
+        &mut self,
+        action: PlayerBarAction,
+        cx: &mut Context<Self>,
+    ) {
+        let intent = player_bar_state::reduce(&self.services.player.state(), action);
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = match intent {
+                PlayerIntent::Play => player.play().await,
+                PlayerIntent::Pause => player.pause().await,
+                PlayerIntent::Next => player.next().await,
+                PlayerIntent::Previous => player.previous().await,
+                PlayerIntent::SetVolume(volume) => player.set_volume(volume).await,
+                PlayerIntent::SetShuffle(shuffle) => player.set_shuffle(shuffle).await,
+                PlayerIntent::SetRepeat(repeat) => player.set_repeat(repeat).await,
+                PlayerIntent::Seek(position) => player.seek(position).await,
+            };
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// The queue page's own edits, through the same non-blocking path. The pure
+    /// `queue_action::reduce` decides whether the action can go anywhere at all (edges,
+    /// stale indices), so nothing here has to re-check the queue.
+    pub(crate) fn dispatch_queue_action(&mut self, action: QueueAction, cx: &mut Context<Self>) {
+        let state = self.services.player.state();
+        let Some(intent) = queue_action::reduce(action, state.queue_index, state.queue.len())
+        else {
+            return;
+        };
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = match intent {
+                QueueIntent::Remove(index) => player.remove_from_queue(index).await,
+                QueueIntent::Move { from, to } => player.move_in_queue(from, to).await,
+                QueueIntent::ClearAfterCurrent => player.clear_queue_after_current().await,
+                QueueIntent::Jump(index) => player.jump_to(index).await,
+            };
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// "Play next" / "Add to queue" from a context menu, through the same path.
+    pub(crate) fn dispatch_enqueue(
+        &mut self,
+        tracks: Vec<Track>,
+        next: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_error_dismissed = None;
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = if next {
+                player.enqueue_next(tracks).await
+            } else {
+                player.enqueue_last(tracks).await
+            };
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// Clicking a queue row: start playing that entry.
+    pub(crate) fn dispatch_queue_jump(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.player_error_dismissed = None;
+        self.dispatch_queue_action(QueueAction::Jump(index), cx);
+    }
+
+    /// The seek bar's click/drag handler: `fraction` (0.0 to 1.0) is converted to a
+    /// position against the *current* track's duration here (the pure
+    /// `player_bar_state::reduce` has no notion of a track to seek within).
+    pub(crate) fn dispatch_seek(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        let state = self.services.player.state();
+        let Some(track) = state.current_track() else {
+            return;
+        };
+        let position = TrackDuration::from_secs(
+            (track.duration.as_secs() as f64 * fraction.clamp(0.0, 1.0) as f64) as u64,
+        );
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = player.seek(position).await;
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// Hides the player bar's current error line until a different error (or none)
+    /// replaces it.
+    pub(crate) fn dismiss_player_error(&mut self, cx: &mut Context<Self>) {
+        self.player_error_dismissed = self.services.player.state().error;
+        cx.notify();
+    }
+
+    pub(crate) fn play_track_now(
+        &mut self,
+        tracks: Vec<Track>,
+        index: usize,
+        context: PlayContext,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_error_dismissed = None;
+        let player = self.services.player.clone();
+        let step: BoxFuture<'static, ()> = Box::pin(async move {
+            let _ = player.load_queue(tracks, index, context).await;
+            let _ = player.play().await;
+        });
+        self.run_background_steps(vec![step], cx);
+    }
+
+    /// Runs `steps` in order on `services.background` (a real runtime in real mode,
+    /// immediate on fakes), notifying after each one so the screen updates as soon as it
+    /// can. The shared tail of every dispatch above and of `dispatch_login_action`.
+    pub(crate) fn run_background_steps(
+        &mut self,
+        steps: Vec<BoxFuture<'static, ()>>,
+        cx: &mut Context<Self>,
+    ) {
+        let runtime = self.services.background.clone();
+        cx.spawn(async move |this, cx| {
+            for step in steps {
+                runtime.run(step).await;
+                if this.update(cx, |_this, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+}
