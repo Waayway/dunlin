@@ -30,6 +30,10 @@ pub struct Theme {
     pub gap: Pixels,
     pub gap_small: Pixels,
     pub padding: Pixels,
+    /// How wide a one-line text field on a settings card is. A token is longer than
+    /// this, which is fine: the box scrolls with the caret. Full width would make the
+    /// card read as a form.
+    pub field_width: Pixels,
 }
 
 impl Theme {
@@ -60,6 +64,7 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
+            field_width: px(360.0),
         }
     }
 
@@ -88,6 +93,7 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
+            field_width: px(360.0),
         }
     }
 

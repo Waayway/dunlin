@@ -88,6 +88,12 @@ impl IntegrationsHandle {
         self.hub.subscribe()
     }
 
+    /// Whether Discord presence currently has Discord on the other end (`None` when
+    /// presence is not running at all).
+    pub fn discord_connected(&self) -> Option<bool> {
+        self.presence.as_ref().map(|handle| handle.is_connected())
+    }
+
     /// The live queue length and last-submitted time of a scrobbling service, if it is
     /// running.
     pub fn scrobble_stats(&self, kind: IntegrationKind) -> Option<Arc<ScrobbleStats>> {

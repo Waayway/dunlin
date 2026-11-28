@@ -1,4 +1,5 @@
 mod art_urls;
+mod integrations_control;
 mod integrations_runtime;
 mod secret_store;
 mod tokio_bridge;
@@ -13,6 +14,7 @@ use audio_engine::sink::CpalSink;
 use clap::Parser;
 use gpui::{App, AppContext, Application, Focusable, WindowOptions};
 use gpui_platform::current_platform;
+use integrations_control::AppIntegrationsControl;
 use integrations_runtime::IntegrationsRuntime;
 use tokio_bridge::TokioRuntimeBridge;
 
@@ -51,11 +53,34 @@ struct Cli {
     /// flag the MPRIS bus name gets a `.fake` suffix for the same reason.
     #[arg(long)]
     fake_integrations: bool,
+    /// Fakes only: which integration situation the Integrations section should show,
+    /// for screenshots and manual looks: all-off, connected or unconfigured. Reports
+    /// only; nothing is started.
+    #[arg(long, value_name = "NAME")]
+    fake_integration_state: Option<FakeIntegrationStateArg>,
     /// Force a theme instead of following the system appearance: dark, light or
     /// system (default). Mainly for screenshots, where the headless display has no
     /// real desktop appearance setting to follow.
     #[arg(long, value_name = "NAME", default_value = "system")]
     theme: ThemeArg,
+}
+
+/// The three states of `--fake-integration-state`, mapped onto `app-fakes`.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum FakeIntegrationStateArg {
+    AllOff,
+    Connected,
+    Unconfigured,
+}
+
+impl From<FakeIntegrationStateArg> for app_fakes::FakeIntegrationsState {
+    fn from(arg: FakeIntegrationStateArg) -> Self {
+        match arg {
+            FakeIntegrationStateArg::AllOff => Self::AllOff,
+            FakeIntegrationStateArg::Connected => Self::Connected,
+            FakeIntegrationStateArg::Unconfigured => Self::Unconfigured,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -156,6 +181,9 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         images,
         player_settings: engine_player,
         devices: Arc::new(playback::CpalDevices),
+        // Replaced in `main` once the integrations have started: they need the player,
+        // which is built right here.
+        integrations: Arc::new(app_core::NoIntegrations),
     }
 }
 
@@ -200,9 +228,15 @@ fn start_integrations(
     services: &Services,
     settings: &Arc<SettingsHub>,
     window: Arc<dyn integrations::WindowControl>,
-) -> IntegrationsRuntime {
+    bridge: Option<Arc<TokioRuntimeBridge>>,
+) -> (
+    IntegrationsRuntime,
+    Option<Arc<dyn app_core::IntegrationsControl>>,
+) {
     if cli.fake && !cli.fake_integrations {
-        return IntegrationsRuntime::off();
+        // `--fake` keeps `app-fakes`' own control, which is what the screenshot states
+        // come from; nothing real starts.
+        return (IntegrationsRuntime::off(), None);
     }
     let secrets: Arc<dyn integrations::SecretStore> = if cli.fake {
         settings.update(|settings| {
@@ -223,13 +257,23 @@ fn start_integrations(
             }
         }
     };
-    IntegrationsRuntime::start(
+    // A `--fake-integrations` run has no Tokio runtime yet (the fakes need none), but the
+    // token and authorisation calls are blocking HTTP and want its blocking pool.
+    let bridge = bridge.unwrap_or_else(|| Arc::new(TokioRuntimeBridge::start()));
+    let runtime = IntegrationsRuntime::start(
         Arc::clone(&services.player),
         settings,
-        secrets,
+        Arc::clone(&secrets),
         window,
         Arc::clone(&services.images),
-    )
+    );
+    let control = Arc::new(AppIntegrationsControl::new(
+        runtime.handle(),
+        secrets,
+        Arc::clone(settings),
+        bridge.handle(),
+    ));
+    (runtime, Some(control))
 }
 
 /// Puts the queue from the last run back, paused and unresolved. Nothing is fetched
@@ -267,7 +311,7 @@ fn main() {
         let settings_hub = open_settings(cli.fake);
         let settings = settings_hub.current();
 
-        let services = if cli.fake {
+        let (mut services, bridge) = if cli.fake {
             let state = cli
                 .fake_login_state
                 .as_deref()
@@ -288,17 +332,26 @@ fn main() {
                         .then(|| "simulated player error (--fake-player-error)".to_string()),
                 }));
             }
-            services
+            if let Some(state) = cli.fake_integration_state {
+                // The screenshot states of the Integrations section, without a session
+                // bus, a Discord client or an account anywhere.
+                services.integrations = Arc::new(app_fakes::FakeIntegrations::new(state.into()));
+            }
+            (services, None)
         } else {
             let bridge = Arc::new(TokioRuntimeBridge::start());
-            real_services(bridge, &settings)
+            (real_services(Arc::clone(&bridge), &settings), Some(bridge))
         };
         restore_saved_queue(&services, &settings_hub);
 
         // MPRIS's Raise and Quit arrive on the D-Bus thread and have to be run on this
         // one, so the integrations get a sender and the window gets the receiver below.
         let (window_control, window_requests) = window_control::channel();
-        let integrations = start_integrations(&cli, &services, &settings_hub, window_control);
+        let (integrations, control) =
+            start_integrations(&cli, &services, &settings_hub, window_control, bridge);
+        if let Some(control) = control {
+            services.integrations = control;
+        }
         // Joins every integration thread before the process goes away, so a scrobble
         // worker gets to finish writing its queue and the bus name is released.
         cx.on_app_quit(move |_cx| {

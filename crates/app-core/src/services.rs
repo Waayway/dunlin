@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    AudioDevices, BackgroundRuntime, Catalog, ImageLoader, Library, Player, PlayerSettings,
-    Session, StreamResolver,
+    AudioDevices, BackgroundRuntime, Catalog, ImageLoader, IntegrationsControl, Library, Player,
+    PlayerSettings, Session, StreamResolver,
 };
 
 /// Every service the UI needs, as trait objects so `app-ui` never depends on a concrete
@@ -22,4 +22,7 @@ pub struct Services {
     pub player_settings: Arc<dyn PlayerSettings>,
     /// The machine's output devices, for the settings page's dropdown.
     pub devices: Arc<dyn AudioDevices>,
+    /// The desktop integrations: their status, and the token/authorisation actions the
+    /// settings page offers. `NoIntegrations` when none are running.
+    pub integrations: Arc<dyn IntegrationsControl>,
 }

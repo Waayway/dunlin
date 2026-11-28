@@ -1,0 +1,438 @@
+//! The settings page's seam onto the running integrations.
+
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+
+use app_core::{
+    BoxFuture, IntegrationHealth as Health, IntegrationKind, IntegrationReport, IntegrationsControl,
+};
+use app_settings::SettingsHub;
+use integrations::lastfm::{Credentials, LastfmAuth};
+use integrations::listenbrainz::ListenBrainzClient;
+use integrations::presence::app_id_from_env;
+use integrations::{IntegrationState, IntegrationsHandle, SecretStore, keys};
+
+use crate::integrations_runtime::lock;
+
+/// `app_core::IntegrationsControl` over the real `integrations` crate: the statuses the
+/// settings page shows, and the four actions it offers (check a ListenBrainz token,
+/// authorise Last.fm, disconnect either).
+///
+/// Every network call goes to the app's background Tokio runtime through
+/// `spawn_blocking`, because the `integrations` clients are deliberately *blocking*
+/// reqwest ones: `spawn_blocking` is the pool meant for exactly that, so a ten-second
+/// HTTP timeout parks a thread from that pool instead of a reactor worker that the
+/// country-code refresh and the play reporter also need.
+pub struct AppIntegrationsControl {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    handle: Arc<Mutex<IntegrationsHandle>>,
+    secrets: Arc<dyn SecretStore>,
+    settings: Arc<SettingsHub>,
+    runtime: tokio::runtime::Handle,
+    /// The Last.fm request token between "Connect" and "I have authorized", exactly as
+    /// the desktop flow needs it. Not a secret on its own (it is useless without the
+    /// API secret) and it never leaves this process.
+    lastfm_request_token: Mutex<Option<String>>,
+    /// The ListenBrainz account name a successful check reported. Not persisted: the
+    /// token is what identifies the user, and asking the service again is one HTTP call
+    /// the user triggers with the button.
+    listenbrainz_account: Mutex<Option<String>>,
+}
+
+impl AppIntegrationsControl {
+    pub fn new(
+        handle: Arc<Mutex<IntegrationsHandle>>,
+        secrets: Arc<dyn SecretStore>,
+        settings: Arc<SettingsHub>,
+        runtime: tokio::runtime::Handle,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                handle,
+                secrets,
+                settings,
+                runtime,
+                lastfm_request_token: Mutex::new(None),
+                listenbrainz_account: Mutex::new(None),
+            }),
+        }
+    }
+}
+
+impl Inner {
+    fn secret(&self, key: &str) -> Option<String> {
+        self.secrets
+            .get(key)
+            .ok()
+            .flatten()
+            .filter(|value| !value.is_empty())
+    }
+
+    fn reports(&self) -> Vec<IntegrationReport> {
+        let handle = lock(&self.handle);
+        let config = handle.config().clone();
+        let discord_connected = handle.discord_connected();
+        let statuses: Vec<_> = handle.statuses().to_vec();
+        let stats: Vec<_> = [IntegrationKind::ListenBrainz, IntegrationKind::Lastfm]
+            .iter()
+            .map(|kind| handle.scrobble_stats(*kind))
+            .collect();
+        drop(handle);
+
+        statuses
+            .iter()
+            .map(|status| {
+                let mut report = match &status.state {
+                    IntegrationState::Running => {
+                        IntegrationReport::new(status.kind, Health::Running)
+                            .with_detail(running_detail(status.kind, discord_connected))
+                    }
+                    IntegrationState::Disabled => {
+                        IntegrationReport::new(status.kind, Health::Disabled).with_detail("Off")
+                    }
+                    IntegrationState::NotConfigured(message) => {
+                        IntegrationReport::new(status.kind, Health::NotConfigured)
+                            .with_detail(needs_setup_detail(status.kind, message))
+                    }
+                    IntegrationState::Failed(message) => {
+                        IntegrationReport::new(status.kind, Health::Failed).with_detail(message)
+                    }
+                };
+                match status.kind {
+                    IntegrationKind::ListenBrainz => {
+                        report.connected = self.secret(keys::LISTENBRAINZ_TOKEN).is_some();
+                        report.account = self.lastfm_or_listenbrainz_account(status.kind);
+                        if let Some(stats) = stats[0].as_ref() {
+                            report.queued = stats.queued();
+                            report.last_submitted = stats.last_submitted();
+                        }
+                    }
+                    IntegrationKind::Lastfm => {
+                        report.env_ready = Credentials::from_env().is_ok();
+                        report.connected = self.secret(keys::LASTFM_SESSION_KEY).is_some();
+                        report.account = self.lastfm_or_listenbrainz_account(status.kind);
+                        if let Some(stats) = stats[1].as_ref() {
+                            report.queued = stats.queued();
+                            report.last_submitted = stats.last_submitted();
+                        }
+                    }
+                    IntegrationKind::Discord => {
+                        report.env_ready = app_id_from_env(&config.presence).is_ok();
+                    }
+                    IntegrationKind::Mpris => {}
+                }
+                report
+            })
+            .collect()
+    }
+
+    fn lastfm_or_listenbrainz_account(&self, kind: IntegrationKind) -> Option<String> {
+        match kind {
+            IntegrationKind::Lastfm => self.secret(keys::LASTFM_USERNAME),
+            IntegrationKind::ListenBrainz => guarded(&self.listenbrainz_account).clone(),
+            _ => None,
+        }
+    }
+
+    /// Runs a blocking call on the background runtime's blocking pool.
+    fn call<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> BoxFuture<'static, Result<T, String>> {
+        let joined = self.runtime.spawn_blocking(work);
+        Box::pin(async move {
+            match joined.await {
+                Ok(result) => result,
+                Err(err) => Err(format!("the background task stopped: {err}")),
+            }
+        })
+    }
+}
+
+/// What a running integration should say about itself.
+fn running_detail(kind: IntegrationKind, discord_connected: Option<bool>) -> String {
+    match kind {
+        IntegrationKind::Mpris => "Running: media keys and the desktop widget can control Dunlin",
+        IntegrationKind::ListenBrainz | IntegrationKind::Lastfm => "Running: listens are submitted",
+        IntegrationKind::Discord => match discord_connected {
+            Some(true) => "Connected to Discord",
+            // Not an error: the service reconnects by itself (15 s up to 5 minutes).
+            _ => "Discord is not running; it will connect by itself when it is",
+        },
+    }
+    .to_string()
+}
+
+/// `NotConfigured` messages come from the integrations' own errors, which name the crate
+/// ("scrobbling: Last.fm is not configured"). The settings page needs to tell the user
+/// *what to do*, so the two environment-variable cases say it outright.
+fn needs_setup_detail(kind: IntegrationKind, message: &str) -> String {
+    match kind {
+        IntegrationKind::Mpris => {
+            "No session bus: the desktop's own media controls are unavailable".to_string()
+        }
+        IntegrationKind::ListenBrainz => "Paste a user token below to start".to_string(),
+        IntegrationKind::Lastfm if Credentials::from_env().is_err() => {
+            "Not configured: set the API key (see docs/integrations.md)".to_string()
+        }
+        IntegrationKind::Lastfm => "Not authorised yet".to_string(),
+        IntegrationKind::Discord => {
+            "Not configured: set DUNLIN_DISCORD_APP_ID (see docs/integrations.md)".to_string()
+        }
+        #[allow(unreachable_patterns, reason = "kept honest if a kind is added")]
+        _ => message.to_string(),
+    }
+}
+
+fn guarded<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match value.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+impl IntegrationsControl for AppIntegrationsControl {
+    fn reports(&self) -> Vec<IntegrationReport> {
+        self.inner.reports()
+    }
+
+    /// Bridges the integrations' status stream to this crate's reports.
+    ///
+    /// One thread per subscriber (there is one: the settings page), because the hub hands
+    /// out a blocking `std::sync::mpsc::Receiver` and the reports have to be recomputed
+    /// from the keyring and the queue stats when a status changes.
+    fn subscribe(&self) -> Receiver<Vec<IntegrationReport>> {
+        let statuses = lock(&self.inner.handle).subscribe();
+        let (sender, receiver) = channel();
+        let inner = Arc::clone(&self.inner);
+        if let Err(err) = std::thread::Builder::new()
+            .name("dunlin-integration-reports".to_string())
+            .spawn(move || {
+                while statuses.recv().is_ok() {
+                    if sender.send(inner.reports()).is_err() {
+                        break;
+                    }
+                }
+            })
+        {
+            tracing::warn!(%err, "no status stream: the settings page will not live-update");
+        }
+        receiver
+    }
+
+    fn save_listenbrainz_token(&self, token: String) -> BoxFuture<'static, Result<String, String>> {
+        let inner = Arc::clone(&self.inner);
+        let config = inner.settings.current().integrations.listenbrainz;
+        self.inner.call(move || {
+            let token = token.trim().to_string();
+            if token.is_empty() {
+                return Err("Paste a token first".to_string());
+            }
+            let client = ListenBrainzClient::new(&config, &token)
+                .map_err(|err| format!("ListenBrainz refused the token: {err}"))?;
+            let account = client
+                .validate_token()
+                .map_err(|err| format!("ListenBrainz refused the token: {err}"))?;
+            inner
+                .secrets
+                .set(keys::LISTENBRAINZ_TOKEN, &token)
+                .map_err(|err| format!("the token could not be saved: {err}"))?;
+            *guarded(&inner.listenbrainz_account) = Some(account.clone());
+            // The config did not change, so only a reload picks the new token up.
+            lock(&inner.handle).reload(IntegrationKind::ListenBrainz);
+            Ok(account)
+        })
+    }
+
+    fn forget_listenbrainz_token(&self) -> Result<(), String> {
+        self.inner
+            .secrets
+            .delete(keys::LISTENBRAINZ_TOKEN)
+            .map_err(|err| format!("the token could not be removed: {err}"))?;
+        *guarded(&self.inner.listenbrainz_account) = None;
+        lock(&self.inner.handle).reload(IntegrationKind::ListenBrainz);
+        Ok(())
+    }
+
+    fn begin_lastfm_auth(&self) -> BoxFuture<'static, Result<String, String>> {
+        let inner = Arc::clone(&self.inner);
+        let config = inner.settings.current().integrations.lastfm;
+        self.inner.call(move || {
+            let credentials = Credentials::from_env().map_err(|_| {
+                "Not configured: set the API key (see docs/integrations.md)".to_string()
+            })?;
+            let auth = LastfmAuth::new(&config, credentials)
+                .map_err(|err| format!("Last.fm could not be reached: {err}"))?;
+            let token = auth
+                .request_token()
+                .map_err(|err| format!("Last.fm could not be reached: {err}"))?;
+            let url = auth.authorize_url(&token);
+            *guarded(&inner.lastfm_request_token) = Some(token);
+            Ok(url)
+        })
+    }
+
+    fn complete_lastfm_auth(&self) -> BoxFuture<'static, Result<String, String>> {
+        let inner = Arc::clone(&self.inner);
+        let config = inner.settings.current().integrations.lastfm;
+        let token = guarded(&self.inner.lastfm_request_token).clone();
+        self.inner.call(move || {
+            let token = token.ok_or_else(|| "Press Connect first".to_string())?;
+            let credentials = Credentials::from_env().map_err(|_| {
+                "Not configured: set the API key (see docs/integrations.md)".to_string()
+            })?;
+            let auth = LastfmAuth::new(&config, credentials)
+                .map_err(|err| format!("Last.fm could not be reached: {err}"))?;
+            let session = auth.fetch_session(&token).map_err(|err| {
+                format!("Last.fm did not accept the authorisation (allow access first): {err}")
+            })?;
+            inner
+                .secrets
+                .set(keys::LASTFM_SESSION_KEY, &session.key)
+                .map_err(|err| format!("the session could not be saved: {err}"))?;
+            let _ = inner.secrets.set(keys::LASTFM_USERNAME, &session.username);
+            *guarded(&inner.lastfm_request_token) = None;
+            lock(&inner.handle).reload(IntegrationKind::Lastfm);
+            Ok(session.username)
+        })
+    }
+
+    fn forget_lastfm_session(&self) -> Result<(), String> {
+        self.inner
+            .secrets
+            .delete(keys::LASTFM_SESSION_KEY)
+            .map_err(|err| format!("the session could not be removed: {err}"))?;
+        // The name is stored next to the key so both go together.
+        let _ = self.inner.secrets.delete(keys::LASTFM_USERNAME);
+        *guarded(&self.inner.lastfm_request_token) = None;
+        lock(&self.inner.handle).reload(IntegrationKind::Lastfm);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use integrations::MemorySecretStore;
+
+    fn control() -> AppIntegrationsControl {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a current-thread runtime needs no reactor here");
+        // Leaked on purpose: the handle must outlive the control, and this is a test.
+        let runtime = Box::leak(Box::new(runtime));
+        AppIntegrationsControl::new(
+            Arc::new(Mutex::new(IntegrationsHandle::default())),
+            Arc::new(MemorySecretStore::new()),
+            Arc::new(app_settings::SettingsHub::load(Box::new(
+                app_settings::MemoryStore::new(),
+            ))),
+            runtime.handle().clone(),
+        )
+    }
+
+    #[test]
+    fn with_nothing_running_every_row_is_off_and_none_is_connected() {
+        let reports = control().reports();
+        assert_eq!(reports.len(), IntegrationKind::ALL.len());
+        for (report, kind) in reports.iter().zip(IntegrationKind::ALL) {
+            assert_eq!(report.kind, kind);
+            assert_eq!(report.health, Health::Disabled);
+            assert!(!report.connected, "{kind:?}");
+            assert_eq!(report.queued, 0);
+        }
+    }
+
+    #[test]
+    fn a_saved_token_shows_up_as_connected() {
+        let control = control();
+        control
+            .inner
+            .secrets
+            .set(keys::LISTENBRAINZ_TOKEN, "a-token")
+            .unwrap();
+        let reports = control.reports();
+        assert!(reports[IntegrationKind::ListenBrainz.index()].connected);
+        // And forgetting it again makes it not connected, with no account left behind.
+        control.forget_listenbrainz_token().unwrap();
+        let reports = control.reports();
+        assert!(!reports[IntegrationKind::ListenBrainz.index()].connected);
+        assert_eq!(reports[IntegrationKind::ListenBrainz.index()].account, None);
+    }
+
+    #[test]
+    fn a_stored_lastfm_name_is_shown_and_cleared_with_the_session() {
+        let control = control();
+        control
+            .inner
+            .secrets
+            .set(keys::LASTFM_SESSION_KEY, "session")
+            .unwrap();
+        control
+            .inner
+            .secrets
+            .set(keys::LASTFM_USERNAME, "someone")
+            .unwrap();
+
+        let reports = control.reports();
+        let lastfm = &reports[IntegrationKind::Lastfm.index()];
+        assert!(lastfm.connected);
+        assert_eq!(lastfm.account.as_deref(), Some("someone"));
+
+        control.forget_lastfm_session().unwrap();
+        let reports = control.reports();
+        assert!(!reports[IntegrationKind::Lastfm.index()].connected);
+        assert_eq!(reports[IntegrationKind::Lastfm.index()].account, None);
+    }
+
+    #[test]
+    fn an_empty_token_is_refused_without_a_request() {
+        let control = control();
+        let error = pollster::block_on(control.save_listenbrainz_token("   ".to_string()))
+            .expect_err("an empty token cannot be checked");
+        assert_eq!(error, "Paste a token first");
+    }
+
+    #[test]
+    fn finishing_the_lastfm_flow_before_starting_it_says_so() {
+        let control = control();
+        let error = pollster::block_on(control.complete_lastfm_auth())
+            .expect_err("there is no request token yet");
+        // Either "press Connect first" or the missing-API-key message is correct here;
+        // which one depends on whether the host has the key in its environment.
+        assert!(
+            error == "Press Connect first" || error.starts_with("Not configured: set the API key"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_running_discord_row_says_whether_discord_is_there() {
+        assert!(running_detail(IntegrationKind::Discord, Some(true)).contains("Connected"));
+        assert!(
+            running_detail(IntegrationKind::Discord, Some(false))
+                .contains("Discord is not running")
+        );
+        assert!(running_detail(IntegrationKind::Discord, None).contains("Discord is not running"));
+    }
+
+    #[test]
+    fn a_setup_message_tells_the_user_what_to_do_rather_than_naming_the_crate() {
+        let message = needs_setup_detail(
+            IntegrationKind::ListenBrainz,
+            "scrobbling: ListenBrainz is not configured",
+        );
+        assert_eq!(message, "Paste a user token below to start");
+        assert!(
+            needs_setup_detail(IntegrationKind::Discord, "presence: not configured")
+                .contains("DUNLIN_DISCORD_APP_ID")
+        );
+        assert!(
+            needs_setup_detail(IntegrationKind::Mpris, "mpris: no session bus")
+                .contains("session bus")
+        );
+    }
+}

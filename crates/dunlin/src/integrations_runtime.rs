@@ -43,6 +43,11 @@ impl IntegrationsRuntime {
         Self { handle }
     }
 
+    /// The shared handle, for the status and token seam the settings page talks to.
+    pub fn handle(&self) -> Arc<Mutex<IntegrationsHandle>> {
+        Arc::clone(&self.handle)
+    }
+
     /// An already-stopped runtime: `--fake` without `--fake-integrations`, where nothing
     /// may touch the session bus, the keyring or the network.
     pub fn off() -> Self {

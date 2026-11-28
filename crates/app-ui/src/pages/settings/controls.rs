@@ -100,6 +100,32 @@ pub(crate) fn toggle_row(
     radio_row(theme, id, if on { "On" } else { "Off" }, on, on_click)
 }
 
+/// A plain push button: the settings page's "Clear cache", "Check token", "Connect".
+///
+/// One function rather than a hand-rolled `div` per button (which is what the Storage
+/// section used to have): the integrations section needs six of them, and a second copy
+/// of the padding, radius, cursor and hover rules would drift from the first.
+pub(crate) fn button(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id.into())
+        .flex_none()
+        .px(theme.gap)
+        .py(theme.gap_small)
+        .rounded(theme.radius_small)
+        .cursor_pointer()
+        .bg(theme.surface_active)
+        .text_color(theme.text)
+        .hover(|button| button.bg(theme.surface_hover))
+        .on_click(on_click)
+        .child(label.into())
+        .into_any_element()
+}
+
 /// A row of radio pills.
 pub(crate) fn radio_group(theme: &Theme, choices: Vec<AnyElement>) -> AnyElement {
     div()

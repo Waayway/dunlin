@@ -97,6 +97,12 @@ impl PresenceService {
         }
     }
 
+    /// Whether the IPC socket to Discord is open right now. The settings page shows
+    /// "connected" or "Discord is not running" from this; it is not an error either way.
+    pub fn is_connected(&self) -> bool {
+        self.connected
+    }
+
     /// Clears the activity and closes the connection.
     pub fn shutdown(&mut self) {
         if self.connected {
@@ -114,9 +120,16 @@ impl PresenceService {
 pub struct PresenceHandle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    connected: Arc<AtomicBool>,
 }
 
 impl PresenceHandle {
+    /// Whether the worker currently has Discord on the other end. False both while
+    /// Discord is not running and between a dropped socket and the next retry.
+    pub fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::Relaxed)
+    }
+
     /// Stops the worker and waits for its thread. Idempotent.
     pub fn shutdown(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -146,6 +159,8 @@ pub fn start(
     let mut service = PresenceService::new(backend, config);
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
+    let connected = Arc::new(AtomicBool::new(false));
+    let thread_connected = Arc::clone(&connected);
 
     let thread = thread::Builder::new()
         .name("dunlin-presence".to_string())
@@ -154,6 +169,9 @@ pub fn start(
                 if let Err(err) = service.observe(state, SystemTime::now(), Instant::now()) {
                     tracing::debug!(%err, "Discord presence update failed");
                 }
+                // Published after every push, so the settings page can tell "Discord is
+                // not running" from "connected" without reaching into the thread.
+                thread_connected.store(service.is_connected(), Ordering::Relaxed);
             };
             push(&initial, &mut service);
             while !thread_stop.load(Ordering::Relaxed) {
@@ -164,12 +182,14 @@ pub fn start(
                 }
             }
             service.shutdown();
+            thread_connected.store(false, Ordering::Relaxed);
             tracing::debug!("the Discord presence worker stopped");
         })?;
 
     Ok(PresenceHandle {
         stop,
         thread: Some(thread),
+        connected,
     })
 }
 

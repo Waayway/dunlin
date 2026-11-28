@@ -3,6 +3,8 @@ pub mod brand;
 pub mod components;
 mod dispatch;
 mod inputs;
+mod integration_action;
+mod integration_watch;
 pub mod loadable;
 pub mod login_action;
 pub mod menu_state;

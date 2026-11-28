@@ -15,6 +15,9 @@ pub(crate) struct ShellInputs {
     pub(crate) search: Entity<TextInput>,
     pub(crate) login_redirect: Entity<TextInput>,
     pub(crate) new_playlist: Entity<TextInput>,
+    /// The ListenBrainz user token, masked: a secret the user pastes in, which is why
+    /// `TextInput::masked` (3b built it for this) also refuses Copy and Cut.
+    pub(crate) listenbrainz_token: Entity<TextInput>,
 }
 
 impl ShellInputs {
@@ -48,6 +51,20 @@ impl ShellInputs {
         })
         .detach();
 
+        let listenbrainz_token = cx.new(|cx| {
+            TextInput::new("listenbrainz-token-input", cx)
+                .masked()
+                .with_placeholder("Paste your ListenBrainz user token")
+        });
+        // Enter checks the token, which is the same thing the button does: a pasted
+        // secret should not need a mouse.
+        cx.subscribe(&listenbrainz_token, |shell, input, event, cx| match event {
+            TextInputEvent::Submitted(_) => shell.check_listenbrainz_token(cx),
+            TextInputEvent::Cancelled => input.update(cx, |input, cx| input.clear(cx)),
+            TextInputEvent::Changed(_) => cx.notify(),
+        })
+        .detach();
+
         cx.subscribe(&new_playlist, |shell, _input, event, cx| match event {
             TextInputEvent::Submitted(_) => shell.submit_new_playlist(cx),
             TextInputEvent::Cancelled => shell.cancel_new_playlist(cx),
@@ -59,15 +76,21 @@ impl ShellInputs {
             search,
             login_redirect,
             new_playlist,
+            listenbrainz_token,
         }
     }
 
     /// Whether any of the boxes has the focus, so the plain-letter and arrow shortcuts
     /// (Space, N, P, Left/Right) stay out of the way of typing.
     pub(crate) fn typing(&self, window: &Window, cx: &App) -> bool {
-        [&self.search, &self.login_redirect, &self.new_playlist]
-            .iter()
-            .any(|input| input.read(cx).is_focused(window))
+        [
+            &self.search,
+            &self.login_redirect,
+            &self.new_playlist,
+            &self.listenbrainz_token,
+        ]
+        .iter()
+        .any(|input| input.read(cx).is_focused(window))
     }
 
     pub(crate) fn search_query(&self, cx: &App) -> String {
