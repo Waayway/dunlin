@@ -322,6 +322,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-queue"
+version = "0.0.0"
+dependencies = [
+ "app-core",
+]
+
+[[package]]
 name = "app-settings"
 version = "0.0.0"
 dependencies = [
