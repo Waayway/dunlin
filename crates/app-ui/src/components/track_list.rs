@@ -7,8 +7,6 @@ use gpui::{
     px, size,
 };
 
-use crate::app::AppShell;
-
 /// One row's height, repeated `row_count` times, with an optional fixed-height leading
 /// item — a page header that should scroll away together with its rows, as a single
 /// list, rather than sit in a second, nested scroll area (see `virtual_list`'s doc).
@@ -60,14 +58,13 @@ pub(crate) fn row_for_item(item_index: usize, has_header: bool) -> Option<usize>
 /// distinct list so two lists do not share one scroll position. `gap` is applied
 /// uniformly between every pair of consecutive items, header included — a theme token,
 /// never a literal, per this app's "no hard-coded sizes outside theme.rs" rule.
-pub(crate) fn virtual_list(
+pub(crate) fn virtual_list<V: Render>(
     id: SharedString,
     item_heights: Vec<Size<Pixels>>,
     gap: Pixels,
     window: &mut Window,
-    cx: &mut Context<AppShell>,
-    build_item: impl Fn(&mut AppShell, usize, &mut Window, &mut Context<AppShell>) -> AnyElement
-    + 'static,
+    cx: &mut Context<V>,
+    build_item: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) -> AnyElement + 'static,
 ) -> AnyElement {
     let scroll_handle = window
         .use_keyed_state(format!("virtual-list-scroll-{id}"), cx, |_, _| {
@@ -84,7 +81,17 @@ pub(crate) fn virtual_list(
         .child(
             v_virtual_list(view, id.clone(), sizes, move |this, range, window, cx| {
                 range
-                    .map(|index| build_item(this, index, window, cx))
+                    .map(|index| {
+                        // Each item is laid out as its own root (`layout_as_root`), not as a
+                        // flex child of a stretching parent like a plain `.children(rows)`
+                        // column: a `.flex()` row has no implicit width there and shrinks to
+                        // its content, throwing every row's trailing columns out of line with
+                        // each other. Force full width here, once, for every list this builds.
+                        div()
+                            .w_full()
+                            .child(build_item(this, index, window, cx))
+                            .into_any_element()
+                    })
                     .collect::<Vec<_>>()
             })
             .track_scroll(&scroll_handle)
@@ -104,6 +111,7 @@ pub(crate) fn virtual_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::TestAppContext;
 
     #[test]
     fn no_rows_and_no_header_is_an_empty_list() {
@@ -152,5 +160,56 @@ mod tests {
         assert_eq!(row_for_item(0, true), None);
         assert_eq!(row_for_item(1, true), Some(0));
         assert_eq!(row_for_item(41, true), Some(40));
+    }
+
+    /// Three items whose own content is a different width each — the same shape as a
+    /// track row whose title/quality text differs row to row — inside a `virtual_list`
+    /// narrower than every one of them. Guards the regression this list's item wrapper
+    /// fixes: without forcing each item to the list's own width, a `.flex()` row sizes
+    /// to its content when laid out as the virtual list's root, so rows with different
+    /// content end up with different widths and their trailing columns stop lining up.
+    struct VaryingWidthItems;
+
+    impl Render for VaryingWidthItems {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(virtual_list(
+                "varying-widths".into(),
+                item_heights(3, px(20.0), None),
+                px(0.0),
+                window,
+                cx,
+                |_, index, _, _| {
+                    let content_width = px(20.0 + index as f32 * 60.0);
+                    div()
+                        .flex()
+                        .flex_row()
+                        .child(div().w(content_width).h(px(20.0)))
+                        .debug_selector(move || format!("varying-item-{index}"))
+                        .into_any_element()
+                },
+            ))
+        }
+    }
+
+    #[gpui::test]
+    fn items_with_different_content_widths_share_one_right_edge(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| VaryingWidthItems);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let bounds_0 = cx
+            .debug_bounds("varying-item-0")
+            .expect("varying-item-0 did not paint");
+        let bounds_1 = cx
+            .debug_bounds("varying-item-1")
+            .expect("varying-item-1 did not paint");
+        let bounds_2 = cx
+            .debug_bounds("varying-item-2")
+            .expect("varying-item-2 did not paint");
+
+        let right_edge_0 = bounds_0.origin.x + bounds_0.size.width;
+        let right_edge_1 = bounds_1.origin.x + bounds_1.size.width;
+        let right_edge_2 = bounds_2.origin.x + bounds_2.size.width;
+        assert_eq!(right_edge_0, right_edge_1);
+        assert_eq!(right_edge_1, right_edge_2);
     }
 }
