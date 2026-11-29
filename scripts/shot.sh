@@ -45,6 +45,13 @@
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
 #   lyrics-plain  the same for the fixture track whose lyric has no timestamps.
+#   now-playing   --fake-open-now-playing with a track that has synced lyrics (the
+#                 default Lyrics tab, highlighted/auto-scrolled).
+#   now-playing-no-lyrics  the Now Playing view for a track with no lyrics (the "No
+#                 lyrics for this track" muted line, Queue tab still selectable).
+#   now-playing-queue  as now-playing, then clicks the "Queue" tab.
+#   now-playing-long-title  as now-playing, with --fake-player-long-title's deliberately
+#                 long title/artist.
 #   history       clicks "History" in the sidebar ("Recently played").
 #   history-top   as history, then switches to the "Most played" tab.
 #   settings      opens the settings page with Ctrl+, (which also proves the shortcut).
@@ -74,6 +81,8 @@
 #     player bar's buffering indicator (hidden app flag).
 #   --fake-player-long-title  starts the fake player on a track with a deliberately long
 #     title, to screenshot the player bar's one-line truncation (hidden app flag).
+#   --fake-open-now-playing  opens the fullscreen Now Playing view immediately at
+#     startup, no click/shortcut needed to reach it (hidden app flag).
 #   --fake-integration-state <name>  all-off, connected or unconfigured: which situation
 #     the Integrations section shows (reports only; nothing real is started).
 #   --theme <name>  dark, light or system (default: dark, so screenshots are
@@ -100,14 +109,16 @@ case "$page" in
     player-muted | collection | queue | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | \
-    new-playlist | lyrics | lyrics-plain | history | \
+    new-playlist | lyrics | lyrics-plain | \
+    now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
+    history | \
     history-top | settings | settings-bottom | integrations | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -118,6 +129,7 @@ fake_player_playing=""
 fake_player_error=""
 fake_player_buffering=""
 fake_player_long_title=""
+fake_open_now_playing=""
 fake_integration_state=""
 fake_many_playlists=""
 theme="dark"
@@ -164,6 +176,10 @@ while [ $# -gt 0 ]; do
       ;;
     --fake-player-long-title)
       fake_player_long_title="1"
+      shift
+      ;;
+    --fake-open-now-playing)
+      fake_open_now_playing="1"
       shift
       ;;
     --fake-integration-state)
@@ -215,6 +231,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
 [ -n "$fake_player_long_title" ] && app_args+=(--fake-player-long-title)
+[ -n "$fake_open_now_playing" ] && app_args+=(--fake-open-now-playing)
 [ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
 
 if [ -n "$fake_many_playlists" ]; then
@@ -227,7 +244,23 @@ app_pid=$!
 sleep 5
 
 case "$page" in
-  home | login | login-device) ;;
+  home | login | login-device | now-playing | now-playing-long-title) ;;
+  now-playing-no-lyrics)
+    # "Halflight" (Amber Static's second track) has no lyrics fixture, unlike the
+    # first track every other --fake-player-playing/--fake-open-now-playing shot
+    # plays — reached by hand so this one state differs from `now-playing`'s.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 298 click 1
+    sleep 1
+    DISPLAY="$display" xdotool key f
+    sleep 1
+    ;;
+  now-playing-queue)
+    # The Queue tab, in the right panel's "Lyrics | Queue" tab strip.
+    DISPLAY="$display" xdotool mousemove --sync 592 87 click 1
+    sleep 1
+    ;;
   search)
     DISPLAY="$display" xdotool key ctrl+f
     sleep 1

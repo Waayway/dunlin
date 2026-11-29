@@ -61,6 +61,7 @@ impl AppShell {
             .gap(theme.gap_small)
             .text_color(theme.text_muted)
             .children(artist)
+            .when(vm.artist_id.is_some() && has_album, |row| row.child("·"))
             .when(has_album, |row| row.child(vm.album_title.clone()));
 
         let favorite = vm
@@ -79,6 +80,13 @@ impl AppShell {
             .flex()
             .flex_col()
             .items_center()
+            // The row that places this column next to the right panel (`mod.rs`)
+            // stretches both to its own full height rather than centering them as
+            // blocks (the right panel needs that height to lay out in at all) — so
+            // this column centers its own content vertically within the stretched
+            // space instead.
+            .justify_center()
+            .flex_shrink_0()
             .gap(theme.gap)
             .child(cover_wrapper)
             .child(title)

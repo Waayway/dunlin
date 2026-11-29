@@ -43,8 +43,15 @@ pub fn dominant_color(image: &DynamicImage) -> Rgba {
 /// `AppShell::cover_local_path`), then returns its [`dominant_color`]. The only part of
 /// this module that touches disk; always run through `services.background` (never on
 /// gpui's own thread), same as every other cache lookup in this app.
+///
+/// `image::load_from_memory` (content-sniffed format), not `image::open` (which guesses
+/// the format from the path's *extension*): `app_images::DiskCache` names cached files
+/// by a hex hash of the URL with no extension at all, so `image::open` would fail to
+/// guess a format for every single cover, always.
 pub fn dominant_color_from_path(path: &Path) -> Result<Rgba, CoreError> {
-    image::open(path)
+    let bytes = std::fs::read(path)
+        .map_err(|err| CoreError::Other(format!("could not read {}: {err}", path.display())))?;
+    image::load_from_memory(&bytes)
         .map(|image| dominant_color(&image))
         .map_err(|err| CoreError::Other(format!("could not decode {}: {err}", path.display())))
 }

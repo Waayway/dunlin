@@ -32,26 +32,37 @@ impl AppShell {
     ) -> impl IntoElement + use<> {
         let state = self.services.player.state();
         let vm = player_bar_state::view_model(&state);
-        let cover_path = self.cover_local_path(vm.cover.as_ref(), theme.now_playing_cover_max, cx);
-        let background_color = self.now_playing_background_color(cover_path, cx);
-        let background = color::background_gradient(theme, background_color);
-
         let viewport = window.viewport_size();
         let panel_layout = layout::panel_layout(viewport.width, theme);
         let cover_size = layout::cover_size_for(viewport.height, theme);
         let show_panel = !self.now_playing_panel_hidden;
 
+        // The same `cover_size` the left column actually renders at (not a fixed
+        // `theme.now_playing_cover_max`): a different size would ask `services.images`
+        // for a different TIDAL size tier/URL than the one already cached for the
+        // visible cover, so the background colour would key off a URL nothing else
+        // ever fetches and never resolve.
+        let cover_path = self.cover_local_path(vm.cover.as_ref(), cover_size, cx);
+        let background_color = self.now_playing_background_color(cover_path, cx);
+        let background = color::background_gradient(theme, background_color);
+
         let left = self.now_playing_left(theme, &vm, cover_size, cx);
         let right = show_panel.then(|| self.now_playing_right(theme, window, cx));
 
         let body = match panel_layout {
+            // No `.items_center()` here: the row's cross axis is vertical, and
+            // centering it would size the right panel to its own intrinsic height
+            // instead of stretching it to the row's full height — which is what the
+            // tab strip and the lyrics/queue content inside it need to lay out in at
+            // all (found by screenshot: both rendered with zero height and vanished).
+            // `now_playing_left` centers its own content vertically instead, now that
+            // it is the one being stretched.
             PanelLayout::SideBySide => div()
                 .id("now-playing-body")
                 .flex_1()
                 .min_h(px(0.0))
                 .flex()
                 .flex_row()
-                .items_center()
                 .justify_center()
                 .gap(theme.padding)
                 .p(theme.padding)

@@ -76,15 +76,35 @@ impl AppShell {
         track: Option<(Track, Option<String>)>,
         body: AnyElement,
     ) -> impl IntoElement + use<> {
+        // `min_w(0)` + `.truncate()` on both this column and its two lines: without
+        // them a long title overflows the header instead of shrinking to fit — not
+        // visible in the full-width Lyrics route (3c), but real once the Now Playing
+        // view (6f) reuses this panel in a narrower side-by-side column.
         let header = track.map(|(track, provider)| {
             div()
+                .min_w(px(0.0))
+                .flex_1()
                 .flex()
                 .flex_col()
-                .child(div().text_color(theme.text).child(track.title.clone()))
-                .child(div().text_color(theme.text_muted).child(match provider {
-                    Some(provider) => format!("{} · lyrics by {provider}", track.artist_name),
-                    None => track.artist_name.clone(),
-                }))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_color(theme.text)
+                        .child(track.title.clone()),
+                )
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_color(theme.text_muted)
+                        .child(match provider {
+                            Some(provider) => {
+                                format!("{} · lyrics by {provider}", track.artist_name)
+                            }
+                            None => track.artist_name.clone(),
+                        }),
+                )
         });
         div()
             .size_full()
@@ -101,7 +121,7 @@ impl AppShell {
                     .py(theme.gap)
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(div().text_color(theme.text).child("Lyrics"))
+                    .child(div().flex_shrink_0().text_color(theme.text).child("Lyrics"))
                     .children(header),
             )
             .child(div().flex_1().min_h(px(0.0)).child(body))
