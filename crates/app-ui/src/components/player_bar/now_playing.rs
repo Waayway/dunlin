@@ -69,11 +69,17 @@ impl AppShell {
             .gap(theme.gap)
             .child(cover_wrapper)
             .child(
+                // No `.flex_1()` here: this column must *shrink* (hence `min_w(0)`,
+                // already on `title`/`subtitle` themselves) when the row is tight, but
+                // must not *grow* to soak up every pixel of this zone's own `flex_1`
+                // width when there is slack — growing is what put empty space between
+                // the title and the favorite heart, leaving the heart flush against the
+                // transport zone's shuffle button instead of next to the title it
+                // belongs with.
                 div()
                     .flex()
                     .flex_col()
                     .min_w(px(0.0))
-                    .flex_1()
                     .child(title)
                     .child(subtitle),
             )
