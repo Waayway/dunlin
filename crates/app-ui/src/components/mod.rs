@@ -5,7 +5,6 @@ pub mod dialogs;
 pub mod favorites;
 pub mod icon;
 pub mod links;
-pub mod menu_placement;
 pub mod player_bar;
 pub mod sidebar;
 pub mod status;

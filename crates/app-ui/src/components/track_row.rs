@@ -264,9 +264,9 @@ impl AppShell {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_menu(right_click_target.clone(), event.position, cx);
+                    this.open_menu(right_click_target.clone(), event.position, window, cx);
                 }),
             )
     }

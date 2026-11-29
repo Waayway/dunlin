@@ -1,13 +1,13 @@
 use std::time::Duration;
 
 use app_core::Playlist;
+use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{
-    AnyElement, ClipboardItem, Context, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
-    SharedString, Styled, Window, anchored, deferred, div, prelude::*, px,
+    AnyElement, ClipboardItem, Context, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels,
+    Point, SharedString, Styled, Window, anchored, deferred, div, prelude::*, px,
 };
 
 use crate::app::AppShell;
-use crate::components::menu_placement::menu_max_height;
 use crate::loadable::Loadable;
 use crate::menu_state::{self, MenuAction, MenuTarget};
 use crate::nav::NavAction;
@@ -23,13 +23,19 @@ const MENU_MARGIN: Pixels = px(8.0);
 /// queue" menu row, once the menu itself has already closed.
 const QUEUE_CONFIRMATION_DURATION: Duration = Duration::from_secs(2);
 
-/// An open context menu: what it acts on, where it was opened, and whether the "Add to
-/// playlist" submenu has been expanded in place (a nested popup would need anchored
-/// overlays; expanding the same panel is both simpler and easier to hit).
+/// An open context menu: the kit's own `PopupMenu` (built once, by `open_menu`, so its
+/// submenu stays open across a re-render) and where it was clicked open.
+///
+/// `PopupMenu` is gpui-kit's — not its `ContextMenu` wrapper, which only opens on a
+/// right-click or long-press: this app also opens the identical menu from the "..."
+/// button's left click, which the kit has no trigger for, so the position-and-overlay
+/// plumbing below (`anchored()`/`deferred()`, also what `ContextMenu` uses internally)
+/// stays ours. Everything else — rows, hover, the "Add to playlist" submenu and its
+/// scrolling, staying inside the window — is the kit's.
 pub(crate) struct OpenMenu {
     pub(crate) target: MenuTarget,
+    pub(crate) popup: Entity<PopupMenu>,
     pub(crate) position: Point<Pixels>,
-    pub(crate) playlists_open: bool,
 }
 
 impl AppShell {
@@ -37,12 +43,46 @@ impl AppShell {
         &mut self,
         target: MenuTarget,
         position: Point<Pixels>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let shell = cx.entity();
+        let is_favorite = self.is_favorite_target(&target);
+        let items = menu_state::items(&target, is_favorite);
+        let heading = menu_state::title(&target);
+        let playlists: Vec<Playlist> = match &self.playlists {
+            Loadable::Ready(playlists) => playlists.clone(),
+            _ => Vec::new(),
+        };
+
+        let popup = PopupMenu::build(window, cx, move |mut menu, window, cx| {
+            menu = menu.label(heading).separator();
+            for item in items {
+                let action = item.action;
+                if action == MenuAction::ShowPlaylists {
+                    let shell = shell.clone();
+                    let playlists = playlists.clone();
+                    menu = menu.submenu(item.label, window, cx, move |mut submenu, _, _| {
+                        submenu = submenu.scrollable(true).item(new_playlist_item(&shell));
+                        if playlists.is_empty() {
+                            submenu = submenu.label("No playlists yet.");
+                        }
+                        for playlist in &playlists {
+                            submenu = submenu.item(playlist_item(&shell, playlist));
+                        }
+                        submenu
+                    });
+                } else {
+                    menu = menu.item(menu_item(&shell, item.label, action));
+                }
+            }
+            menu
+        });
+
         self.menu = Some(OpenMenu {
             target,
+            popup,
             position,
-            playlists_open: false,
         });
         cx.notify();
     }
@@ -70,79 +110,20 @@ impl AppShell {
             .hover(|row| row.text_color(theme.text))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_menu(target.clone(), event.position, cx);
+                    this.open_menu(target.clone(), event.position, window, cx);
                 }),
             )
             .child("⋯")
     }
 
-    /// The popup itself, rendered last in the shell so it sits above the page, with a
-    /// transparent full-window backdrop that closes it on any outside click.
-    ///
-    /// Position-aware via gpui's own `anchored()`/`deferred()`: `anchored()` measures
-    /// the panel's *real*, laid-out size (not an estimate — an earlier version of this
-    /// estimated the height from the row count, which undercounted and still let the
-    /// bottom row run off the window) and `snap_to_window_with_margin` slides it back
-    /// inside the window — left off the right edge, up off the bottom edge — keeping
-    /// `MENU_MARGIN` to spare. `deferred` paints it after the rest of the frame, as an
-    /// overlay, with a priority so it sits above ordinary content. `max_h` plus
-    /// `overflow_y_scroll` cap a panel taller than the window (many playlists in the
-    /// submenu) *before* `anchored` ever measures it, so the capped — not the natural —
-    /// height is what gets positioned and nothing is ever asked to place a box taller
-    /// than the space it is given.
-    pub(crate) fn render_context_menu(
-        &mut self,
-        theme: &Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    /// Positions the open menu's `PopupMenu` (its own content, rows and submenu are the
+    /// kit's) and renders it last in the shell, above the page, with a transparent
+    /// full-window backdrop that closes it on any outside click.
+    pub(crate) fn render_context_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
-        let (target, anchor, playlists_open) =
-            (menu.target.clone(), menu.position, menu.playlists_open);
-        let heading = menu_state::title(&target);
-        let rows: Vec<AnyElement> = if playlists_open {
-            self.playlist_rows(theme, cx)
-        } else {
-            menu_state::items(&target, self.is_favorite_target(&target))
-                .into_iter()
-                .enumerate()
-                .map(|(index, item)| {
-                    self.menu_row(
-                        theme,
-                        &format!("item-{index}"),
-                        &item.label,
-                        item.action,
-                        cx,
-                    )
-                    .into_any_element()
-                })
-                .collect()
-        };
-
-        let max_height = menu_max_height(window.viewport_size(), MENU_MARGIN);
-
-        let panel = div()
-            .id("context-menu")
-            .w(MENU_WIDTH)
-            .max_h(max_height)
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(theme.gap_small)
-            .p(theme.gap_small)
-            .rounded(theme.radius)
-            .bg(theme.surface)
-            .border_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .px(theme.gap_small)
-                    .text_color(theme.text_muted)
-                    .child(heading),
-            )
-            .children(rows);
+        let (popup, anchor) = (menu.popup.clone(), menu.position);
 
         Some(
             div()
@@ -164,121 +145,12 @@ impl AppShell {
                         anchored()
                             .position(anchor)
                             .snap_to_window_with_margin(MENU_MARGIN)
-                            .child(panel),
+                            .child(div().w(MENU_WIDTH).child(popup)),
                     )
                     .with_priority(1),
                 )
                 .into_any_element(),
         )
-    }
-
-    /// The "Add to playlist" submenu: the user's own playlists (the same list the
-    /// sidebar shows, from `self.playlists`) plus "New playlist…". Rendered inside the
-    /// same positioned panel as the top-level menu rather than a second overlay — so it
-    /// is kept inside the window edges by the very same `anchored()` placement, re-run
-    /// against this view's own (possibly taller or shorter) row count.
-    fn playlist_rows(&mut self, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let playlists: Vec<Playlist> = match &self.playlists {
-            Loadable::Ready(playlists) => playlists.clone(),
-            _ => Vec::new(),
-        };
-        let mut rows = vec![
-            self.menu_row(
-                theme,
-                "new-playlist",
-                "New playlist…",
-                MenuAction::NewPlaylist,
-                cx,
-            )
-            .into_any_element(),
-        ];
-        if playlists.is_empty() {
-            rows.push(
-                div()
-                    .px(theme.gap_small)
-                    .text_color(theme.text_muted)
-                    .child("No playlists yet.")
-                    .into_any_element(),
-            );
-        }
-        for playlist in playlists {
-            rows.push(self.playlist_menu_row(theme, &playlist, cx));
-        }
-        rows
-    }
-
-    /// An "Add to playlist" submenu row: a small cover plus the name, unlike the
-    /// plain-text `menu_row` every other menu entry uses.
-    fn playlist_menu_row(
-        &mut self,
-        theme: &Theme,
-        playlist: &Playlist,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let cover = self.playlist_cover(theme, playlist, theme.small_cover_size, None, cx);
-        let action = MenuAction::AddToPlaylist(playlist.id.clone());
-        div()
-            .id(SharedString::from(format!(
-                "menu-row-add-to-{}",
-                playlist.id
-            )))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme.gap_small)
-            .px(theme.gap_small)
-            .py(theme.gap_small)
-            .rounded(theme.radius_small)
-            .cursor_pointer()
-            .text_color(theme.text)
-            .hover(|row| row.bg(theme.surface_hover))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _event, _window, cx| {
-                    cx.stop_propagation();
-                    this.apply_menu_action(action.clone(), cx);
-                }),
-            )
-            // `flex_shrink_0` keeps the cover at its real size — without it, a long
-            // playlist name's unconstrained text starves the fixed-size cover down to
-            // nothing in the same flex row (confirmed empirically: a long name made the
-            // cover disappear entirely). The name truncates instead of overflowing the
-            // menu's fixed width, same as the sidebar's own long-name fix.
-            .child(div().flex_shrink_0().child(cover))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .truncate()
-                    .child(SharedString::from(playlist.name.clone())),
-            )
-            .into_any_element()
-    }
-
-    fn menu_row(
-        &mut self,
-        theme: &Theme,
-        key: &str,
-        label: &str,
-        action: MenuAction,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        div()
-            .id(SharedString::from(format!("menu-row-{key}")))
-            .px(theme.gap_small)
-            .py(theme.gap_small)
-            .rounded(theme.radius_small)
-            .cursor_pointer()
-            .text_color(theme.text)
-            .hover(|row| row.bg(theme.surface_hover))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _event, _window, cx| {
-                    cx.stop_propagation();
-                    this.apply_menu_action(action.clone(), cx);
-                }),
-            )
-            .child(SharedString::from(label.to_string()))
     }
 
     /// Shows "Added to queue" for `QUEUE_CONFIRMATION_DURATION`, then clears itself —
@@ -343,13 +215,7 @@ impl AppShell {
         let target = menu.target.clone();
         let tracks = menu_state::tracks_of(&target);
         match action {
-            MenuAction::ShowPlaylists => {
-                if let Some(menu) = self.menu.as_mut() {
-                    menu.playlists_open = true;
-                }
-                cx.notify();
-                return;
-            }
+            MenuAction::ShowPlaylists => return,
             MenuAction::PlayNext => {
                 self.dispatch_enqueue(tracks, true, cx);
                 self.show_queue_confirmation(cx);
@@ -379,4 +245,33 @@ impl AppShell {
         }
         self.close_menu(cx);
     }
+}
+
+/// A plain row that runs `action` on `shell` and closes the menu.
+fn menu_item(
+    shell: &Entity<AppShell>,
+    label: impl Into<SharedString>,
+    action: MenuAction,
+) -> PopupMenuItem {
+    let shell = shell.clone();
+    PopupMenuItem::new(label).on_click(move |_event, _window, cx| {
+        shell.update(cx, |shell, cx| shell.apply_menu_action(action.clone(), cx));
+    })
+}
+
+/// The "Add to playlist" submenu's first row, opening the new-playlist dialog with
+/// this menu's tracks (`apply_menu_action`'s `NewPlaylist` arm reads them back off
+/// `self.menu`, same as every other row).
+fn new_playlist_item(shell: &Entity<AppShell>) -> PopupMenuItem {
+    menu_item(shell, "New playlist…", MenuAction::NewPlaylist)
+}
+
+/// An "Add to playlist" submenu row: a small cover plus the name, unlike the plain-text
+/// `menu_item` every other menu entry uses.
+fn playlist_item(shell: &Entity<AppShell>, playlist: &Playlist) -> PopupMenuItem {
+    menu_item(
+        shell,
+        playlist.name.clone(),
+        MenuAction::AddToPlaylist(playlist.id.clone()),
+    )
 }

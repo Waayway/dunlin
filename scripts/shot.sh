@@ -348,12 +348,13 @@ case "$page" in
     sleep 1
     ;;
   playlist-submenu)
-    # As track-menu, then pick "Add to playlist…" (the third row of the menu).
+    # As track-menu, then hover "Add to playlist…" (the third row of the menu): the
+    # kit's PopupMenu opens a submenu on hover, like a native menu, not on click.
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 578 396 click 1
+    DISPLAY="$display" xdotool mousemove --sync 600 355
     sleep 1
     ;;
   context-menu-bottom)
@@ -374,14 +375,15 @@ case "$page" in
     sleep 1
     ;;
   playlist-submenu-bottom)
-    # As context-menu-bottom, then open "Add to playlist…" (the third row): with
+    # As context-menu-bottom, then hover "Add to playlist…" (the third row): with
     # --fake-many-playlists this is 30 rows deep, well past the shortened window's
-    # height, so it has to scroll inside the viewport rather than overflow it.
+    # height, so it has to scroll inside the viewport rather than overflow it. The
+    # kit's PopupMenu opens a submenu on hover, not on click.
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 442 click 3
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 700 490 click 1
+    DISPLAY="$display" xdotool mousemove --sync 650 547
     sleep 1
     ;;
   new-playlist)
