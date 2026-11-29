@@ -53,6 +53,8 @@ impl MprisSnapshot {
     /// Maps a player snapshot to what MPRIS clients should see. With no current track the
     /// status is `Stopped` and every `Can*` is false, which is what the spec asks for.
     pub fn from_state(state: &PlayerState, art: &dyn ArtUrlSource) -> Self {
+        // The spec's `Volume` is the linear multiplier, which is what `PlayerState`
+        // holds — the slider's dB position never leaves the UI (`app_core::volume`).
         let volume = f64::from(state.volume.clamp(0.0, 1.0));
         let Some(track) = state.current_track() else {
             return Self {

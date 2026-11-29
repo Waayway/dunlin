@@ -22,6 +22,7 @@ mod queue_persist;
 mod settings_action;
 mod settings_watch;
 pub mod theme;
+mod volume_action;
 mod window_title;
 
 pub use app::AppShell;

@@ -36,6 +36,10 @@ pub struct Settings {
     pub output_rate_policy: OutputRatePolicy,
     pub replay_gain: ReplayGainMode,
     pub replay_gain_pre_amp_db: f32,
+    /// The volume **slider position** (`0.0..=1.0`), not a gain and not a percentage:
+    /// the slider is a dB curve (`app_core::volume`), and persisting the position is
+    /// what keeps the saved setting meaningful if that curve is ever retuned. 0 is mute.
+    pub volume: f32,
 
     // Appearance
     pub theme: ThemeChoice,
@@ -70,6 +74,7 @@ impl Default for Settings {
             output_rate_policy: OutputRatePolicy::default(),
             replay_gain: ReplayGainMode::default(),
             replay_gain_pre_amp_db: 0.0,
+            volume: app_core::volume::DEFAULT_POSITION,
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
             restore_queue: true,
@@ -86,6 +91,14 @@ impl Settings {
     /// load and on every change.
     pub fn sanitized(mut self) -> Self {
         self.replay_gain_pre_amp_db = clamp_pre_amp_db(self.replay_gain_pre_amp_db);
+        // A NaN volume is the one field where "clamp to the safe end" is wrong: silence
+        // on startup reads as "the app is broken". A hand-edited 400 % is still clamped
+        // down to unity, though — nothing may amplify.
+        self.volume = if self.volume.is_nan() {
+            app_core::volume::DEFAULT_POSITION
+        } else {
+            app_core::volume::clamp_position(self.volume)
+        };
         let smallest = IMAGE_CACHE_MB_CHOICES[0];
         let largest = IMAGE_CACHE_MB_CHOICES[IMAGE_CACHE_MB_CHOICES.len() - 1];
         self.image_cache_mb = self.image_cache_mb.clamp(smallest, largest);
@@ -134,6 +147,29 @@ mod tests {
         assert!(settings.restore_queue);
         assert_eq!(settings.theme, ThemeChoice::System);
         assert_eq!(settings.now_playing_tab, NowPlayingTab::Lyrics);
+        // Position 0.7 on the dB curve: -18 dB, the fresh-install volume.
+        assert_eq!(settings.volume, 0.7);
+        assert_eq!(app_core::volume_label(settings.volume), "-18 dB");
+    }
+
+    #[test]
+    fn an_out_of_range_or_broken_volume_is_made_safe() {
+        let clamped = |volume| {
+            Settings {
+                volume,
+                ..Settings::default()
+            }
+            .sanitized()
+            .volume
+        };
+        assert_eq!(clamped(4.0), 1.0, "nothing may amplify above unity");
+        assert_eq!(clamped(-1.0), 0.0);
+        assert_eq!(
+            clamped(f32::NAN),
+            app_core::volume::DEFAULT_POSITION,
+            "a broken file must not start the app silent"
+        );
+        assert_eq!(clamped(0.42), 0.42);
     }
 
     #[test]
