@@ -12,7 +12,7 @@ use app_settings::{Settings, SettingsHub};
 use app_ui::{AppAssets, AppShell, Theme, set_theme};
 use audio_engine::sink::CpalSink;
 use clap::Parser;
-use gpui::{App, AppContext, Focusable, WindowOptions};
+use gpui::{App, AppContext, Focusable, TitlebarOptions, WindowOptions, px, size};
 use integrations_control::AppIntegrationsControl;
 use integrations_runtime::IntegrationsRuntime;
 use tokio_bridge::TokioRuntimeBridge;
@@ -418,7 +418,21 @@ fn main() {
             .detach();
 
             let theme_choice = settings.theme;
-            let window = gpui::open_window(WindowOptions::default(), cx, move |window, cx| {
+            let window_options = WindowOptions {
+                titlebar: Some(TitlebarOptions {
+                    title: Some(app_ui::APP_NAME.into()),
+                    ..Default::default()
+                }),
+                // Wayland app_id / X11 WM_CLASS: lower-case, matching the desktop-file
+                // naming convention, so compositor rules (Hyprland window rules, taskbar
+                // grouping) can target this window reliably.
+                app_id: Some("dunlin".to_string()),
+                // Matches the player bar's narrowest responsive breakpoint (5d/6e): below
+                // this the bar itself has nothing further to give up.
+                window_min_size: Some(size(px(900.0), px(600.0))),
+                ..Default::default()
+            };
+            let window = gpui::open_window(window_options, cx, move |window, cx| {
                 let system_appearance = window.appearance();
                 // `--theme` is the screenshot override and wins over everything; otherwise
                 // the saved `ThemeChoice` decides, falling back to the desktop's own

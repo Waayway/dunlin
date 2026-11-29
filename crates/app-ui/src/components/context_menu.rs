@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
+use crate::components::tooltip::simple_tooltip;
 use crate::loadable::Loadable;
 use crate::menu_state::{self, MenuAction, MenuTarget};
 use crate::nav::NavAction;
@@ -45,14 +46,14 @@ impl AppShell {
         let shell = cx.entity();
         let is_favorite = self.is_favorite_target(&target);
         let items = menu_state::items(&target, is_favorite);
-        let heading = menu_state::title(&target);
+        let heading = SharedString::from(menu_state::title(&target));
         let playlists: Vec<Playlist> = match &self.playlists {
             Loadable::Ready(playlists) => playlists.clone(),
             _ => Vec::new(),
         };
 
         let popup = PopupMenu::build(window, cx, move |mut menu, window, cx| {
-            menu = menu.label(heading).separator();
+            menu = menu.item(heading_item(heading)).separator();
             for item in items {
                 let action = item.action;
                 if action == MenuAction::ShowPlaylists {
@@ -211,6 +212,42 @@ impl AppShell {
         }
         self.close_menu(cx);
     }
+}
+
+/// Room for the heading text inside `MENU_WIDTH`, after the row's own padding and the
+/// (absent, but still reserved) leading-icon gap the kit's `ElementItem` row budgets for
+/// every row — measured empirically (see `heading_item`'s own doc comment), not derived,
+/// since the kit's row padding is its own, private layout.
+const HEADING_MAX_WIDTH: Pixels = px(200.0);
+
+/// The menu's muted heading row (the track/album/artist/playlist name): one truncated
+/// line with "…" rather than wrapping onto a second line and pushing every row below it
+/// down, with the full name as a tooltip. `PopupMenuItem::label` (what this replaces)
+/// renders its text in a plain, non-shrinking `div()` with no truncation of its own, so
+/// a long name wrapped — this builds the row from `PopupMenuItem::element` instead,
+/// which hands back a real render closure this app can style the same way every other
+/// truncated label in the app already is (`min_w(0)` + `truncate()` + a tooltip).
+///
+/// `flex_1()`/`min_w(0)` alone were not enough here: unlike this app's own flex rows,
+/// the kit's `ElementItem` wraps the render callback in its own `h_flex` that does not
+/// itself shrink to the menu's declared width, so a long heading still overflowed it
+/// (confirmed with a screenshot before adding `max_w`). `max_w(HEADING_MAX_WIDTH)` is a
+/// hard cap that does not depend on the kit's own row sizing, so truncation kicks in
+/// regardless. `.disabled(true)` matches `PopupMenuItem::label`'s own non-interactive
+/// styling (no hover highlight, no click).
+fn heading_item(heading: SharedString) -> PopupMenuItem {
+    PopupMenuItem::element(move |_window, cx| {
+        let theme = *cx.global::<Theme>();
+        div()
+            .id("context-menu-heading")
+            .max_w(HEADING_MAX_WIDTH)
+            .min_w(px(0.0))
+            .truncate()
+            .text_color(theme.text_muted)
+            .child(heading.clone())
+            .tooltip(simple_tooltip(heading.clone()))
+    })
+    .disabled(true)
 }
 
 /// A plain row that runs `action` on `shell` and closes the menu.

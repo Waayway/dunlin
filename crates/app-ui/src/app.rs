@@ -112,6 +112,9 @@ pub struct AppShell {
     pub(crate) integration_busy: Option<IntegrationKind>,
     /// The Last.fm authorisation URL, between "Connect" and "I have authorized".
     pub(crate) lastfm_authorize_url: Option<String>,
+    /// The window title last written with `Window::set_window_title`, so `render` only
+    /// calls it again when the track actually changes rather than on every repaint.
+    pub(crate) window_title_shown: String,
 }
 
 impl AppShell {
@@ -174,6 +177,18 @@ impl AppShell {
             integration_notice: None,
             integration_busy: None,
             lastfm_authorize_url: None,
+            window_title_shown: crate::APP_NAME.to_string(),
+        }
+    }
+
+    /// `Window::set_window_title` is a real platform call (an X11/Wayland round trip),
+    /// so this only makes it when the title actually needs to change — not on every one
+    /// of `render`'s many unrelated repaints (hover, scroll, a timer tick).
+    fn sync_window_title(&mut self, window: &mut Window) {
+        let title = crate::window_title::window_title(self.services.player.state().current_track());
+        if title != self.window_title_shown {
+            window.set_window_title(&title);
+            self.window_title_shown = title;
         }
     }
 
@@ -471,6 +486,7 @@ impl Focusable for AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_window_title(window);
         let theme = *cx.global::<Theme>();
         if !matches!(self.services.session.state(), LoginState::LoggedIn { .. }) {
             return self.render_login(&theme, cx).into_any_element();

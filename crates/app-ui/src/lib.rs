@@ -22,6 +22,7 @@ mod queue_persist;
 mod settings_action;
 mod settings_watch;
 pub mod theme;
+mod window_title;
 
 pub use app::AppShell;
 pub use assets::AppAssets;
