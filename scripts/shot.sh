@@ -54,6 +54,8 @@
 #                 flips up off the bottom edge). Turns on --fake-player-playing itself.
 #   now-playing-menu  the same right-click on the fullscreen Now Playing view's cover.
 #                 Turns on --fake-player-playing and --fake-open-now-playing itself.
+#   player-menu-idle  the same right-click with nothing playing (no player flag at
+#                 all): proves no menu opens, not even an empty one.
 #   new-playlist  opens the new-playlist dialog from the sidebar and types a name.
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
@@ -131,7 +133,7 @@ case "$page" in
     playing | seeking | player-paused | player-shuffle | player-repeat-one | \
     player-muted | collection | queue | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
-    playlist-submenu-bottom | player-menu | now-playing-menu | \
+    playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
     history | \
@@ -141,7 +143,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, now-playing-menu, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -520,13 +522,14 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 650 547
     sleep 1
     ;;
-  player-menu)
+  player-menu | player-menu-idle)
     # Right-click the player bar's now-playing block at the window's bottom-left
     # corner: x=40 is over the 48px cover (the block starts at the bar's 16px padding),
     # y is 20px up from the bottom edge, inside the 64px-tall controls row. No click
     # sequence to get there — --fake-player-playing (set above) already has a track
     # playing. Proves the menu opens for the playing track and flips up off the bottom
-    # edge instead of running past it.
+    # edge instead of running past it. `player-menu-idle` is the very same right-click
+    # with that flag left off: with nothing playing it must open no menu at all.
     DISPLAY="$display" xdotool mousemove --sync 40 $(( window_height - 20 )) click 3
     sleep 1
     # Park the pointer off the block afterwards (clear of the menu, which is about
