@@ -515,11 +515,15 @@ case "$page" in
     # --fake-many-playlists this is 30 rows deep, well past the shortened window's
     # height, so it has to scroll inside the viewport rather than overflow it. The
     # kit's PopupMenu opens a submenu on hover, not on click.
+    #
+    # The third row sits *above* the click here, not below it: a menu with this little
+    # room under the cursor opens upwards (`components/menu_placement.rs`), so its
+    # bottom edge is the click's own y and the rows run up from there.
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 442 click 3
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 650 547
+    DISPLAY="$display" xdotool mousemove --sync 650 311
     sleep 1
     ;;
   player-menu | player-menu-idle)
