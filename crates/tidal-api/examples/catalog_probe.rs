@@ -3,7 +3,17 @@
 //! name and country, the home page's section titles, a search's result counts, and
 //! the first found album's title and track count.
 //!
+//! Also turns on `tidlers`' own request debug flag (`TidalClient::set_debug_mode`),
+//! which writes every raw API response body to `.debug_output_pretty.json` in the
+//! current directory. tidal-api's typed mapping (`crates/tidal-api/src/mapping/*`)
+//! always reports `ai: false` today because none of the `tidlers` 0.6.0 structs it
+//! deserializes into carry TIDAL's "ai"/"isAI" field (see the phase 6h report) — this
+//! is how to check, against a real account, whether TIDAL's live response actually
+//! has the field our typed layer is silently dropping.
+//!
 //! Run with a search term: `cargo run --example catalog_probe -- "artist name"`.
+//! After it finishes, `.debug_output_pretty.json` holds the last response made (the
+//! found album's detail call): `grep -n '"ai"\|"isAI"' .debug_output_pretty.json`.
 
 use std::sync::Arc;
 
@@ -36,6 +46,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let catalog = TidalCatalog::new(session.handle());
 
+    let handle = session.handle();
+    let mut debug_client = handle.snapshot();
+    debug_client.set_debug_mode(true);
+    handle.replace(debug_client);
+
     let sections = catalog
         .home()
         .await
@@ -67,6 +82,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 detail.album.title,
                 detail.tracks.len()
             );
+            match std::fs::read_to_string(".debug_output_pretty.json") {
+                Ok(raw) => {
+                    let has_ai_field = raw.contains("\"ai\"") || raw.contains("\"isAI\"");
+                    println!(
+                        "Raw album response written to .debug_output_pretty.json ({} bytes); contains an \"ai\"/\"isAI\" field: {has_ai_field}",
+                        raw.len()
+                    );
+                }
+                Err(err) => {
+                    println!("Could not read .debug_output_pretty.json: {err}");
+                }
+            }
         }
         None => println!("No albums in the search results to probe album() with."),
     }
