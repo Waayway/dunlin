@@ -28,6 +28,7 @@ pollster = "0.4"
 tidal-api = { path = "../tidal-api" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 tempfile = "3"

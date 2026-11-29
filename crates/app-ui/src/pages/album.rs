@@ -48,6 +48,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let tracks = detail.tracks.clone();
+        tracing::debug!(target: "app_ui::render", page = "album", rows = tracks.len());
         let context = app_core::PlayContext::Album(detail.album.id.clone());
         // The disc-number prefix ("1-3") only earns its place once the album actually
         // has more than one disc; a single-disc album just shows the track number.

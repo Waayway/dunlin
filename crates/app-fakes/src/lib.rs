@@ -19,7 +19,9 @@ use std::sync::Arc;
 use app_core::{LoginState, Services};
 
 pub use catalog::FakeCatalog;
-pub use data::{build_albums, build_artists, build_playlists, build_tracks};
+pub use data::{
+    build_albums, build_artists, build_playlists, build_tracks, set_long_playlist_track_count,
+};
 pub use history::fake_history;
 pub use image_loader::image_loader;
 pub use integrations::{FakeIntegrations, FakeIntegrationsState};

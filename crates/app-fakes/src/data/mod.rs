@@ -5,7 +5,7 @@ mod tracks;
 
 pub use albums::build_albums;
 pub use artists::build_artists;
-pub use playlists::{build_many_playlists, build_playlists};
+pub use playlists::{build_many_playlists, build_playlists, set_long_playlist_track_count};
 pub use tracks::build_tracks;
 
 #[cfg(test)]

@@ -61,6 +61,7 @@ impl AppShell {
         );
 
         let tracks = detail.tracks.clone();
+        tracing::debug!(target: "app_ui::render", page = "playlist", rows = tracks.len());
         let context = PlayContext::Playlist(detail.playlist.id.clone());
         let mut track_rows = Vec::new();
         for (index, track) in tracks.iter().enumerate() {

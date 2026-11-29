@@ -70,6 +70,11 @@ struct Cli {
     /// real desktop appearance setting to follow.
     #[arg(long, value_name = "NAME", default_value = "system")]
     theme: ThemeArg,
+    /// Fakes only, hidden: resize the "Current obsessions" fixture playlist to this
+    /// many tracks, for measuring scrollbar/virtual-list performance at a chosen row
+    /// count (`RUST_LOG=app_ui=debug` logs each page render's build time and row count).
+    #[arg(long, value_name = "N", hide = true)]
+    fake_tracks: Option<usize>,
 }
 
 /// The three states of `--fake-integration-state`, mapped onto `app-fakes`.
@@ -329,6 +334,12 @@ fn restore_saved_queue(services: &Services, settings: &SettingsHub) {
 }
 
 fn main() {
+    // `RUST_LOG=app_ui=debug` (or `trace`/`warn`/off by default) turns on the render
+    // timing log `app_ui::app` emits per page render — see `AppShell::render_content`.
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
+
     let cli = Cli::parse();
 
     let theme_arg = cli.theme;
@@ -351,6 +362,9 @@ fn main() {
             let settings = settings_hub.current();
 
             let (mut services, bridge) = if cli.fake {
+                if let Some(count) = cli.fake_tracks {
+                    app_fakes::set_long_playlist_track_count(count);
+                }
                 let state = cli
                     .fake_login_state
                     .as_deref()

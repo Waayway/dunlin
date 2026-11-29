@@ -432,13 +432,21 @@ impl AppShell {
 
     /// `window` is only here for the lyrics panel, which asks for the next animation
     /// frame while its auto-scroll is still easing.
+    ///
+    /// Times the whole page element tree build (`RUST_LOG=app_ui=debug`): this runs on
+    /// every repaint the route causes, including the player bar's once-a-second
+    /// position tick (`player_watch.rs` notifies the whole shell, not just the bar), so
+    /// a page that builds every row unconditionally shows up here as a per-tick cost
+    /// that scales with the row count rather than with what is actually visible.
     fn render_content(
         &mut self,
         theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        match self.route().clone() {
+        let route = self.route().clone();
+        let started = std::time::Instant::now();
+        let element = match route.clone() {
             Route::Home => self.render_home(theme, cx).into_any_element(),
             Route::Search => self.render_search(theme, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, cx).into_any_element(),
@@ -449,7 +457,14 @@ impl AppShell {
             Route::Album(_) => self.render_album(theme, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
             Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),
-        }
+        };
+        tracing::debug!(
+            target: "app_ui::render",
+            ?route,
+            elapsed_us = started.elapsed().as_micros(),
+            "built page content element tree"
+        );
+        element
     }
 }
 

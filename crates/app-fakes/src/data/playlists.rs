@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use app_core::{ImageId, ImageSource, Playlist, PlaylistId, TrackId};
 
 /// Whether a fixture playlist carries its own cover, a custom image URL, or neither
@@ -134,13 +136,29 @@ pub fn build_playlists() -> Vec<Playlist> {
     playlists
 }
 
-/// A single playlist long enough to show both 2- and 3-digit row positions (the
-/// owner's real "Current obsessions" playlist had 103 tracks) — cycles through the 40
-/// fixture tracks so every id still resolves to a real track.
+/// Default length of the "Current obsessions" fixture playlist: long enough to show
+/// both 2- and 3-digit row positions (the owner's real playlist had 103 tracks).
+const DEFAULT_LONG_PLAYLIST_TRACK_COUNT: usize = 103;
+
+/// Overridden by `set_long_playlist_track_count` (`dunlin --fake-tracks N`), for
+/// measuring scrollbar/virtual-list performance at a chosen row count.
+static LONG_PLAYLIST_TRACK_COUNT: AtomicUsize = AtomicUsize::new(DEFAULT_LONG_PLAYLIST_TRACK_COUNT);
+
+/// Resizes the "Current obsessions" fixture playlist for the rest of the process —
+/// `dunlin --fake-tracks N` calls this once, before the fake services are built, so a
+/// screenshot or measurement run can ask for a 100/500/2000-track playlist without a
+/// real TIDAL account. Not a `Services`/`Sim` field: like `DUNLIN_FAKE_MANY_PLAYLISTS`,
+/// this is a test/screenshot-only knob, not something the real app ever varies.
+pub fn set_long_playlist_track_count(count: usize) {
+    LONG_PLAYLIST_TRACK_COUNT.store(count, Ordering::Relaxed);
+}
+
+/// Cycles through the 40 fixture tracks so every id still resolves to a real track,
+/// however long the playlist is asked to be.
 fn build_long_playlist() -> Playlist {
-    const TRACK_COUNT: usize = 103;
+    let track_count = LONG_PLAYLIST_TRACK_COUNT.load(Ordering::Relaxed);
     let base_ids: Vec<&str> = super::tracks::fixture_track_ids();
-    let track_ids: Vec<TrackId> = (0..TRACK_COUNT)
+    let track_ids: Vec<TrackId> = (0..track_count)
         .map(|i| TrackId::new(base_ids[i % base_ids.len()]))
         .collect();
     Playlist {
@@ -151,7 +169,7 @@ fn build_long_playlist() -> Playlist {
             "playlist-current-obsessions-0000-0000-0000-000000000000",
         ))),
         creator: Some("Fake User".to_string()),
-        track_count: TRACK_COUNT as u32,
+        track_count: track_count as u32,
         description: None,
     }
 }
