@@ -1,4 +1,7 @@
-use gpui::{Context, FontWeight, IntoElement, Pixels, SharedString, Styled, div, prelude::*};
+use gpui::{
+    Context, FontWeight, IntoElement, MouseButton, MouseDownEvent, Pixels, SharedString, Styled,
+    div, prelude::*,
+};
 
 use crate::app::AppShell;
 use crate::components::badges::{ai_badge, quality_badge};
@@ -10,6 +13,12 @@ impl AppShell {
     /// The view's left column: the big cover, then title (links to the album), artist
     /// (links to the artist), the album name, the quality pill and the favorite heart —
     /// exactly the brief's list, in the brief's order.
+    ///
+    /// Right-clicking this block opens the playing track's context menu, the same one
+    /// the player bar's now-playing zone and every track row open
+    /// (`open_current_track_menu`). Only this column carries the handler, so the right
+    /// panel beside it is untouched: the lyrics lines keep their click-to-seek, and the
+    /// Queue tab's rows keep their own per-track menu.
     pub(crate) fn now_playing_left(
         &mut self,
         theme: &Theme,
@@ -78,6 +87,7 @@ impl AppShell {
             .children(favorite);
 
         div()
+            .id("now-playing-left")
             .flex()
             .flex_col()
             .items_center()
@@ -89,6 +99,13 @@ impl AppShell {
             .justify_center()
             .flex_shrink_0()
             .gap(theme.gap)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_current_track_menu(event.position, window, cx);
+                }),
+            )
             .child(cover_wrapper)
             .child(title)
             .child(meta_row)
