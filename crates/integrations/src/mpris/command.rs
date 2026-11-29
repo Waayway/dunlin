@@ -97,6 +97,10 @@ pub fn plan(command: &MprisCommand, state: &PlayerState) -> Vec<PlayerAction> {
             track_path: path,
             micros,
         } => plan_set_position(path, *micros, state),
+        // MPRIS's `Volume` is a **linear** multiplier 0..1 by spec, and that is exactly
+        // what `Player::set_volume` takes, so this stays a plain clamp: the dB curve
+        // belongs to our own slider (`app_core::volume`) and converting here would
+        // silently halve what every other MPRIS client asks for.
         MprisCommand::SetVolume(volume) => {
             vec![PlayerAction::SetVolume(volume.clamp(0.0, 1.0) as f32)]
         }
@@ -343,11 +347,19 @@ mod tests {
     }
 
     #[test]
-    fn set_volume_clamps_to_the_unit_range() {
+    fn set_volume_clamps_to_the_unit_range_and_stays_linear() {
         let state = playing_at(0, 0);
+        // 0.4 goes through as 0.4: a linear gain in, a linear gain out, no dB curve.
+        // (Our own slider would send 0.4 as -36 dB, i.e. gain 0.0158 — not this path.)
         assert_eq!(
             plan(&MprisCommand::SetVolume(0.4), &state),
             vec![PlayerAction::SetVolume(0.4)]
+        );
+        assert_ne!(
+            plan(&MprisCommand::SetVolume(0.4), &state),
+            vec![PlayerAction::SetVolume(app_core::volume::position_to_gain(
+                0.4
+            ))]
         );
         assert_eq!(
             plan(&MprisCommand::SetVolume(9.0), &state),

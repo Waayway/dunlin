@@ -123,6 +123,15 @@ pub struct AppShell {
     /// The background colour computed per cover file path (`pages::now_playing::color`),
     /// cached the same way `cover_cache` caches a decoded cover's local path.
     pub(crate) now_playing_color_cache: HashMap<PathBuf, Loadable<Rgba>>,
+    /// The volume slider's own focus, so Up/Down (and Shift+Up/Down) reach it without
+    /// taking the arrow keys away from the seek shortcuts on the rest of the shell.
+    pub(crate) volume_focus: FocusHandle,
+    /// Where the slider was before the mute button silenced it, so unmuting goes back
+    /// there (`volume_action::toggle_mute`). Session-only: what gets persisted is the
+    /// position itself, and a muted app that remembers being muted is a support ticket.
+    pub(crate) volume_before_mute: Option<f32>,
+    /// Bumped per volume change so only the newest debounced settings commit lands.
+    pub(crate) volume_commit_generation: u64,
 }
 
 impl AppShell {
@@ -189,6 +198,9 @@ impl AppShell {
             window_title_shown: crate::APP_NAME.to_string(),
             now_playing_panel_hidden: false,
             now_playing_color_cache: HashMap::new(),
+            volume_focus: cx.focus_handle(),
+            volume_before_mute: None,
+            volume_commit_generation: 0,
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);

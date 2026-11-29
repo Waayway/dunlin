@@ -21,7 +21,14 @@ use crate::settings::Settings;
 ///   reshaping — `#[serde(default)]` already gives a file from any earlier version
 ///   the current default ([`app_settings::NowPlayingTab::Lyrics`](crate::NowPlayingTab))
 ///   — so there is no `upgrade_3_to_4`, only the version bump itself.
-pub const CURRENT_VERSION: u32 = 4;
+/// - **5** — today: `volume` exists, the volume slider's **position** on the dB curve
+///   (`app_core::volume`). No earlier version persisted a volume at all — every run
+///   started at unity gain — so there is no old linear value to convert and no
+///   `upgrade_4_to_5`: a file from any earlier version gets
+///   `app_core::volume::DEFAULT_POSITION` (0.7, i.e. -18 dB) from `#[serde(default)]`.
+///   Had a gain been stored, this is where it would have been turned into the equivalent
+///   position with `gain_to_position`, to keep the level the user had.
+pub const CURRENT_VERSION: u32 = 5;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -227,6 +234,37 @@ mod tests {
             crate::now_playing_tab::NowPlayingTab::Lyrics
         );
         assert_eq!(settings.version, CURRENT_VERSION);
+    }
+
+    #[test]
+    fn a_file_from_before_the_db_slider_gets_the_default_volume() {
+        // Nothing before v5 stored a volume, so there is no level to keep: an old file
+        // lands on the fresh-install position (-18 dB), not on silence and not on unity.
+        for text in [
+            r#"{"version": 4, "quality": "high"}"#,
+            r#"{"version": 1, "replay_gain": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert_eq!(
+                settings.volume,
+                app_core::volume::DEFAULT_POSITION,
+                "{text}"
+            );
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v5_file_keeps_the_position_it_stored() {
+        let settings = parse(r#"{"version": 5, "volume": 0.25}"#).unwrap();
+        assert_eq!(settings.volume, 0.25);
+        assert_eq!(app_core::volume_label(settings.volume), "-45 dB");
+        // Mute survives a restart as mute, not as "forgot to save".
+        assert_eq!(
+            parse(r#"{"version": 5, "volume": 0.0}"#).unwrap().volume,
+            0.0
+        );
     }
 
     #[test]

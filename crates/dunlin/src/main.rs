@@ -95,6 +95,11 @@ struct Cli {
     /// count (`RUST_LOG=app_ui=debug` logs each page render's build time and row count).
     #[arg(long, value_name = "N", hide = true)]
     fake_tracks: Option<usize>,
+    /// Fakes only, hidden: start at this volume **slider position** (0.0 = mute, 1.0 =
+    /// 0 dB), for screenshotting the readout's states (`0` = Mute, `0.25` = -45 dB,
+    /// `0.7` = -18 dB, `1` = 0 dB) without dragging a slider on a headless display.
+    #[arg(long, value_name = "P", hide = true)]
+    fake_volume: Option<f32>,
 }
 
 /// The three states of `--fake-integration-state`, mapped onto `app-fakes`.
@@ -445,6 +450,15 @@ fn main() {
                 let bridge = Arc::new(TokioRuntimeBridge::start());
                 (real_services(Arc::clone(&bridge), &settings), Some(bridge))
             };
+            // The saved volume is a slider **position** on the dB curve; the player (and
+            // the engine, and MPRIS) speak linear gain, so it is converted here, once,
+            // before anything can play. `--fake-volume` overrides it for screenshots.
+            let start_position = cli.fake_volume.unwrap_or(settings.volume).clamp(0.0, 1.0);
+            let _ = pollster::block_on(
+                services
+                    .player
+                    .set_volume(app_core::volume::position_to_gain(start_position)),
+            );
             start_history_recorder(&services);
             restore_saved_queue(&services, &settings_hub);
 

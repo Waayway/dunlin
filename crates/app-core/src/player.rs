@@ -31,6 +31,12 @@ pub struct PlayerState {
     pub current_user_track: Option<Track>,
     pub status: PlaybackStatus,
     pub position: TrackDuration,
+    /// The **linear amplitude gain** the engine is applying, `0.0..=1.0` — never a
+    /// slider position and never a percentage. The volume *slider* is logarithmic and
+    /// speaks a position instead; the player bar converts with
+    /// [`crate::volume::gain_to_position`] on the way out and
+    /// [`crate::volume::position_to_gain`] on the way in. MPRIS's `Volume` property is
+    /// this same linear number by spec, so that boundary passes it through unchanged.
     pub volume: f32,
     pub quality: Quality,
     /// The real format of what is currently playing (from the engine's decode), not the
@@ -132,6 +138,9 @@ pub trait Player: Send + Sync {
     fn next(&self) -> BoxFuture<'_, Result<(), CoreError>>;
     fn previous(&self) -> BoxFuture<'_, Result<(), CoreError>>;
     fn seek(&self, position: TrackDuration) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// `volume` is a **linear amplitude gain** (`0.0..=1.0`), the multiplier the engine
+    /// applies — not a slider position. See [`PlayerState::volume`] and
+    /// [`crate::volume`]: the curve lives in the UI, the trait stays linear.
     fn set_volume(&self, volume: f32) -> BoxFuture<'_, Result<(), CoreError>>;
 
     /// Inserts `tracks` at the **front** of the user queue, so they play right after

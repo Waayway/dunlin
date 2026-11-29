@@ -1,5 +1,7 @@
+use app_core::volume::{gain_to_position, nudge_position, position_to_gain};
 use app_core::{
     AlbumId, ArtistId, ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration, TrackId,
+    volume_label,
 };
 
 use gpui::assets::IconName;
@@ -26,7 +28,12 @@ pub struct PlayerBarViewModel {
     pub position_label: String,
     pub duration_label: String,
     pub progress_fraction: f32,
-    pub volume_percent: u8,
+    /// Where the volume slider sits, `0.0..=1.0` — converted from the player's linear
+    /// `PlayerState::volume` gain by `app_core::volume::gain_to_position`. The slider
+    /// and the persisted setting speak this; nothing below the UI does.
+    pub volume_position: f32,
+    /// The always-visible readout next to the slider: `Mute`, `-18 dB`, `0 dB`.
+    pub volume_label: String,
     pub quality_label: String,
     pub buffering: bool,
     pub error: Option<String>,
@@ -48,20 +55,28 @@ impl PlayerBarViewModel {
     }
 
     /// Mute, then three audible tiers by Lucide's own convention: no sound-wave arcs,
-    /// one, two — matched here to thirds of the 0-100 range (`<0.34`, `<0.67` of the
-    /// brief, in whole percentage points).
+    /// one, two — by thirds of the **slider position** (`<0.34`, `<0.67`), so the icon
+    /// matches where the handle is rather than the gain, which spends most of its range
+    /// in the bottom fifth of the slider.
     pub fn volume_icon(&self) -> IconName {
-        match self.volume_percent {
-            0 => IconName::VolumeX,
-            1..=33 => IconName::Volume,
-            34..=66 => IconName::Volume1,
+        match self.volume_position {
+            position if position <= 0.0 => IconName::VolumeX,
+            position if position < 0.34 => IconName::Volume,
+            position if position < 0.67 => IconName::Volume1,
             _ => IconName::Volume2,
         }
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.volume_position <= 0.0
     }
 }
 
 pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
-    let volume_percent = (state.volume * 100.0).round() as u8;
+    // `state.volume` is the engine's linear gain; the slider and the readout are the one
+    // place that turns it back into a position on the dB curve.
+    let volume_position = gain_to_position(state.volume);
+    let volume = (volume_position, volume_label(volume_position));
     let quality_label = quality_label(state);
     let common = (state.buffering, state.error.clone());
     let modes = (state.shuffle, state.repeat, state.remaining_count());
@@ -83,7 +98,8 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
                 position_label: state.position.to_string(),
                 duration_label: track.duration.to_string(),
                 progress_fraction: position as f32 / total as f32,
-                volume_percent,
+                volume_position: volume.0,
+                volume_label: volume.1,
                 quality_label,
                 buffering: common.0,
                 error: common.1,
@@ -106,7 +122,8 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
             position_label: TrackDuration::ZERO.to_string(),
             duration_label: TrackDuration::ZERO.to_string(),
             progress_fraction: 0.0,
-            volume_percent,
+            volume_position: volume.0,
+            volume_label: volume.1,
             quality_label,
             buffering: common.0,
             error: common.1,
@@ -149,7 +166,10 @@ pub enum PlayerBarAction {
     TogglePlayPause,
     Next,
     Previous,
+    /// A new **slider position** (`0.0..=1.0`), straight from the slider's click/drag.
     SetVolume(f32),
+    /// The slider's Up/Down arrows (and Shift+arrow): move the position by this much.
+    NudgeVolume(f32),
     ToggleShuffle,
     /// One press of the single repeat button, cycling off -> all -> one -> off.
     CycleRepeat,
@@ -164,6 +184,8 @@ pub enum PlayerIntent {
     Pause,
     Next,
     Previous,
+    /// A **linear gain** (`0.0..=1.0`), already off the dB curve — `Player::set_volume`
+    /// takes nothing else. This is the one place the conversion happens.
     SetVolume(f32),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
@@ -173,7 +195,8 @@ pub enum PlayerIntent {
 
 /// Pure player-state reducer: the current state + a UI action -> the transport intent to
 /// carry out. Everything that depends on where the player already is lives here:
-/// play/pause, the shuffle toggle, the repeat cycle and a relative seek's clamping.
+/// play/pause, the shuffle toggle, the repeat cycle, a relative seek's clamping — and the
+/// volume curve, since a nudge is relative to the position the player is already at.
 pub fn reduce(state: &PlayerState, action: PlayerBarAction) -> PlayerIntent {
     match action {
         PlayerBarAction::TogglePlayPause => {
@@ -185,7 +208,10 @@ pub fn reduce(state: &PlayerState, action: PlayerBarAction) -> PlayerIntent {
         }
         PlayerBarAction::Next => PlayerIntent::Next,
         PlayerBarAction::Previous => PlayerIntent::Previous,
-        PlayerBarAction::SetVolume(volume) => PlayerIntent::SetVolume(volume),
+        PlayerBarAction::SetVolume(position) => PlayerIntent::SetVolume(position_to_gain(position)),
+        PlayerBarAction::NudgeVolume(delta) => PlayerIntent::SetVolume(position_to_gain(
+            nudge_position(gain_to_position(state.volume), delta),
+        )),
         PlayerBarAction::ToggleShuffle => PlayerIntent::SetShuffle(!state.shuffle),
         PlayerBarAction::CycleRepeat => PlayerIntent::SetRepeat(state.repeat.next()),
         PlayerBarAction::SeekBy(offset) => PlayerIntent::Seek(seek_target(state, offset)),
@@ -308,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn the_volume_icon_follows_the_level_in_thirds_with_zero_as_a_distinct_mute() {
+    fn the_volume_icon_follows_the_slider_position_in_thirds_with_zero_as_a_distinct_mute() {
         let cases = [
             (0.0, IconName::VolumeX),
             (0.1, IconName::Volume),
@@ -318,16 +344,20 @@ mod tests {
             (0.67, IconName::Volume2),
             (1.0, IconName::Volume2),
         ];
-        for (volume, expected) in cases {
+        for (position, expected) in cases {
+            // The player holds a gain, so the thresholds are only in thirds of the
+            // slider once `view_model` has converted it back.
             let state = PlayerState {
-                volume,
+                volume: position_to_gain(position),
                 ..PlayerState::default()
             };
+            let vm = view_model(&state);
             assert_eq!(
-                view_model(&state).volume_icon(),
+                vm.volume_icon(),
                 expected,
-                "volume {volume} should pick {expected:?}"
+                "position {position} should pick {expected:?}"
             );
+            assert_eq!(vm.is_muted(), position == 0.0);
         }
     }
 
@@ -364,12 +394,80 @@ mod tests {
     }
 
     #[test]
-    fn volume_is_reported_as_a_rounded_percentage() {
+    fn the_players_gain_is_reported_as_a_slider_position_and_a_db_readout() {
         let state = PlayerState {
-            volume: 0.756,
+            volume: position_to_gain(0.7),
             ..Default::default()
         };
-        assert_eq!(view_model(&state).volume_percent, 76);
+        let vm = view_model(&state);
+        assert!((vm.volume_position - 0.7).abs() < 1e-4);
+        assert_eq!(vm.volume_label, "-18 dB");
+
+        // A gain that did not come from our own slider (an MPRIS client setting
+        // `Volume = 0.5`, which is linear by spec) still reads back sensibly.
+        let mpris = PlayerState {
+            volume: 0.5,
+            ..Default::default()
+        };
+        let vm = view_model(&mpris);
+        assert!((vm.volume_position - 0.8996).abs() < 1e-3);
+        assert_eq!(vm.volume_label, "-6 dB");
+
+        let silent = PlayerState {
+            volume: 0.0,
+            ..Default::default()
+        };
+        assert_eq!(view_model(&silent).volume_label, "Mute");
+        assert_eq!(view_model(&silent).volume_position, 0.0);
+    }
+
+    #[test]
+    fn a_slider_position_becomes_the_gain_the_player_takes() {
+        let state = PlayerState::default();
+        for (position, gain) in [(0.0, 0.0), (0.5, 0.031_622_776), (1.0, 1.0)] {
+            let PlayerIntent::SetVolume(sent) =
+                reduce(&state, PlayerBarAction::SetVolume(position))
+            else {
+                panic!("a volume action must produce a volume intent");
+            };
+            assert!(
+                (sent - gain).abs() < 1e-6,
+                "position {position} should send gain {gain}, sent {sent}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_nudge_moves_the_position_not_the_gain() {
+        let state = PlayerState {
+            volume: position_to_gain(0.5),
+            ..PlayerState::default()
+        };
+        let PlayerIntent::SetVolume(sent) = reduce(&state, PlayerBarAction::NudgeVolume(0.02))
+        else {
+            panic!("a nudge must produce a volume intent");
+        };
+        // 0.5 -> 0.52, i.e. -30 dB -> -28.8 dB, not "gain + 0.02".
+        assert!((gain_to_position(sent) - 0.52).abs() < 1e-4);
+        assert!((app_core::volume::gain_to_db(sent).unwrap() - -28.8).abs() < 1e-3);
+
+        // Down from the bottom stays at silence; up from the top stays at unity.
+        let silent = PlayerState {
+            volume: 0.0,
+            ..PlayerState::default()
+        };
+        assert_eq!(
+            reduce(&silent, PlayerBarAction::NudgeVolume(-0.02)),
+            PlayerIntent::SetVolume(0.0)
+        );
+        let full = PlayerState {
+            volume: 1.0,
+            ..PlayerState::default()
+        };
+        assert_eq!(
+            reduce(&full, PlayerBarAction::NudgeVolume(0.05)),
+            PlayerIntent::SetVolume(1.0)
+        );
     }
 
     fn with_status(status: PlaybackStatus) -> PlayerState {
@@ -418,8 +516,8 @@ mod tests {
                 PlayerIntent::Previous
             );
             assert_eq!(
-                reduce(&state, PlayerBarAction::SetVolume(0.4)),
-                PlayerIntent::SetVolume(0.4)
+                reduce(&state, PlayerBarAction::SetVolume(1.0)),
+                PlayerIntent::SetVolume(1.0)
             );
         }
     }
