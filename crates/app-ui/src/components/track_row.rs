@@ -199,17 +199,31 @@ impl AppShell {
             )
             .child(cover)
             .child(
+                // `min_w(0)` on every level here (this column, each of its two rows, and
+                // the title text itself) is what lets the title/artist shrink instead of
+                // the row's fixed-width trailing columns (favorite/quality/duration/
+                // buttons/menu) getting pushed past the content area's right edge — see
+                // `content_area` in `app.rs` for the matching fix one level up.
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
+                    .min_w(px(0.0))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
+                            .min_w(px(0.0))
                             .gap(theme.gap_small)
-                            .child(div().text_color(theme.text).child(track.title.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .text_color(theme.text)
+                                    .truncate()
+                                    .child(track.title.clone()),
+                            )
                             .when(track.explicit, |row| row.child(explicit_badge(theme))),
                     )
                     .child(
@@ -217,6 +231,8 @@ impl AppShell {
                             .flex()
                             .flex_row()
                             .items_center()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
                             .gap(theme.gap_small)
                             .child(artist)
                             .when_some(album, |row, album| {

@@ -442,8 +442,21 @@ impl AppShell {
 /// lyrics panel, which is a full-height view that scrolls its own line list (nesting one
 /// scroller in another would leave the inner one with no definite height to scroll
 /// within, and the panel's auto-scroll needs one).
+///
+/// `min_w(0)` on top of `flex_1()` matters as much as `min_h(0)` does for vertical
+/// scrolling: this is a flex item in the sidebar/content *row*, so without it its
+/// automatic minimum width defaults to its content's min-content size rather than 0 —
+/// a page whose rows have several fixed-width, non-shrinking columns (heart, quality,
+/// duration, per-row buttons, the menu button) would otherwise force this box, and with
+/// it the whole window's content, wider than the space actually next to the sidebar.
+/// That is what cut off the queue page's quality pill/duration/buttons at narrower
+/// widths: nothing bounded the row to the area the sidebar left it.
 fn content_area(route: Route) -> gpui::Stateful<gpui::Div> {
-    let area = div().id("content-area").flex_1().min_h(gpui::px(0.0));
+    let area = div()
+        .id("content-area")
+        .flex_1()
+        .min_h(gpui::px(0.0))
+        .min_w(gpui::px(0.0));
     match route {
         Route::Lyrics => area,
         _ => area.overflow_y_scroll(),

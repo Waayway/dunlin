@@ -34,9 +34,11 @@ pub struct PlayerSim {
     pub playing: bool,
     pub buffering: bool,
     pub error: Option<String>,
-    /// Swaps the placeholder track's title for a deliberately long one, to prove the
-    /// player bar's title truncates to one line instead of wrapping — the bug the
-    /// owner's screenshot showed (phase 5d).
+    /// Swaps the placeholder track's title and artist name for deliberately long ones,
+    /// to prove the player bar's title truncates to one line instead of wrapping (the
+    /// bug the owner's screenshot showed, phase 5d) and that a track row's fixed-width
+    /// columns (heart/quality/duration/buttons/menu) never get pushed off the window
+    /// by a long title or artist name (phase 6e).
     pub long_title: bool,
 }
 
@@ -59,6 +61,9 @@ impl FakePlayer {
                 track.title =
                     "Keter Qualities (feat. The Stupendium, ZaBlackRose and a Very Long List \
                      of Collaborators Who All Insisted on a Credit)"
+                        .to_string();
+                track.artist_name =
+                    "The Stupendium, ZaBlackRose, Glass Horizon and the Rest of the Collective"
                         .to_string();
             }
             state.queue = vec![track];

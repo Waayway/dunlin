@@ -1,6 +1,6 @@
 use app_core::{PlayContext, RecentPlays, RecordedPlay, TopArtist, TopTrack};
 use gpui::component::input::Input;
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
@@ -158,10 +158,26 @@ impl AppShell {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .child(div().text_color(theme.text).child(play.title.clone()))
-                    .child(div().text_color(theme.text_muted).child(play.artist_name)),
+                    .min_w(px(0.0))
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .truncate()
+                            .child(play.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme.text_muted)
+                            .truncate()
+                            .child(play.artist_name),
+                    ),
             )
-            .child(div().text_color(theme.text_muted).child(detail))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(theme.text_muted)
+                    .child(detail),
+            )
             .child(self.history_delete_button(theme, id, cx))
             .into_any_element()
     }
@@ -271,15 +287,23 @@ impl AppShell {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .child(div().text_color(theme.text).child(entry.title.clone()))
+                    .min_w(px(0.0))
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .truncate()
+                            .child(entry.title.clone()),
+                    )
                     .child(
                         div()
                             .text_color(theme.text_muted)
+                            .truncate()
                             .child(entry.artist_name.clone()),
                     ),
             )
             .child(
                 div()
+                    .flex_shrink_0()
                     .text_color(theme.text_muted)
                     .child(history_state::plays_label(entry.plays)),
             )
@@ -317,11 +341,14 @@ impl AppShell {
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .text_color(theme.text)
+                    .truncate()
                     .child(entry.name.clone()),
             )
             .child(
                 div()
+                    .flex_shrink_0()
                     .text_color(theme.text_muted)
                     .child(history_state::plays_label(entry.plays)),
             )

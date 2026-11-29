@@ -27,6 +27,9 @@
 #                 volume-x icon).
 #   collection    clicks "My Collection" in the sidebar.
 #   queue         plays a track, then opens the queue page (Ctrl+Q).
+#   queue-long-title  opens the queue page with --fake-player-long-title's pre-seeded
+#                 long title/artist "Now playing" row and no clicks — proves a long
+#                 title/artist never pushes a row's fixed-width columns off the window.
 #   track-menu    right-clicks the first track row on an album page.
 #   toast         right-clicks a track, then "Add to queue": the kit's transient
 #                 Notification toast.
@@ -77,6 +80,8 @@
 #     deterministic regardless of the headless display's reported appearance).
 #   --width <px>  window width (default: 1280), for checking a page at a narrower or
 #     wider window than the usual shot.
+#   --height <px>  window height (default: 800, or 700 for context-menu-bottom/
+#     playlist-submenu-bottom), for checking a page at a shorter or taller window.
 #   --fake-many-playlists  30 generated playlists instead of the usual 5 fixtures
 #     (DUNLIN_FAKE_MANY_PLAYLISTS), for the playlist-submenu-bottom scroll check.
 #
@@ -92,7 +97,7 @@ display=":${display_num}"
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
     playing | seeking | player-paused | player-shuffle | player-repeat-one | \
-    player-muted | collection | queue | \
+    player-muted | collection | queue | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | \
     new-playlist | lyrics | lyrics-plain | history | \
@@ -102,7 +107,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -117,11 +122,16 @@ fake_integration_state=""
 fake_many_playlists=""
 theme="dark"
 width=""
+height=""
 shift $(( $# < 2 ? $# : 2 ))
 while [ $# -gt 0 ]; do
   case "$1" in
     --width)
       width="${2:?--width needs a value}"
+      shift 2
+      ;;
+    --height)
+      height="${2:?--height needs a value}"
       shift 2
       ;;
     --fake-many-playlists)
@@ -191,6 +201,7 @@ window_height=800
 case "$page" in
   context-menu-bottom | playlist-submenu-bottom) window_height=700 ;;
 esac
+window_height="${height:-$window_height}"
 window_width="${width:-1280}"
 
 Xvfb "$display" -screen 0 "${window_width}x${window_height}x24" &
@@ -339,6 +350,15 @@ case "$page" in
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 578 448 click 1
     sleep 1
+    DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    ;;
+  queue-long-title)
+    # No clicks at all: relies entirely on --fake-player-long-title's pre-seeded
+    # one-track queue (a deliberately long title AND artist name), so the "Now
+    # playing" row is the only row and nothing a window-width-sensitive click could
+    # miss. Proves a long title/artist never pushes the row's fixed-width columns
+    # (heart/quality/duration/menu) past the window edge, at any width.
     DISPLAY="$display" xdotool key ctrl+q
     sleep 1
     ;;
