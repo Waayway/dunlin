@@ -442,7 +442,7 @@ impl AppShell {
     fn render_content(
         &mut self,
         theme: &Theme,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let route = self.route().clone();
@@ -450,14 +450,14 @@ impl AppShell {
         let element = match route.clone() {
             Route::Home => self.render_home(theme, cx).into_any_element(),
             Route::Search => self.render_search(theme, cx).into_any_element(),
-            Route::Collection => self.render_collection(theme, cx).into_any_element(),
+            Route::Collection => self.render_collection(theme, window, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
             Route::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
             Route::History => self.render_history(theme, cx).into_any_element(),
             Route::Settings => self.render_settings(theme, cx).into_any_element(),
-            Route::Album(_) => self.render_album(theme, cx).into_any_element(),
+            Route::Album(_) => self.render_album(theme, window, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
-            Route::Playlist(_) => self.render_playlist(theme, cx).into_any_element(),
+            Route::Playlist(_) => self.render_playlist(theme, window, cx).into_any_element(),
         };
         tracing::debug!(
             target: "app_ui::render",
@@ -469,10 +469,12 @@ impl AppShell {
     }
 }
 
-/// The box every page renders into. It scrolls the page as a whole — except for the
-/// lyrics panel, which is a full-height view that scrolls its own line list (nesting one
-/// scroller in another would leave the inner one with no definite height to scroll
-/// within, and the panel's auto-scroll needs one).
+/// The box every page renders into. It scrolls the page as a whole — except for routes
+/// whose own content brings its own scroll: the lyrics panel (a full-height view that
+/// scrolls its own line list) and the track-list pages, whose virtualized list needs a
+/// definite height to size its viewport from and scrolls its header along with its rows
+/// (see `components::track_list::virtual_list`'s doc). Nesting a second scroller around
+/// either would leave the inner one with no definite height to scroll within.
 ///
 /// `min_w(0)` on top of `flex_1()` matters as much as `min_h(0)` does for vertical
 /// scrolling: this is a flex item in the sidebar/content *row*, so without it its
@@ -489,7 +491,9 @@ fn content_area(route: Route, content: AnyElement) -> AnyElement {
         .min_h(gpui::px(0.0))
         .min_w(gpui::px(0.0));
     match route {
-        Route::Lyrics => area.child(content).into_any_element(),
+        Route::Lyrics | Route::Playlist(_) | Route::Album(_) | Route::Collection => {
+            area.child(content).into_any_element()
+        }
         _ => area
             .overflow_y_scrollbar()
             .child(content)

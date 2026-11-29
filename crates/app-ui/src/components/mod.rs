@@ -9,4 +9,5 @@ pub mod player_bar;
 pub mod sidebar;
 pub mod status;
 pub mod tooltip;
+pub mod track_list;
 pub mod track_row;

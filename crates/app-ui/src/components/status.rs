@@ -1,6 +1,28 @@
-use gpui::{App, ClickEvent, IntoElement, SharedString, Styled, Window, div, prelude::*};
+use gpui::{
+    AnyElement, App, ClickEvent, IntoElement, SharedString, Styled, Window, div, prelude::*, px,
+};
 
 use crate::theme::Theme;
+
+/// A detail page's frame for a route whose `content_area` no longer scrolls for it
+/// (the playlist/album pages' virtualized track list brings its own scroll instead —
+/// see `components::track_list::virtual_list`): a fixed back-button row above `body`,
+/// which fills the rest of the page and handles its own scrolling, or simply does not
+/// need to when it is a one-line loading/empty/error state.
+pub fn detail_page_frame<E: IntoElement>(
+    theme: &Theme,
+    back: E,
+    body: AnyElement,
+) -> impl IntoElement + use<E> {
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_h(px(0.0))
+        .px(theme.padding)
+        .child(div().pt(theme.padding).pb(theme.gap).child(back))
+        .child(div().flex_1().min_h(px(0.0)).child(body))
+}
 
 /// The line shown while a `Loadable` is `NotRequested`/`Loading`.
 pub fn loading_line(theme: &Theme) -> impl IntoElement + use<> {

@@ -1,18 +1,29 @@
 use app_core::{PlayContext, PlaylistDetail, PlaylistId};
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::{
+    AnyElement, Context, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*,
+};
 
 use crate::app::AppShell;
-use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::components::status::{detail_page_frame, empty_line, loading_line, retry_block};
+use crate::components::track_list;
 use crate::components::track_row::TrackRowOptions;
 use crate::loadable::Loadable;
 use crate::menu_state::MenuTarget;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
 
+/// The playlist header's fixed slot height: the virtual list needs every item's exact
+/// height up front (see `track_list::virtual_list`'s doc), so the header's info column
+/// is capped to `theme.cover_size` and clips rather than wrapping past it.
+fn header_slot_height(theme: &Theme) -> Pixels {
+    theme.cover_size
+}
+
 impl AppShell {
     pub(crate) fn render_playlist(
         &mut self,
         theme: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let back = self.back_button(theme, cx);
@@ -32,26 +43,72 @@ impl AppShell {
             Loadable::Ready(detail) if detail.tracks.is_empty() => {
                 empty_line(theme, "No tracks in this playlist yet.").into_any_element()
             }
-            Loadable::Ready(detail) => self
-                .playlist_detail_view(theme, detail, cx)
-                .into_any_element(),
+            Loadable::Ready(detail) => self.playlist_detail_view(theme, detail, window, cx),
         };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap)
-            .p(theme.padding)
-            .child(back)
-            .child(body)
+        detail_page_frame(theme, back, body)
     }
 
     fn playlist_detail_view(
         &mut self,
         theme: &Theme,
         detail: PlaylistDetail,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> AnyElement {
+        let tracks = detail.tracks.clone();
+        tracing::debug!(target: "app_ui::render", page = "playlist", rows = tracks.len());
+        let theme = *theme;
+        let sizes = track_list::item_heights(
+            tracks.len(),
+            theme.row_height,
+            Some(header_slot_height(&theme)),
+        );
+        let list_id = SharedString::from(format!("playlist-{}", detail.playlist.id));
+
+        track_list::virtual_list(
+            list_id,
+            sizes,
+            theme.gap_small,
+            window,
+            cx,
+            move |this, item_index, _window, cx| match track_list::row_for_item(item_index, true) {
+                None => this.playlist_header(&theme, &detail, cx),
+                Some(index) => {
+                    let track = &tracks[index];
+                    let context = PlayContext::Playlist(detail.playlist.id.clone());
+                    // A playlist's rows get one extra control the catalog pages do not
+                    // have: taking this entry out of the playlist (by position — see
+                    // `Library::remove_track_from_playlist`).
+                    let remove = this
+                        .playlist_remove_button(&theme, &detail.playlist.id, index, cx)
+                        .into_any_element();
+                    this.track_row_with(
+                        &theme,
+                        track,
+                        TrackRowOptions {
+                            trailing: vec![remove],
+                            ..TrackRowOptions::play_from(
+                                track,
+                                tracks.clone(),
+                                index,
+                                context,
+                                detail.playlist.name.clone(),
+                            )
+                        },
+                        cx,
+                    )
+                    .into_any_element()
+                }
+            },
+        )
+    }
+
+    fn playlist_header(
+        &mut self,
+        theme: &Theme,
+        detail: &PlaylistDetail,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let cover = self.playlist_cover(
             theme,
             &detail.playlist,
@@ -59,51 +116,22 @@ impl AppShell {
             Some(&detail.tracks),
             cx,
         );
-
-        let tracks = detail.tracks.clone();
-        tracing::debug!(target: "app_ui::render", page = "playlist", rows = tracks.len());
-        let context = PlayContext::Playlist(detail.playlist.id.clone());
-        let mut track_rows = Vec::new();
-        for (index, track) in tracks.iter().enumerate() {
-            // A playlist's rows get one extra control the catalog pages do not have:
-            // taking this entry out of the playlist (by position — see
-            // `Library::remove_track_from_playlist`).
-            let remove = self
-                .playlist_remove_button(theme, &detail.playlist.id, index, cx)
-                .into_any_element();
-            track_rows.push(self.track_row_with(
-                theme,
-                track,
-                TrackRowOptions {
-                    trailing: vec![remove],
-                    ..TrackRowOptions::play_from(
-                        track,
-                        tracks.clone(),
-                        index,
-                        context.clone(),
-                        detail.playlist.name.clone(),
-                    )
-                },
-                cx,
-            ));
-        }
         let favorite = self.favorite_playlist_button(theme, &detail.playlist.id, cx);
         let menu = self.menu_button(
             theme,
             MenuTarget::Playlist {
                 playlist: detail.playlist.clone(),
-                tracks: tracks.clone(),
+                tracks: detail.tracks.clone(),
             },
             &format!("playlist-{}", detail.playlist.id),
             cx,
         );
 
         div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap)
+            .h(header_slot_height(theme))
             .child(
                 div()
+                    .h(theme.cover_size)
                     .flex()
                     .flex_row()
                     .gap(theme.gap)
@@ -114,6 +142,8 @@ impl AppShell {
                             .flex()
                             .flex_col()
                             .gap(theme.gap_small)
+                            .h(theme.cover_size)
+                            .overflow_hidden()
                             .child(
                                 div()
                                     .flex()
@@ -145,13 +175,7 @@ impl AppShell {
                             }),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.gap_small)
-                    .children(track_rows),
-            )
+            .into_any_element()
     }
 
     fn playlist_remove_button(

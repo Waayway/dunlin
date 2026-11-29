@@ -1,18 +1,29 @@
 use app_core::AlbumDetail;
-use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
+use gpui::{
+    AnyElement, Context, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*,
+};
 
 use crate::app::AppShell;
 use crate::components::badges::explicit_badge;
-use crate::components::status::{loading_line, retry_block};
+use crate::components::status::{detail_page_frame, loading_line, retry_block};
+use crate::components::track_list;
 use crate::components::track_row::{RowPosition, TrackRowOptions};
 use crate::loadable::Loadable;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
 
+/// The album header's fixed slot height: the virtual list needs every item's exact
+/// height up front (see `track_list::virtual_list`'s doc), so the header's info column
+/// is capped to `theme.cover_size` and clips rather than wrapping past it.
+fn header_slot_height(theme: &Theme) -> Pixels {
+    theme.cover_size
+}
+
 impl AppShell {
     pub(crate) fn render_album(
         &mut self,
         theme: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let back = self.back_button(theme, cx);
@@ -29,48 +40,69 @@ impl AppShell {
                 }),
             )
             .into_any_element(),
-            Loadable::Ready(detail) => self.album_detail_view(theme, detail, cx).into_any_element(),
+            Loadable::Ready(detail) => self.album_detail_view(theme, detail, window, cx),
         };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap)
-            .p(theme.padding)
-            .child(back)
-            .child(body)
+        detail_page_frame(theme, back, body)
     }
 
     fn album_detail_view(
         &mut self,
         theme: &Theme,
         detail: AlbumDetail,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> AnyElement {
         let tracks = detail.tracks.clone();
         tracing::debug!(target: "app_ui::render", page = "album", rows = tracks.len());
-        let context = app_core::PlayContext::Album(detail.album.id.clone());
         // The disc-number prefix ("1-3") only earns its place once the album actually
         // has more than one disc; a single-disc album just shows the track number.
         let multi_disc = tracks.iter().map(|t| t.disc_number).max().unwrap_or(1) > 1;
-        let mut track_rows = Vec::new();
-        for (index, track) in tracks.iter().enumerate() {
-            track_rows.push(self.track_row_with(
-                theme,
-                track,
-                TrackRowOptions {
-                    position: RowPosition::Track { multi_disc },
-                    ..TrackRowOptions::play_from(
+        let theme = *theme;
+        let sizes = track_list::item_heights(
+            tracks.len(),
+            theme.row_height,
+            Some(header_slot_height(&theme)),
+        );
+        let list_id = SharedString::from(format!("album-{}", detail.album.id));
+
+        track_list::virtual_list(
+            list_id,
+            sizes,
+            theme.gap_small,
+            window,
+            cx,
+            move |this, item_index, _window, cx| match track_list::row_for_item(item_index, true) {
+                None => this.album_header(&theme, &detail, cx),
+                Some(index) => {
+                    let track = &tracks[index];
+                    let context = app_core::PlayContext::Album(detail.album.id.clone());
+                    this.track_row_with(
+                        &theme,
                         track,
-                        tracks.clone(),
-                        index,
-                        context.clone(),
-                        detail.album.title.clone(),
+                        TrackRowOptions {
+                            position: RowPosition::Track { multi_disc },
+                            ..TrackRowOptions::play_from(
+                                track,
+                                tracks.clone(),
+                                index,
+                                context,
+                                detail.album.title.clone(),
+                            )
+                        },
+                        cx,
                     )
-                },
-                cx,
-            ));
-        }
+                    .into_any_element()
+                }
+            },
+        )
+    }
+
+    fn album_header(
+        &mut self,
+        theme: &Theme,
+        detail: &AlbumDetail,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let cover = self.cover(
             theme,
             detail.album.id.as_str(),
@@ -95,18 +127,17 @@ impl AppShell {
                     detail.album.artist_id.clone(),
                     detail.album.artist_name.clone(),
                 )),
-                tracks: tracks.clone(),
+                tracks: detail.tracks.clone(),
             },
             &format!("album-{}", detail.album.id),
             cx,
         );
 
         div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap)
+            .h(header_slot_height(theme))
             .child(
                 div()
+                    .h(theme.cover_size)
                     .flex()
                     .flex_row()
                     .gap(theme.gap)
@@ -117,6 +148,8 @@ impl AppShell {
                             .flex()
                             .flex_col()
                             .gap(theme.gap_small)
+                            .h(theme.cover_size)
+                            .overflow_hidden()
                             .child(
                                 div()
                                     .flex()
@@ -143,12 +176,6 @@ impl AppShell {
                             )),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.gap_small)
-                    .children(track_rows),
-            )
+            .into_any_element()
     }
 }

@@ -1,8 +1,10 @@
 use app_core::{Album, Artist, PlayContext, Playlist, Track};
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::component::scroll::ScrollableElement;
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::components::track_list;
 use crate::loadable::Loadable;
 use crate::theme::Theme;
 
@@ -47,6 +49,7 @@ impl AppShell {
     pub(crate) fn render_collection(
         &mut self,
         theme: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         if matches!(self.collection, Loadable::NotRequested) {
@@ -91,16 +94,18 @@ impl AppShell {
             {
                 empty_line(theme, "No favorites yet.").into_any_element()
             }
-            Loadable::Ready(data) => self.collection_tab_view(theme, data, cx).into_any_element(),
+            Loadable::Ready(data) => self.collection_tab_view(theme, data, window, cx),
         };
 
         div()
             .flex()
             .flex_col()
-            .gap(theme.gap)
+            .size_full()
+            .min_h(px(0.0))
             .p(theme.padding)
+            .gap(theme.gap)
             .child(tabs)
-            .child(body)
+            .child(div().flex_1().min_h(px(0.0)).child(body))
     }
 
     fn collection_tabs(
@@ -140,6 +145,7 @@ impl AppShell {
         &mut self,
         theme: &Theme,
         data: CollectionData,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match self.collection_tab {
@@ -147,24 +153,29 @@ impl AppShell {
                 empty_line(theme, "No favorite tracks yet.").into_any_element()
             }
             CollectionTab::Tracks => {
-                let mut track_rows = Vec::new();
-                for (index, track) in data.favorite_tracks.iter().enumerate() {
-                    track_rows.push(self.track_row(
-                        theme,
-                        track,
-                        data.favorite_tracks.clone(),
-                        index,
-                        PlayContext::Favorites,
-                        "Favorites".to_string(),
-                        cx,
-                    ));
-                }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.gap_small)
-                    .children(track_rows)
-                    .into_any_element()
+                let tracks = data.favorite_tracks;
+                tracing::debug!(target: "app_ui::render", page = "collection-tracks", rows = tracks.len());
+                let theme = *theme;
+                let sizes = track_list::item_heights(tracks.len(), theme.row_height, None);
+                track_list::virtual_list(
+                    SharedString::from("collection-tracks"),
+                    sizes,
+                    theme.gap_small,
+                    window,
+                    cx,
+                    move |this, index, _window, cx| {
+                        this.track_row(
+                            &theme,
+                            &tracks[index],
+                            tracks.clone(),
+                            index,
+                            PlayContext::Favorites,
+                            "Favorites".to_string(),
+                            cx,
+                        )
+                        .into_any_element()
+                    },
+                )
             }
             CollectionTab::Albums if data.favorite_albums.is_empty() => {
                 empty_line(theme, "No favorite albums yet.").into_any_element()
@@ -175,11 +186,16 @@ impl AppShell {
                     album_cards.push(self.album_card(theme, album, cx));
                 }
                 div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(theme.gap)
-                    .children(album_cards)
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.gap)
+                            .children(album_cards),
+                    )
                     .into_any_element()
             }
             CollectionTab::Artists if data.favorite_artists.is_empty() => {
@@ -191,11 +207,16 @@ impl AppShell {
                     artist_cards.push(self.artist_card(theme, artist, cx));
                 }
                 div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(theme.gap)
-                    .children(artist_cards)
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.gap)
+                            .children(artist_cards),
+                    )
                     .into_any_element()
             }
             CollectionTab::Playlists if data.playlists.is_empty() => {
@@ -207,11 +228,16 @@ impl AppShell {
                     playlist_cards.push(self.playlist_card(theme, playlist, cx));
                 }
                 div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(theme.gap)
-                    .children(playlist_cards)
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.gap)
+                            .children(playlist_cards),
+                    )
                     .into_any_element()
             }
         }
