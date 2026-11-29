@@ -10,6 +10,7 @@ use app_core::{
     SearchResults, Services, TrackId,
 };
 use app_settings::SettingsHub;
+use gpui::component::scroll::ScrollableElement;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
     NavigationDirection, Render, ScrollHandle, Styled, Window, WindowAppearance, div, prelude::*,
@@ -481,15 +482,18 @@ impl AppShell {
 /// it the whole window's content, wider than the space actually next to the sidebar.
 /// That is what cut off the queue page's quality pill/duration/buttons at narrower
 /// widths: nothing bounded the row to the area the sidebar left it.
-fn content_area(route: Route) -> gpui::Stateful<gpui::Div> {
+fn content_area(route: Route, content: AnyElement) -> AnyElement {
     let area = div()
         .id("content-area")
         .flex_1()
         .min_h(gpui::px(0.0))
         .min_w(gpui::px(0.0));
     match route {
-        Route::Lyrics => area,
-        _ => area.overflow_y_scroll(),
+        Route::Lyrics => area.child(content).into_any_element(),
+        _ => area
+            .overflow_y_scrollbar()
+            .child(content)
+            .into_any_element(),
     }
 }
 
@@ -550,18 +554,17 @@ impl Render for AppShell {
             .bg(theme.background)
             .text_color(theme.text)
             .children(error_line)
-            .child(
+            .child({
+                let route = self.route().clone();
+                let content = self.render_content(&theme, window, cx);
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
                     .min_h(gpui::px(0.0))
                     .child(self.render_sidebar(&theme, cx))
-                    .child(
-                        content_area(self.route().clone())
-                            .child(self.render_content(&theme, window, cx)),
-                    ),
-            )
+                    .child(content_area(route, content))
+            })
             .child(self.render_player_bar(&theme, window, cx))
             .children(menu)
             .children(dialog)

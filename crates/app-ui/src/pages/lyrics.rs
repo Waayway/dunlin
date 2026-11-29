@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use app_core::{Lyrics, Track, TrackDuration};
+use gpui::component::scroll::Scrollbar;
 use gpui::{
     AnyElement, Context, IntoElement, SharedString, Styled, Window, div, point, prelude::*, px,
 };
@@ -178,23 +179,41 @@ impl AppShell {
                 .into_any_element(),
         );
 
+        // Not `.overflow_y_scrollbar()`: that convenience creates its own internal
+        // scroll handle, but the auto-scroll ease above needs direct control of
+        // `self.lyrics_scroll` (it reads and sets its offset every frame it is
+        // running), so the scrollbar is this lower-level overlay on that same handle
+        // instead, the same shape `.overflow_y_scrollbar()` builds internally.
         div()
-            .id("lyrics-scroll")
+            .relative()
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.lyrics_scroll)
-            // Any wheel event is the user taking over: auto-scroll stays out of the way
-            // until the pause expires (gpui does the actual scrolling itself — this only
-            // records that it happened).
-            .on_scroll(cx.listener(|this, _event, _window, cx| {
-                this.lyrics_manual_until = Some(Instant::now() + lyrics_scroll::MANUAL_PAUSE);
-                cx.notify();
-            }))
-            .px(theme.padding)
-            .flex()
-            .flex_col()
-            .gap(theme.lyrics_line_gap)
-            .children(children)
+            .child(
+                div()
+                    .id("lyrics-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.lyrics_scroll)
+                    // Any wheel event is the user taking over: auto-scroll stays out of
+                    // the way until the pause expires (gpui does the actual scrolling
+                    // itself — this only records that it happened).
+                    .on_scroll(cx.listener(|this, _event, _window, cx| {
+                        this.lyrics_manual_until =
+                            Some(Instant::now() + lyrics_scroll::MANUAL_PAUSE);
+                        cx.notify();
+                    }))
+                    .px(theme.padding)
+                    .flex()
+                    .flex_col()
+                    .gap(theme.lyrics_line_gap)
+                    .children(children),
+            )
+            .child(
+                div().absolute().inset_0().child(
+                    Scrollbar::vertical(&self.lyrics_scroll)
+                        .id("lyrics-scrollbar")
+                        .viewport_from_layout(),
+                ),
+            )
             .into_any_element()
     }
 

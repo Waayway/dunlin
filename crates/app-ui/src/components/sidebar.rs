@@ -1,4 +1,5 @@
 use app_core::LoginState;
+use gpui::component::scroll::ScrollableElement;
 use gpui::{
     AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
     prelude::*, px,
@@ -193,7 +194,7 @@ impl AppShell {
                     .id("sidebar-playlists")
                     .flex_1()
                     .min_h(px(0.0))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(playlists_body),
             )
             .child(self.sidebar_account_footer(theme, cx))

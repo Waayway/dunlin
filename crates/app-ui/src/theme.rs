@@ -1,6 +1,6 @@
 use app_settings::ThemeChoice;
 use gpui::component::{Theme as KitTheme, ThemeColor, ThemeMode};
-use gpui::{App, Global, Pixels, Rgba, WindowAppearance, px, rgb};
+use gpui::{App, Global, Hsla, Pixels, Rgba, WindowAppearance, px, rgb};
 
 /// Every color and size used by the shell, in one place, so no view hardcodes a value.
 /// Two palettes (`dark`/`light`) share the same token names and sizes; only the colors
@@ -283,6 +283,13 @@ fn kit_colors(theme: &Theme) -> ThemeColor {
     colors.ring = theme.border_focus.into();
     colors.caret = theme.accent.into();
     colors.selection = theme.selection.into();
+    // The track stays fully transparent (the kit's own default: a visible bar behind
+    // the thumb reads as a stray strip of color on every scroll area, not a scrollbar)
+    // while the thumb itself is theme-coloured rather than left on the kit's own grey,
+    // so it fades out at idle and reads as part of this theme on hover/drag.
+    colors.scrollbar = Hsla::from(theme.text_muted).alpha(0.0);
+    colors.scrollbar_thumb = Hsla::from(theme.text_muted).alpha(0.55);
+    colors.scrollbar_thumb_hover = Hsla::from(theme.text_muted).alpha(0.85);
     colors
 }
 
@@ -457,5 +464,27 @@ mod tests {
             dark.background, light.background,
             "the two palettes must differ"
         );
+    }
+
+    #[test]
+    fn syncing_maps_the_scrollbar_tokens_onto_the_kit_palette() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let colors = kit_colors(&theme);
+            assert_eq!(
+                colors.scrollbar.a, 0.0,
+                "the track must stay transparent, not paint a visible bar"
+            );
+            assert_eq!(
+                colors.scrollbar_thumb,
+                Hsla::from(theme.text_muted).alpha(0.55)
+            );
+            assert_eq!(
+                colors.scrollbar_thumb_hover,
+                Hsla::from(theme.text_muted).alpha(0.85)
+            );
+            // The hover thumb must read as more present than the resting one, on both
+            // palettes, not just carry a different number.
+            assert!(colors.scrollbar_thumb_hover.a > colors.scrollbar_thumb.a);
+        }
     }
 }
