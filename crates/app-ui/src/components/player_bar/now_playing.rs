@@ -1,6 +1,7 @@
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
+use crate::components::badges::ai_badge;
 use crate::components::tooltip::simple_tooltip;
 use crate::nav::NavAction;
 use crate::player_bar_state::PlayerBarViewModel;
@@ -42,9 +43,19 @@ impl AppShell {
             .id("player-bar-title")
             .min_w(px(0.0))
             .flex_1()
-            .truncate()
-            .text_color(theme.text)
-            .child(vm.title.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.gap_small)
+            .child(
+                div()
+                    .min_w(px(0.0))
+                    .flex_1()
+                    .truncate()
+                    .text_color(theme.text)
+                    .child(vm.title.clone()),
+            )
+            .when(vm.ai, |row| row.child(ai_badge(theme, "player-bar")))
             .tooltip(simple_tooltip(vm.title.clone()))
             .when_some(album_id, |title, album_id| {
                 title

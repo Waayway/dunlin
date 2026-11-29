@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
-use crate::components::badges::{explicit_badge, quality_badge};
+use crate::components::badges::{ai_badge, explicit_badge, quality_badge};
 use crate::menu_state::MenuTarget;
 use crate::nav::Route;
 use crate::theme::Theme;
@@ -224,7 +224,10 @@ impl AppShell {
                                     .truncate()
                                     .child(track.title.clone()),
                             )
-                            .when(track.explicit, |row| row.child(explicit_badge(theme))),
+                            .when(track.explicit, |row| row.child(explicit_badge(theme)))
+                            .when(track.ai, |row| {
+                                row.child(ai_badge(theme, format!("track-{key}")))
+                            }),
                     )
                     .child(
                         div()

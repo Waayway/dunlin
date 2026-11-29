@@ -12,6 +12,8 @@ pub struct PlayerBarViewModel {
     /// needs the id to look up and toggle the favorite state.
     pub track_id: Option<TrackId>,
     pub title: String,
+    /// TIDAL's "wholly AI-generated" label on the current track.
+    pub ai: bool,
     pub artist: String,
     pub artist_id: Option<ArtistId>,
     pub album_id: Option<AlbumId>,
@@ -71,6 +73,7 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
                 has_track: true,
                 track_id: Some(track.id.clone()),
                 title: track.title.clone(),
+                ai: track.ai,
                 artist: track.artist_name.clone(),
                 artist_id: Some(track.artist_id.clone()),
                 album_id: Some(track.album_id.clone()),
@@ -93,6 +96,7 @@ pub fn view_model(state: &PlayerState) -> PlayerBarViewModel {
             has_track: false,
             track_id: None,
             title: "Nothing playing".to_string(),
+            ai: false,
             artist: String::new(),
             artist_id: None,
             album_id: None,
@@ -260,6 +264,19 @@ mod tests {
         let vm = view_model(&PlayerState::default());
         assert_eq!(vm.artist_id, None);
         assert_eq!(vm.album_id, None);
+    }
+
+    #[test]
+    fn the_current_track_s_ai_flag_reaches_the_view_model() {
+        let mut ai_track = track();
+        ai_track.ai = true;
+        let state = PlayerState {
+            queue: vec![ai_track],
+            queue_index: Some(0),
+            ..Default::default()
+        };
+        assert!(view_model(&state).ai);
+        assert!(!view_model(&PlayerState::default()).ai);
     }
 
     #[test]

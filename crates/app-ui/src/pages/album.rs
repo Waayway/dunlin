@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
-use crate::components::badges::explicit_badge;
+use crate::components::badges::{ai_badge, explicit_badge};
 use crate::components::status::{detail_page_frame, loading_line, retry_block};
 use crate::components::track_list;
 use crate::components::track_row::{RowPosition, TrackRowOptions};
@@ -163,6 +163,12 @@ impl AppShell {
                                     )
                                     .when(detail.album.explicit, |row| {
                                         row.child(explicit_badge(theme))
+                                    })
+                                    .when(detail.album.ai, |row| {
+                                        row.child(ai_badge(
+                                            theme,
+                                            format!("album-header-{}", detail.album.id),
+                                        ))
                                     })
                                     .child(favorite)
                                     .child(menu),

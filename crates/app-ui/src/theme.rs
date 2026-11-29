@@ -21,6 +21,10 @@ pub struct Theme {
     /// on top of it stays readable — a selection must not look like a filled button.
     pub selection: Rgba,
     pub danger: Rgba,
+    /// The "AI" badge pill: accent-tinted, so it reads as a distinct label from the
+    /// neutral grey "E" explicit badge rather than a second copy of it.
+    pub ai_badge_bg: Rgba,
+    pub ai_badge_text: Rgba,
 
     pub sidebar_width: Pixels,
     /// The player bar's total height: `player_bar_seek_row_height` +
@@ -127,6 +131,8 @@ impl Theme {
             accent_text: rgb(0x061219),
             selection: rgb(0x1d4f6b),
             danger: rgb(0xe05a4f),
+            ai_badge_bg: rgb(0x15314a),
+            ai_badge_text: rgb(0x8fd0f5),
 
             sidebar_width: px(220.0),
             player_bar_height: px(84.0),
@@ -185,6 +191,8 @@ impl Theme {
             accent_text: rgb(0xffffff),
             selection: rgb(0x9ecbea),
             danger: rgb(0x9c2b22),
+            ai_badge_bg: rgb(0xd7eaf7),
+            ai_badge_text: rgb(0x0a5a82),
 
             sidebar_width: px(220.0),
             player_bar_height: px(84.0),
@@ -405,6 +413,25 @@ mod tests {
     #[test]
     fn light_palette_meets_the_contrast_bar() {
         assert_each_palette("light", Theme::light());
+    }
+
+    #[test]
+    fn the_ai_badge_is_readable_and_distinct_from_the_explicit_badge() {
+        for (label, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+            assert!(
+                contrast_ratio(theme.ai_badge_text, theme.ai_badge_bg) >= BODY_TEXT_MIN,
+                "{label}: ai_badge_text on ai_badge_bg is only {:.2}:1",
+                contrast_ratio(theme.ai_badge_text, theme.ai_badge_bg)
+            );
+            assert_ne!(
+                theme.ai_badge_bg, theme.surface_active,
+                "{label}: the AI pill must not look like the neutral explicit pill"
+            );
+            assert_ne!(
+                theme.ai_badge_text, theme.text_muted,
+                "{label}: the AI pill's text must not look like the neutral explicit pill"
+            );
+        }
     }
 
     #[test]

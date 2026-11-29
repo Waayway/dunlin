@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
+use crate::components::badges::ai_badge;
 use crate::components::tooltip::simple_tooltip;
 use crate::loadable::Loadable;
 use crate::menu_state::{self, MenuAction, MenuTarget};
@@ -47,13 +48,14 @@ impl AppShell {
         let is_favorite = self.is_favorite_target(&target);
         let items = menu_state::items(&target, is_favorite);
         let heading = SharedString::from(menu_state::title(&target));
+        let heading_is_ai = menu_state::is_ai(&target);
         let playlists: Vec<Playlist> = match &self.playlists {
             Loadable::Ready(playlists) => playlists.clone(),
             _ => Vec::new(),
         };
 
         let popup = PopupMenu::build(window, cx, move |mut menu, window, cx| {
-            menu = menu.item(heading_item(heading)).separator();
+            menu = menu.item(heading_item(heading, heading_is_ai)).separator();
             for item in items {
                 let action = item.action;
                 if action == MenuAction::ShowPlaylists {
@@ -220,6 +222,11 @@ impl AppShell {
 /// since the kit's row padding is its own, private layout.
 const HEADING_MAX_WIDTH: Pixels = px(200.0);
 
+/// Room the AI badge and the gap before it take out of `HEADING_MAX_WIDTH`, so a heading
+/// that also shows the badge still fits — rather than the badge pushing the row wider
+/// than the kit's own non-shrinking `h_flex` tolerates (see `heading_item`'s doc).
+const HEADING_AI_BADGE_RESERVE: Pixels = px(36.0);
+
 /// The menu's muted heading row (the track/album/artist/playlist name): one truncated
 /// line with "…" rather than wrapping onto a second line and pushing every row below it
 /// down, with the full name as a tooltip. `PopupMenuItem::label` (what this replaces)
@@ -235,17 +242,30 @@ const HEADING_MAX_WIDTH: Pixels = px(200.0);
 /// hard cap that does not depend on the kit's own row sizing, so truncation kicks in
 /// regardless. `.disabled(true)` matches `PopupMenuItem::label`'s own non-interactive
 /// styling (no hover highlight, no click).
-fn heading_item(heading: SharedString) -> PopupMenuItem {
+fn heading_item(heading: SharedString, ai: bool) -> PopupMenuItem {
     PopupMenuItem::element(move |_window, cx| {
         let theme = *cx.global::<Theme>();
+        let text_max_width = if ai {
+            HEADING_MAX_WIDTH - HEADING_AI_BADGE_RESERVE
+        } else {
+            HEADING_MAX_WIDTH
+        };
         div()
-            .id("context-menu-heading")
-            .max_w(HEADING_MAX_WIDTH)
-            .min_w(px(0.0))
-            .truncate()
-            .text_color(theme.text_muted)
-            .child(heading.clone())
-            .tooltip(simple_tooltip(heading.clone()))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.gap_small)
+            .child(
+                div()
+                    .id("context-menu-heading")
+                    .max_w(text_max_width)
+                    .min_w(px(0.0))
+                    .truncate()
+                    .text_color(theme.text_muted)
+                    .child(heading.clone())
+                    .tooltip(simple_tooltip(heading.clone())),
+            )
+            .when(ai, |row| row.child(ai_badge(&theme, "context-menu")))
     })
     .disabled(true)
 }

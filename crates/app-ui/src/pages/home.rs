@@ -2,7 +2,7 @@ use app_core::{Album, Artist, HomeItem, HomeSection, Playlist};
 use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
-use crate::components::badges::explicit_badge;
+use crate::components::badges::{ai_badge, explicit_badge};
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::nav::NavAction;
@@ -137,7 +137,10 @@ impl AppShell {
                     .items_center()
                     .gap(theme.gap_small)
                     .child(div().text_color(theme.text).child(album.title))
-                    .when(album.explicit, |row| row.child(explicit_badge(theme))),
+                    .when(album.explicit, |row| row.child(explicit_badge(theme)))
+                    .when(album.ai, |row| {
+                        row.child(ai_badge(theme, format!("album-card-{}", album.id)))
+                    }),
             )
             .child(artist)
     }

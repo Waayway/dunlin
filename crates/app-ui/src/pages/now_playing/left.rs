@@ -1,7 +1,7 @@
 use gpui::{Context, FontWeight, IntoElement, Pixels, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
-use crate::components::badges::quality_badge;
+use crate::components::badges::{ai_badge, quality_badge};
 use crate::nav::NavAction;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
@@ -73,6 +73,7 @@ impl AppShell {
             .flex_row()
             .items_center()
             .gap(theme.gap)
+            .when(vm.ai, |row| row.child(ai_badge(theme, "now-playing")))
             .child(quality_badge(theme, vm.quality_label.clone()))
             .children(favorite);
 

@@ -133,6 +133,18 @@ pub fn title(target: &MenuTarget) -> String {
     }
 }
 
+/// Whether the menu's heading should show the AI badge: directly for a track, via its
+/// first track for an album (`MenuTarget::Album` carries no `Album` of its own — see
+/// `title`, above, doing the same for the album's name); never for an artist or
+/// playlist, neither of which TIDAL labels AI-generated itself.
+pub fn is_ai(target: &MenuTarget) -> bool {
+    match target {
+        MenuTarget::Track(track) => track.ai,
+        MenuTarget::Album { tracks, .. } => tracks.first().is_some_and(|track| track.ai),
+        MenuTarget::Artist { .. } | MenuTarget::Playlist { .. } => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use app_core::{Quality, TrackDuration, TrackId};
@@ -305,6 +317,39 @@ mod tests {
             }),
             "Deep Focus"
         );
+    }
+
+    #[test]
+    fn the_heading_badge_follows_the_track_or_the_albums_first_track() {
+        let mut ai_track = track();
+        ai_track.ai = true;
+
+        assert!(is_ai(&MenuTarget::Track(ai_track.clone())));
+        assert!(!is_ai(&MenuTarget::Track(track())));
+
+        assert!(is_ai(&MenuTarget::Album {
+            id: AlbumId::new("album-1"),
+            artist: None,
+            tracks: vec![ai_track],
+        }));
+        assert!(!is_ai(&MenuTarget::Album {
+            id: AlbumId::new("album-1"),
+            artist: None,
+            tracks: vec![track()],
+        }));
+        assert!(!is_ai(&MenuTarget::Album {
+            id: AlbumId::new("album-1"),
+            artist: None,
+            tracks: Vec::new(),
+        }));
+
+        assert!(!is_ai(&MenuTarget::Artist {
+            id: ArtistId::new("artist-1")
+        }));
+        assert!(!is_ai(&MenuTarget::Playlist {
+            playlist: playlist(),
+            tracks: Vec::new(),
+        }));
     }
 
     #[test]
