@@ -84,6 +84,8 @@
 #     playlist-submenu-bottom), for checking a page at a shorter or taller window.
 #   --fake-many-playlists  30 generated playlists instead of the usual 5 fixtures
 #     (DUNLIN_FAKE_MANY_PLAYLISTS), for the playlist-submenu-bottom scroll check.
+#   --fake-tracks <n>  resizes the "Current obsessions" fixture playlist (playlist-numbers)
+#     to n tracks, for screenshotting the virtualized track list at a chosen row count.
 #
 # Must run inside the devShell (direnv exec . scripts/shot.sh ...).
 
@@ -120,6 +122,7 @@ fake_player_buffering=""
 fake_player_long_title=""
 fake_integration_state=""
 fake_many_playlists=""
+fake_tracks=""
 theme="dark"
 width=""
 height=""
@@ -137,6 +140,10 @@ while [ $# -gt 0 ]; do
     --fake-many-playlists)
       fake_many_playlists="1"
       shift
+      ;;
+    --fake-tracks)
+      fake_tracks="${2:?--fake-tracks needs a value}"
+      shift 2
       ;;
     --fake-login-state)
       fake_login_state="${2:?--fake-login-state needs a value}"
@@ -216,6 +223,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
 [ -n "$fake_player_long_title" ] && app_args+=(--fake-player-long-title)
 [ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
+[ -n "$fake_tracks" ] && app_args+=(--fake-tracks "$fake_tracks")
 
 if [ -n "$fake_many_playlists" ]; then
   DISPLAY="$display" WAYLAND_DISPLAY= DUNLIN_FAKE_MANY_PLAYLISTS=1 \
@@ -252,10 +260,18 @@ case "$page" in
     sleep 1
     ;;
   playlist-numbers)
-    # "Current obsessions": last sidebar playlist, 103 fixture tracks. Scrolled well
-    # past row 10 so 1/2/3-digit positions are all on screen at once, to check the
-    # number column's right-aligned width against each other.
-    DISPLAY="$display" xdotool mousemove --sync 113 576 click 1
+    # "Current obsessions": last sidebar playlist, 103 fixture tracks (more with
+    # --fake-tracks). Below the fold at the default window height and the sidebar's
+    # own list has no scrollbar until phase 6g's content, so scroll the sidebar
+    # first. Then scroll the playlist itself well past row 10 so 1/2/3-digit
+    # positions are all on screen at once, to check the number column's
+    # right-aligned width against each other.
+    DISPLAY="$display" xdotool mousemove --sync 110 450
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 113 590 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 700 400
     for _ in $(seq 1 95); do
