@@ -38,6 +38,8 @@ mod session;
 mod stream;
 mod stream_resolver;
 mod track;
+pub mod volume;
+mod volume_label;
 
 pub use album::Album;
 pub use artist::Artist;
@@ -79,3 +81,4 @@ pub use session::Session;
 pub use stream::{ReplayGainTags, ResolvedStream, StreamInfo, StreamSource};
 pub use stream_resolver::StreamResolver;
 pub use track::Track;
+pub use volume_label::volume_label;
