@@ -57,6 +57,8 @@ impl AppShell {
                 // "Mute") never nudges the controls either side of it.
                 div()
                     .w(theme.volume_readout_width)
+                    .flex_none()
+                    .whitespace_nowrap()
                     .text_right()
                     .text_color(theme.text_muted)
                     .child(vm.volume_label.clone()),

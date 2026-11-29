@@ -108,6 +108,8 @@
 #     playlist-submenu-bottom), for checking a page at a shorter or taller window.
 #   --fake-many-playlists  30 generated playlists instead of the usual 5 fixtures
 #     (DUNLIN_FAKE_MANY_PLAYLISTS), for the playlist-submenu-bottom scroll check.
+#   --fake-volume <p>  starts at this volume slider position (0 = Mute, 0.25 = -45 dB,
+#     0.7 = -18 dB the default, 1 = 0 dB), for the dB readout's states (hidden app flag).
 #   --fake-tracks <n>  resizes the "Current obsessions" fixture playlist (playlist-numbers)
 #     to n tracks, for screenshotting the virtualized track list at a chosen row count.
 #
@@ -154,6 +156,7 @@ fake_open_playlist_ai=""
 fake_integration_state=""
 fake_many_playlists=""
 fake_tracks=""
+fake_volume=""
 theme="dark"
 width=""
 height=""
@@ -174,6 +177,10 @@ while [ $# -gt 0 ]; do
       ;;
     --fake-tracks)
       fake_tracks="${2:?--fake-tracks needs a value}"
+      shift 2
+      ;;
+    --fake-volume)
+      fake_volume="${2:?--fake-volume needs a value}"
       shift 2
       ;;
     --fake-login-state)
@@ -275,6 +282,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_open_playlist_ai" ] && app_args+=(--fake-open-playlist-ai)
 [ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
 [ -n "$fake_tracks" ] && app_args+=(--fake-tracks "$fake_tracks")
+[ -n "$fake_volume" ] && app_args+=(--fake-volume "$fake_volume")
 
 if [ -n "$fake_many_playlists" ]; then
   DISPLAY="$display" WAYLAND_DISPLAY= DUNLIN_FAKE_MANY_PLAYLISTS=1 \
