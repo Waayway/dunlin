@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use app_core::{ImageId, ImageSize, ImageSource, Playlist, Track};
+use app_core::{ImageId, ImageKind, ImageSize, ImageSource, Playlist, Track};
 use gpui::{
-    AnyElement, Background, Context, IntoElement, Pixels, Styled, div, hsla, img,
+    AnyElement, Background, Context, IntoElement, Pixels, Styled, StyledImage, div, hsla, img,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
 
@@ -79,24 +79,34 @@ impl AppShell {
         radius: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let url = image.map(|id| id.url(size_for(size)));
+        let url = image.map(|id| id.url(size_for(size), ImageKind::Standard));
         self.cover_from_url(seed, url, size, radius, cx)
     }
 
     /// As [`Self::cover_with_radius`], but for an [`ImageSource`] — a playlist cover
-    /// may be a complete URL (`customImageUrl`) rather than a TIDAL uuid.
+    /// may be a complete URL (`customImageUrl`) rather than a TIDAL uuid. `kind`
+    /// matters only for a `Tidal`-sourced image: a playlist's own cover has no 80px
+    /// variant on TIDAL's CDN (see `ImageKind`), while a mosaic tile is a real track's
+    /// `Standard`-kind album cover even though it is rendered through this same
+    /// `ImageSource`-shaped pipeline for code reuse.
     fn cover_from_source(
         &mut self,
         seed: &str,
         source: Option<&ImageSource>,
         size: Pixels,
         radius: Pixels,
+        kind: ImageKind,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let url = source.map(|source| source.url(size_for(size)));
+        let url = source.map(|source| source.url(size_for(size), kind));
         self.cover_from_url(seed, url, size, radius, cx)
     }
 
+    /// Renders the cached image at `path` once the fetch has actually succeeded with a
+    /// decodable image; `path` resolving to `Some` never guarantees that on its own, so
+    /// `with_fallback` keeps the gradient on screen rather than a blank box if gpui's
+    /// `img()` fails to decode the cached bytes (e.g. a stale cache entry from before
+    /// `ReqwestFetch` learned to reject a non-2xx response as a failed fetch).
     fn cover_from_url(
         &mut self,
         seed: &str,
@@ -108,9 +118,24 @@ impl AppShell {
         let path = url.and_then(|url| self.cover_path(url, cx));
         let base = div().w(size).h(size).rounded(radius).overflow_hidden();
         match path {
-            Some(path) => base
-                .child(img(path).w(size).h(size).rounded(radius))
-                .into_any_element(),
+            Some(path) => {
+                let fallback_seed = seed.to_string();
+                base.child(
+                    img(path)
+                        .w(size)
+                        .h(size)
+                        .rounded(radius)
+                        .with_fallback(move || {
+                            div()
+                                .w(size)
+                                .h(size)
+                                .rounded(radius)
+                                .bg(gradient_cover(&fallback_seed))
+                                .into_any_element()
+                        }),
+                )
+                .into_any_element()
+            }
             None => base.bg(gradient_cover(seed)).into_any_element(),
         }
     }
@@ -172,6 +197,7 @@ impl AppShell {
                 Some(source),
                 size,
                 theme.radius,
+                ImageKind::Playlist,
                 cx,
             );
         }
@@ -184,7 +210,14 @@ impl AppShell {
             // Still fetching the preview page: the ordinary gradient placeholder, same
             // as any other cover mid-load — the neutral placeholder is reserved for a
             // *confirmed* "nothing at all", not a transient loading state.
-            None => self.cover_from_source(playlist.id.as_str(), None, size, theme.radius, cx),
+            None => self.cover_from_source(
+                playlist.id.as_str(),
+                None,
+                size,
+                theme.radius,
+                ImageKind::Playlist,
+                cx,
+            ),
         }
     }
 
@@ -244,6 +277,7 @@ impl AppShell {
                 Some(&ImageSource::Tidal(sources[0].clone())),
                 size,
                 theme.radius,
+                ImageKind::Standard,
                 cx,
             ),
             _ => {
@@ -255,6 +289,7 @@ impl AppShell {
                         Some(&ImageSource::Tidal(source.clone())),
                         half,
                         px(0.0),
+                        ImageKind::Standard,
                         cx,
                     ));
                 }

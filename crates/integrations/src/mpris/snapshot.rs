@@ -175,7 +175,7 @@ mod tests {
             track
                 .cover
                 .as_ref()
-                .map(|cover| cover.url(app_core::ImageSize::W640))
+                .map(|cover| cover.url(app_core::ImageSize::W640, app_core::ImageKind::Standard))
         });
         assert_eq!(snapshot.art_url, expected);
     }

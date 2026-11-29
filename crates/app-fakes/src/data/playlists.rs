@@ -9,7 +9,7 @@ enum Cover {
 }
 
 /// (playlist id, name, track ids, cover)
-const PLAYLISTS: [(&str, &str, &[&str], Cover); 6] = [
+const PLAYLISTS: [(&str, &str, &[&str], Cover); 8] = [
     (
         "playlist-late-shift-mix",
         "Late Shift Mix",
@@ -86,6 +86,26 @@ const PLAYLISTS: [(&str, &str, &[&str], Cover); 6] = [
         // from, so it falls back to the neutral note-glyph placeholder.
         &[],
         Cover::None,
+    ),
+    (
+        // The id becomes part of the generated cover's uuid below, and
+        // `app_fakes::image_loader::GeneratedFetch` recognizes the substring
+        // "brokencover" in the resulting URL to simulate a real fetch failure (what a
+        // 404 for a playlist image size TIDAL does not serve looks like) without any
+        // network access — reproducing the blank-sidebar-cover bug on purpose.
+        "playlist-brokencover",
+        "Broken Cover (404)",
+        &["track-amber-static-01"],
+        Cover::Tidal,
+    ),
+    (
+        // Same mechanism, but the simulated fetch "succeeds" with zero bytes — what a
+        // stale, pre-fix cache entry (a cached 404 error body, misnamed `.jpg`) looks
+        // like to gpui's `img()`: a file exists, but it does not decode.
+        "playlist-emptyimage",
+        "Empty Image",
+        &["track-amber-static-01"],
+        Cover::Tidal,
     ),
 ];
 

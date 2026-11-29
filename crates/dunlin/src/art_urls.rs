@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use app_core::{ImageLoader, ImageSize, Track};
+use app_core::{ImageKind, ImageLoader, ImageSize, Track};
 use integrations::mpris::ArtUrlSource;
 
 /// Reports the cached cover file as a `file://` URL when the app has it, and TIDAL's own
@@ -31,7 +31,7 @@ impl CachedArtUrls {
 
 impl ArtUrlSource for CachedArtUrls {
     fn art_url(&self, track: &Track) -> Option<String> {
-        let url = track.cover.as_ref()?.url(self.size);
+        let url = track.cover.as_ref()?.url(self.size, ImageKind::Standard);
         match self.images.cached_path(&url) {
             Some(path) => Some(file_url(&path)),
             None => Some(url),
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn a_cached_cover_is_reported_as_a_file_url() {
         let cover = ImageId::new("a-b");
-        let url = cover.url(ImageSize::W640);
+        let url = cover.url(ImageSize::W640, ImageKind::Standard);
         let source = source(Some((&url, "/cache/dunlin/images/ab12")));
         assert_eq!(
             source.art_url(&track(Some(cover))),
@@ -113,7 +113,7 @@ mod tests {
     #[test]
     fn a_cover_that_is_not_cached_yet_falls_back_to_the_remote_url() {
         let cover = ImageId::new("a-b");
-        let expected = cover.url(ImageSize::W640);
+        let expected = cover.url(ImageSize::W640, ImageKind::Standard);
         assert_eq!(source(None).art_url(&track(Some(cover))), Some(expected));
     }
 

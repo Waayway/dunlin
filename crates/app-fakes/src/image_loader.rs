@@ -31,7 +31,21 @@ struct GeneratedFetch;
 
 impl HttpFetch for GeneratedFetch {
     fn fetch(&self, url: String) -> BoxFuture<'_, Result<Vec<u8>, FetchError>> {
-        Box::pin(async move { Ok(render_gradient_png(&url)) })
+        Box::pin(async move {
+            // Two sentinels `app_fakes::data::playlists` builds cover ids from, to
+            // reproduce the blank-sidebar-cover bug under `--fake` without a network:
+            // a fetch that fails outright (what a real 404 for a size TIDAL does not
+            // serve looks like, post the `ReqwestFetch` status-check fix) and a fetch
+            // that "succeeds" with bytes gpui's `img()` cannot decode (what a stale
+            // cache entry from before that fix still looks like).
+            if url.contains("brokencover") {
+                return Err(FetchError::BadStatus(404));
+            }
+            if url.contains("emptyimage") {
+                return Ok(Vec::new());
+            }
+            Ok(render_gradient_png(&url))
+        })
     }
 }
 
@@ -95,6 +109,24 @@ mod tests {
             render_gradient_png("https://example.com/a.jpg"),
             render_gradient_png("https://example.com/b.jpg")
         );
+    }
+
+    #[test]
+    fn a_brokencover_url_fails_the_fetch() {
+        let result = pollster::block_on(
+            GeneratedFetch
+                .fetch("https://resources.tidal.com/images/brokencover/160x160.jpg".to_string()),
+        );
+        assert!(matches!(result, Err(FetchError::BadStatus(404))));
+    }
+
+    #[test]
+    fn an_emptyimage_url_succeeds_with_no_bytes() {
+        let result = pollster::block_on(
+            GeneratedFetch
+                .fetch("https://resources.tidal.com/images/emptyimage/160x160.jpg".to_string()),
+        );
+        assert_eq!(result.unwrap(), Vec::<u8>::new());
     }
 
     #[test]

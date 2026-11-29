@@ -55,6 +55,12 @@ impl ReqwestFetch {
             .send()
             .await
             .map_err(|err| FetchError::Request(err.to_string()))?;
+        // reqwest does not treat a non-2xx status as an error on its own: an
+        // unchecked 404 response body (an error page, not an image) would otherwise
+        // be cached and handed to gpui's `img()` as if it were real image bytes.
+        if !response.status().is_success() {
+            return Err(FetchError::BadStatus(response.status().as_u16()));
+        }
         if let Some(len) = response.content_length()
             && len > self.max_bytes
         {
@@ -74,14 +80,22 @@ impl ReqwestFetch {
 impl HttpFetch for ReqwestFetch {
     fn fetch(&self, url: String) -> BoxFuture<'_, Result<Vec<u8>, FetchError>> {
         Box::pin(async move {
-            let host = https_host(&url)?;
+            let host = https_host(&url).inspect_err(|err| {
+                tracing::warn!(url = %url, error = %err, "image fetch rejected");
+            })?;
             if !self.allowed_hosts.contains(host) {
-                return Err(FetchError::DisallowedHost(host.to_string()));
+                let err = FetchError::DisallowedHost(host.to_string());
+                tracing::warn!(url = %url, error = %err, "image fetch rejected");
+                return Err(err);
             }
-            match self.fetch_once(&url).await {
+            let result = match self.fetch_once(&url).await {
                 Ok(bytes) => Ok(bytes),
                 Err(_) => self.fetch_once(&url).await,
+            };
+            if let Err(err) = &result {
+                tracing::warn!(url = %url, error = %err, "image fetch failed");
             }
+            result
         })
     }
 }

@@ -1,4 +1,4 @@
-use app_core::{ImageSize, Track};
+use app_core::{ImageKind, ImageSize, Track};
 
 /// Where `mpris:artUrl` comes from. The caller decides: a desktop widget needs a URL it
 /// can fetch itself, which may be the TIDAL resource URL or a `file://` URL for art the
@@ -38,7 +38,10 @@ impl Default for TidalCoverArt {
 
 impl ArtUrlSource for TidalCoverArt {
     fn art_url(&self, track: &Track) -> Option<String> {
-        track.cover.as_ref().map(|cover| cover.url(self.size))
+        track
+            .cover
+            .as_ref()
+            .map(|cover| cover.url(self.size, ImageKind::Standard))
     }
 }
 

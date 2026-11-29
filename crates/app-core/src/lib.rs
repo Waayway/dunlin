@@ -49,7 +49,7 @@ pub use duration::TrackDuration;
 pub use error::CoreError;
 pub use home::{HomeItem, HomeSection};
 pub use ids::{AlbumId, ArtistId, PlaylistId, TrackId};
-pub use image_id::{ImageId, ImageSize};
+pub use image_id::{ImageId, ImageKind, ImageSize};
 pub use image_loader::ImageLoader;
 pub use image_source::ImageSource;
 pub use integration_kind::IntegrationKind;
