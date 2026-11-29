@@ -54,6 +54,10 @@ struct Cli {
     /// title, for screenshotting the player bar's one-line truncation.
     #[arg(long, hide = true)]
     fake_player_long_title: bool,
+    /// Fakes only, hidden: open the fullscreen Now Playing view immediately at
+    /// startup, for the screenshot recipe (no click/shortcut needed to reach it).
+    #[arg(long, hide = true)]
+    fake_open_now_playing: bool,
     /// Fakes only: also start the desktop integrations (MPRIS, scrobbling, Discord
     /// presence) against the fake player. Off by default, because a `--fake` run must not
     /// claim the real app's bus name or send a fake listen to a real account; with the
@@ -343,6 +347,7 @@ fn main() {
     let cli = Cli::parse();
 
     let theme_arg = cli.theme;
+    let open_now_playing = cli.fake_open_now_playing;
 
     gpui::application()
         .with_assets(AppAssets)
@@ -461,8 +466,16 @@ fn main() {
                         .detach();
                 }
 
-                let shell = cx
-                    .new(|cx| AppShell::new(services, settings_hub, system_appearance, window, cx));
+                let shell = cx.new(|cx| {
+                    AppShell::new(
+                        services,
+                        settings_hub,
+                        system_appearance,
+                        open_now_playing,
+                        window,
+                        cx,
+                    )
+                });
                 let focus_handle = shell.read(cx).focus_handle(cx);
                 window.focus(&focus_handle, cx);
                 shell

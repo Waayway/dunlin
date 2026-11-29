@@ -23,18 +23,18 @@ impl AppShell {
             "placeholder".to_string()
         };
         let cover = self.cover(theme, &cover_seed, vm.cover.as_ref(), px(48.0), cx);
-        let album_id = vm.album_id.clone();
         let cover_wrapper = div()
             .id("player-bar-cover")
             .w(px(48.0))
             .h(px(48.0))
             .child(cover)
-            .when_some(album_id, |wrapper, album_id| {
+            .when(vm.has_track, |wrapper| {
                 wrapper
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        this.navigate(NavAction::OpenAlbum(album_id.clone()), cx);
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.toggle_now_playing(cx);
                     }))
+                    .tooltip(simple_tooltip("Now playing"))
             });
 
         let album_id = vm.album_id.clone();

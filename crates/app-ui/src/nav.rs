@@ -11,6 +11,9 @@ pub enum Route {
     Lyrics,
     History,
     Settings,
+    /// The fullscreen Now Playing view: covers the sidebar and the page area, with the
+    /// player bar still visible below it (see `app::content_area` and `AppShell::render`).
+    NowPlaying,
     Album(AlbumId),
     Artist(ArtistId),
     Playlist(PlaylistId),
@@ -25,6 +28,7 @@ pub enum NavAction {
     GoLyrics,
     GoHistory,
     GoSettings,
+    GoNowPlaying,
     OpenAlbum(AlbumId),
     OpenArtist(ArtistId),
     OpenPlaylist(PlaylistId),
@@ -44,6 +48,7 @@ fn route_for(action: &NavAction) -> Option<Route> {
         NavAction::GoLyrics => Some(Route::Lyrics),
         NavAction::GoHistory => Some(Route::History),
         NavAction::GoSettings => Some(Route::Settings),
+        NavAction::GoNowPlaying => Some(Route::NowPlaying),
         NavAction::OpenAlbum(id) => Some(Route::Album(id.clone())),
         NavAction::OpenArtist(id) => Some(Route::Artist(id.clone())),
         NavAction::OpenPlaylist(id) => Some(Route::Playlist(id.clone())),
@@ -132,6 +137,7 @@ mod tests {
             NavAction::GoLyrics,
             NavAction::GoHistory,
             NavAction::GoSettings,
+            NavAction::GoNowPlaying,
             NavAction::OpenAlbum(AlbumId::new("x")),
             NavAction::OpenArtist(ArtistId::new("y")),
             NavAction::OpenPlaylist(PlaylistId::new("z")),
@@ -159,6 +165,10 @@ mod tests {
                 reduce(&start, NavAction::GoSettings).current(),
                 &Route::Settings
             );
+            assert_eq!(
+                reduce(&start, NavAction::GoNowPlaying).current(),
+                &Route::NowPlaying
+            );
         }
     }
 
@@ -171,6 +181,21 @@ mod tests {
         assert_eq!(history.current(), &Route::Lyrics);
 
         let history = reduce(&history, NavAction::GoLyrics);
+        let history = reduce(&history, NavAction::Back);
+        assert_eq!(history.current(), &Route::Collection);
+        assert!(history.can_go_forward());
+    }
+
+    /// The Now Playing view is reached by the player bar's expand button and by `F`,
+    /// both of which toggle: the second press is a `Back`, so one entry has to be
+    /// enough to get out of it — same shape as the lyrics panel above.
+    #[test]
+    fn the_now_playing_view_is_a_normal_history_entry_that_back_leaves() {
+        let history = reduce(&NavHistory::default(), NavAction::GoCollection);
+        let history = reduce(&history, NavAction::GoNowPlaying);
+        assert_eq!(history.current(), &Route::NowPlaying);
+
+        let history = reduce(&history, NavAction::GoNowPlaying);
         let history = reduce(&history, NavAction::Back);
         assert_eq!(history.current(), &Route::Collection);
         assert!(history.can_go_forward());

@@ -71,6 +71,21 @@ impl AppShell {
         self.cover_with_radius(seed, image, size, size * 0.5, cx)
     }
 
+    /// The locally cached file path for a `Standard`-kind cover at `size`, if
+    /// `services.images` already has it — the same lookup `cover`/`cover_with_radius`
+    /// make before rendering, exposed on its own for the Now Playing view's background
+    /// colour (`pages::now_playing::color`), which needs the file, not a rendered
+    /// element.
+    pub(crate) fn cover_local_path(
+        &mut self,
+        image: Option<&ImageId>,
+        size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Option<PathBuf> {
+        let url = image.map(|id| id.url(size_for(size), ImageKind::Standard))?;
+        self.cover_path(url, cx)
+    }
+
     fn cover_with_radius(
         &mut self,
         seed: &str,

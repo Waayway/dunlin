@@ -13,7 +13,8 @@ use app_settings::SettingsHub;
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    NavigationDirection, Render, ScrollHandle, Styled, Window, WindowAppearance, div, prelude::*,
+    NavigationDirection, Render, Rgba, ScrollHandle, Styled, Window, WindowAppearance, div,
+    prelude::*,
 };
 
 use crate::components::context_menu::OpenMenu;
@@ -116,6 +117,12 @@ pub struct AppShell {
     /// The window title last written with `Window::set_window_title`, so `render` only
     /// calls it again when the track actually changes rather than on every repaint.
     pub(crate) window_title_shown: String,
+    /// The Now Playing view's right panel (`pages/now_playing/`): hidden with its own
+    /// header button, session-only (not persisted — only the chosen *tab* is).
+    pub(crate) now_playing_panel_hidden: bool,
+    /// The background colour computed per cover file path (`pages::now_playing::color`),
+    /// cached the same way `cover_cache` caches a decoded cover's local path.
+    pub(crate) now_playing_color_cache: HashMap<PathBuf, Loadable<Rgba>>,
 }
 
 impl AppShell {
@@ -125,6 +132,7 @@ impl AppShell {
         services: Services,
         settings: Arc<SettingsHub>,
         system_appearance: WindowAppearance,
+        open_now_playing: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -135,7 +143,7 @@ impl AppShell {
         let reports = services.integrations.reports();
         settings_watch::spawn(&settings, cx);
         queue_persist::spawn(&services, &settings, cx);
-        Self {
+        let mut shell = Self {
             root_focus: cx.focus_handle(),
             nav: NavHistory::default(),
             services,
@@ -179,7 +187,13 @@ impl AppShell {
             integration_busy: None,
             lastfm_authorize_url: None,
             window_title_shown: crate::APP_NAME.to_string(),
+            now_playing_panel_hidden: false,
+            now_playing_color_cache: HashMap::new(),
+        };
+        if open_now_playing {
+            shell.navigate(NavAction::GoNowPlaying, cx);
         }
+        shell
     }
 
     /// `Window::set_window_title` is a real platform call (an X11/Wayland round trip),
@@ -243,7 +257,8 @@ impl AppShell {
                 | Route::Queue
                 | Route::Lyrics
                 | Route::History
-                | Route::Settings => {}
+                | Route::Settings
+                | Route::NowPlaying => {}
             }
         }
         cx.notify();
@@ -415,6 +430,22 @@ impl AppShell {
             "l" if !modifiers.modified() && !typing => {
                 self.toggle_lyrics(cx);
             }
+            "f" if crate::pages::now_playing::now_playing_shortcut_should_fire(
+                "f",
+                modifiers.modified(),
+                typing,
+            ) =>
+            {
+                self.toggle_now_playing(cx);
+            }
+            "escape" if matches!(self.route(), Route::NowPlaying) => {
+                self.toggle_now_playing(cx);
+            }
+            // Real OS fullscreen, independent of the Now Playing overlay — a function
+            // key, never part of typed text, so no `typing` guard.
+            "f11" => {
+                window.toggle_fullscreen();
+            }
             "left" if modifiers.alt => {
                 self.navigate(NavAction::Back, cx);
             }
@@ -453,6 +484,9 @@ impl AppShell {
             Route::Collection => self.render_collection(theme, window, cx).into_any_element(),
             Route::Queue => self.render_queue(theme, cx).into_any_element(),
             Route::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
+            Route::NowPlaying => self
+                .render_now_playing(theme, window, cx)
+                .into_any_element(),
             Route::History => self.render_history(theme, cx).into_any_element(),
             Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, window, cx).into_any_element(),
@@ -530,6 +564,24 @@ impl Render for AppShell {
             });
         let menu = self.render_context_menu(cx);
         let dialog = self.render_dialogs(&theme, window, cx);
+        // The Now Playing view covers the sidebar and the page area (the player bar
+        // stays below either way) — a structural swap of this whole row, not a route
+        // threaded through `content_area`, which only ever replaces the page area.
+        let main_row = if matches!(self.route(), Route::NowPlaying) {
+            self.render_now_playing(&theme, window, cx)
+                .into_any_element()
+        } else {
+            let route = self.route().clone();
+            let content = self.render_content(&theme, window, cx);
+            div()
+                .flex()
+                .flex_row()
+                .flex_1()
+                .min_h(gpui::px(0.0))
+                .child(self.render_sidebar(&theme, cx))
+                .child(content_area(route, content))
+                .into_any_element()
+        };
         div()
             .id("app-shell")
             .track_focus(&self.root_focus)
@@ -558,17 +610,7 @@ impl Render for AppShell {
             .bg(theme.background)
             .text_color(theme.text)
             .children(error_line)
-            .child({
-                let route = self.route().clone();
-                let content = self.render_content(&theme, window, cx);
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_h(gpui::px(0.0))
-                    .child(self.render_sidebar(&theme, cx))
-                    .child(content_area(route, content))
-            })
+            .child(main_row)
             .child(self.render_player_bar(&theme, window, cx))
             .children(menu)
             .children(dialog)

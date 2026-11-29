@@ -29,6 +29,11 @@ gpui::assets::icon_assets!(
         Volume1,
         Volume2,
         VolumeX,
+        // The Now Playing view's expand/collapse buttons (`maximize.svg`/`minimize.svg`
+        // are curated-default already, used for the *OS* fullscreen toggle instead, so
+        // the two icons stay visually distinct).
+        Maximize2,
+        Minimize2,
     ]
 );
 
@@ -89,6 +94,8 @@ mod tests {
             IconName::Volume1,
             IconName::Volume2,
             IconName::VolumeX,
+            IconName::Maximize2,
+            IconName::Minimize2,
         ] {
             let path = name.path();
             let bytes = AppAssets
