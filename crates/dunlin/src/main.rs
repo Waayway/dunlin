@@ -7,8 +7,9 @@ mod window_control;
 
 use std::sync::Arc;
 
-use app_core::{LoginState, PlayerSettings, Services, Session};
+use app_core::{AlbumId, LoginState, PlayerSettings, PlaylistId, Services, Session};
 use app_settings::{Settings, SettingsHub};
+use app_ui::nav::NavAction;
 use app_ui::{AppAssets, AppShell, Theme, set_theme};
 use audio_engine::sink::CpalSink;
 use clap::Parser;
@@ -54,10 +55,25 @@ struct Cli {
     /// title, for screenshotting the player bar's one-line truncation.
     #[arg(long, hide = true)]
     fake_player_long_title: bool,
+    /// Fakes only, hidden: start the fake player on an AI-flagged track, for
+    /// screenshotting the player bar/Now Playing AI badge without a window-width-
+    /// sensitive click sequence.
+    #[arg(long, hide = true)]
+    fake_player_ai: bool,
     /// Fakes only, hidden: open the fullscreen Now Playing view immediately at
     /// startup, for the screenshot recipe (no click/shortcut needed to reach it).
     #[arg(long, hide = true)]
     fake_open_now_playing: bool,
+    /// Fakes only, hidden: open the "Analog Ghosts" fixture album (the one flagged
+    /// AI) immediately at startup — a click sequence that would have to be redone,
+    /// width-sensitively, at every `--width` otherwise.
+    #[arg(long, hide = true)]
+    fake_open_album_ai: bool,
+    /// Fakes only, hidden: open the "Deep Focus" fixture playlist (AI-flagged and
+    /// ordinary tracks mixed, one with a deliberately long title) immediately at
+    /// startup, for the same reason as `fake_open_album_ai`.
+    #[arg(long, hide = true)]
+    fake_open_playlist_ai: bool,
     /// Fakes only: also start the desktop integrations (MPRIS, scrobbling, Discord
     /// presence) against the fake player. Off by default, because a `--fake` run must not
     /// claim the real app's bus name or send a fake listen to a real account; with the
@@ -347,7 +363,17 @@ fn main() {
     let cli = Cli::parse();
 
     let theme_arg = cli.theme;
-    let open_now_playing = cli.fake_open_now_playing;
+    let initial_nav = if cli.fake_open_now_playing {
+        Some(NavAction::GoNowPlaying)
+    } else if cli.fake_open_album_ai {
+        Some(NavAction::OpenAlbum(AlbumId::new("album-analog-ghosts")))
+    } else if cli.fake_open_playlist_ai {
+        Some(NavAction::OpenPlaylist(PlaylistId::new(
+            "playlist-deep-focus",
+        )))
+    } else {
+        None
+    };
 
     gpui::application()
         .with_assets(AppAssets)
@@ -386,6 +412,7 @@ fn main() {
                     || cli.fake_player_buffering
                     || cli.fake_player_error
                     || cli.fake_player_long_title
+                    || cli.fake_player_ai
                 {
                     services.player =
                         Arc::new(app_fakes::FakePlayer::with_sim(app_fakes::PlayerSim {
@@ -395,6 +422,7 @@ fn main() {
                                 "simulated player error (--fake-player-error)".to_string()
                             }),
                             long_title: cli.fake_player_long_title,
+                            ai: cli.fake_player_ai,
                         }));
                 }
                 if let Some(state) = cli.fake_integration_state {
@@ -471,7 +499,7 @@ fn main() {
                         services,
                         settings_hub,
                         system_appearance,
-                        open_now_playing,
+                        initial_nav,
                         window,
                         cx,
                     )

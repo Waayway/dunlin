@@ -132,7 +132,7 @@ impl AppShell {
         services: Services,
         settings: Arc<SettingsHub>,
         system_appearance: WindowAppearance,
-        open_now_playing: bool,
+        initial_nav: Option<NavAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -190,8 +190,8 @@ impl AppShell {
             now_playing_panel_hidden: false,
             now_playing_color_cache: HashMap::new(),
         };
-        if open_now_playing {
-            shell.navigate(NavAction::GoNowPlaying, cx);
+        if let Some(action) = initial_nav {
+            shell.navigate(action, cx);
         }
         shell
     }

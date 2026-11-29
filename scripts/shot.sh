@@ -17,6 +17,14 @@
 #                 of its first four distinct track covers.
 #   playlist-numbers  clicks "Current obsessions" (103 fixture tracks): row numbers up
 #                 to 3 digits, to check the number column's alignment.
+#   playlist-ai   --fake-open-playlist-ai's "Deep Focus" playlist (phase 6h): mixes
+#                 AI-flagged and ordinary tracks, including one AI track with a
+#                 deliberately long title — proves the AI badge, the explicit badge and
+#                 a long truncated title all coexist with the row's trailing columns
+#                 still aligned. No click sequence (so it is reliable at every --width).
+#   album-ai      --fake-open-album-ai's "Analog Ghosts" album page (phase 6h), the one
+#                 fixture album flagged AI: header badge and every track row's badge.
+#                 No click sequence either.
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   player-paused   as playing, then clicks the play/pause button again (the paused icon).
@@ -81,8 +89,15 @@
 #     player bar's buffering indicator (hidden app flag).
 #   --fake-player-long-title  starts the fake player on a track with a deliberately long
 #     title, to screenshot the player bar's one-line truncation (hidden app flag).
+#   --fake-player-ai  starts the fake player on an AI-flagged track, to screenshot the
+#     player bar/Now Playing AI badge with no click sequence to redo per width (hidden
+#     app flag).
 #   --fake-open-now-playing  opens the fullscreen Now Playing view immediately at
 #     startup, no click/shortcut needed to reach it (hidden app flag).
+#   --fake-open-album-ai  opens the "Analog Ghosts" fixture album (AI-flagged)
+#     immediately at startup, for the album-ai page (hidden app flag).
+#   --fake-open-playlist-ai  opens the "Deep Focus" fixture playlist (mixed AI/ordinary
+#     tracks) immediately at startup, for the playlist-ai page (hidden app flag).
 #   --fake-integration-state <name>  all-off, connected or unconfigured: which situation
 #     the Integrations section shows (reports only; nothing real is started).
 #   --theme <name>  dark, light or system (default: dark, so screenshots are
@@ -107,6 +122,7 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
+    playlist-ai | album-ai | \
     playing | seeking | player-paused | player-shuffle | player-repeat-one | \
     player-muted | collection | queue | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
@@ -120,7 +136,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -131,7 +147,10 @@ fake_player_playing=""
 fake_player_error=""
 fake_player_buffering=""
 fake_player_long_title=""
+fake_player_ai=""
 fake_open_now_playing=""
+fake_open_album_ai=""
+fake_open_playlist_ai=""
 fake_integration_state=""
 fake_many_playlists=""
 fake_tracks=""
@@ -185,8 +204,20 @@ while [ $# -gt 0 ]; do
       fake_player_long_title="1"
       shift
       ;;
+    --fake-player-ai)
+      fake_player_ai="1"
+      shift
+      ;;
     --fake-open-now-playing)
       fake_open_now_playing="1"
+      shift
+      ;;
+    --fake-open-album-ai)
+      fake_open_album_ai="1"
+      shift
+      ;;
+    --fake-open-playlist-ai)
+      fake_open_playlist_ai="1"
       shift
       ;;
     --fake-integration-state)
@@ -238,7 +269,10 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
 [ -n "$fake_player_long_title" ] && app_args+=(--fake-player-long-title)
+[ -n "$fake_player_ai" ] && app_args+=(--fake-player-ai)
 [ -n "$fake_open_now_playing" ] && app_args+=(--fake-open-now-playing)
+[ -n "$fake_open_album_ai" ] && app_args+=(--fake-open-album-ai)
+[ -n "$fake_open_playlist_ai" ] && app_args+=(--fake-open-playlist-ai)
 [ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
 [ -n "$fake_tracks" ] && app_args+=(--fake-tracks "$fake_tracks")
 
@@ -252,7 +286,8 @@ app_pid=$!
 sleep 5
 
 case "$page" in
-  home | login | login-device | now-playing | now-playing-long-title) ;;
+  home | login | login-device | now-playing | now-playing-long-title | \
+    playlist-ai | album-ai) ;;
   now-playing-no-lyrics)
     # "Halflight" (Amber Static's second track) has no lyrics fixture, unlike the
     # first track every other --fake-player-playing/--fake-open-now-playing shot

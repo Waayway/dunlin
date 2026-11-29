@@ -23,8 +23,9 @@ pub struct FakePlayer {
 }
 
 /// Seeds a `FakePlayer`'s initial state for screenshotting the player bar's playing/
-/// buffering/error/long-title UI without a real engine — `dunlin --fake-player-playing`/
-/// `--fake-player-buffering`/`--fake-player-error`/`--fake-player-long-title`.
+/// buffering/error/long-title/AI UI without a real engine — `dunlin --fake-player-playing`/
+/// `--fake-player-buffering`/`--fake-player-error`/`--fake-player-long-title`/
+/// `--fake-player-ai`.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerSim {
     /// Starts on an ordinary playing track, with nothing else simulated — for
@@ -40,6 +41,10 @@ pub struct PlayerSim {
     /// columns (heart/quality/duration/buttons/menu) never get pushed off the window
     /// by a long title or artist name (phase 6e).
     pub long_title: bool,
+    /// Flags the placeholder track AI-generated, so the player bar and Now Playing view
+    /// can be screenshotted with the badge live without a click sequence that would
+    /// have to be redone per `--width` (phase 6h) — the same reasoning as `playing`.
+    pub ai: bool,
 }
 
 impl Default for FakePlayer {
@@ -54,7 +59,7 @@ impl FakePlayer {
     /// `FakePlayer::new()` (via `PlayerSim::default()`) stays an empty, idle player.
     pub fn with_sim(sim: PlayerSim) -> Self {
         let mut state = PlayerState::default();
-        if (sim.playing || sim.buffering || sim.error.is_some() || sim.long_title)
+        if (sim.playing || sim.buffering || sim.error.is_some() || sim.long_title || sim.ai)
             && let Some(mut track) = crate::data::build_tracks().into_iter().next()
         {
             if sim.long_title {
@@ -65,6 +70,9 @@ impl FakePlayer {
                 track.artist_name =
                     "The Stupendium, ZaBlackRose, Glass Horizon and the Rest of the Collective"
                         .to_string();
+            }
+            if sim.ai {
+                track.ai = true;
             }
             state.queue = vec![track];
             state.queue_index = Some(0);
