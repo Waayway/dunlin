@@ -1,4 +1,5 @@
 use app_core::LoginState;
+use gpui::component::input::Input;
 use gpui::{ClipboardItem, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
@@ -94,9 +95,9 @@ impl AppShell {
                     .mt(theme.gap)
                     .child("Finished? Paste the page's URL here:"),
             )
-            // Enter in this box submits the URL: `ShellInputs` wires its `Submitted`
+            // Enter in this box submits the URL: `ShellInputs` wires its `PressEnter`
             // to `LoginAction::SubmitRedirectUrl`, the same action "Continue" fires.
-            .child(self.inputs.login_redirect.clone())
+            .child(Input::new(&self.inputs.login_redirect))
             .child(
                 div()
                     .flex()

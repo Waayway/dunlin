@@ -275,6 +275,14 @@ fn kit_colors(theme: &Theme) -> ThemeColor {
     colors.danger = theme.danger.into();
     colors.danger_hover = theme.danger.into();
     colors.danger_active = theme.danger.into();
+    // The kit's `Input` draws its focus border from `ring`, the blinking caret from
+    // `caret`, and selected text's background from `selection` — the same three
+    // things our own, now-deleted `TextInput` drew from `border_focus`/`accent`/
+    // `selection`, so phase 6b's text-input migration maps all three rather than
+    // leaving them on the kit's own preset.
+    colors.ring = theme.border_focus.into();
+    colors.caret = theme.accent.into();
+    colors.selection = theme.selection.into();
     colors
 }
 
@@ -439,6 +447,9 @@ mod tests {
         assert_eq!(dark.primary, Theme::dark().accent.into());
         assert_eq!(dark.primary_foreground, Theme::dark().accent_text.into());
         assert_eq!(dark.danger, Theme::dark().danger.into());
+        assert_eq!(dark.ring, Theme::dark().border_focus.into());
+        assert_eq!(dark.caret, Theme::dark().accent.into());
+        assert_eq!(dark.selection, Theme::dark().selection.into());
 
         let light = kit_colors(&Theme::light());
         assert_eq!(light.background, Theme::light().background.into());

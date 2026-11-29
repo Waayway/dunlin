@@ -1,4 +1,5 @@
 use app_core::{PlayContext, RecentPlays, RecordedPlay, TopArtist, TopTrack};
+use gpui::component::input::Input;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
@@ -63,9 +64,9 @@ impl AppShell {
     }
 
     fn recent_body(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        // The shared `TextInput`, the same component the search and login boxes use;
-        // `ShellInputs` already wired its `Changed` to re-running the query.
-        let input = self.inputs.history_filter.clone();
+        // The shared kit `Input`, the same component the search and login boxes use;
+        // `ShellInputs` already wired its `Change` to re-running the query.
+        let input = Input::new(&self.inputs.history_filter);
 
         let rows: AnyElement = match self.history_recent.clone() {
             Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),

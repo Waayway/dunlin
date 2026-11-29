@@ -1,3 +1,4 @@
+use gpui::component::input::Input;
 use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
@@ -11,9 +12,10 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        // The shared `TextInput`: it owns the caret, the selection and the clipboard,
-        // and `ShellInputs` already wired its `Changed` to the debounced search.
-        let input = self.inputs.search.clone();
+        // The kit's `Input`/`InputState`: it owns the caret, the selection and the
+        // clipboard, and `ShellInputs` already wired its `Change` to the debounced
+        // search.
+        let input = Input::new(&self.inputs.search);
 
         let body: AnyElement = match self.search_results.clone() {
             Loadable::NotRequested => {

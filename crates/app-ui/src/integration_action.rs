@@ -8,13 +8,14 @@ use app_core::IntegrationKind;
 use gpui::Context;
 
 use crate::app::AppShell;
+use crate::inputs::update_in_window;
 
 impl AppShell {
     /// Validates the token in the (masked) box with ListenBrainz and saves it if the
     /// service accepts it. The box is cleared either way, so a token never sits in the UI
     /// after the call: it is in the keyring, and what the row shows is the account name.
     pub(crate) fn check_listenbrainz_token(&mut self, cx: &mut Context<Self>) {
-        let token = self.inputs.listenbrainz_token.read(cx).text().to_string();
+        let token = self.inputs.listenbrainz_token.read(cx).value().to_string();
         let control = self.services.integrations.clone();
         self.integration_busy = Some(IntegrationKind::ListenBrainz);
         self.integration_notice = None;
@@ -24,8 +25,9 @@ impl AppShell {
             let outcome = control.save_listenbrainz_token(token).await;
             let _ = this.update(cx, |shell, cx| {
                 shell.integration_busy = None;
-                shell.inputs.listenbrainz_token.update(cx, |input, cx| {
-                    input.clear(cx);
+                let input = shell.inputs.listenbrainz_token.clone();
+                update_in_window(cx, |window, cx| {
+                    input.update(cx, |input, cx| input.clean(window, cx));
                 });
                 shell.finish_integration_action(
                     IntegrationKind::ListenBrainz,

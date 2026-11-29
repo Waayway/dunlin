@@ -9,6 +9,5 @@ pub mod menu_placement;
 pub mod player_bar;
 pub mod sidebar;
 pub mod status;
-pub mod text_input;
 pub mod tooltip;
 pub mod track_row;

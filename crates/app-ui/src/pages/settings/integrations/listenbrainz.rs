@@ -1,4 +1,5 @@
 use app_core::{IntegrationKind, IntegrationReport};
+use gpui::component::input::Input;
 use gpui::{AnyElement, Context, Styled, div, prelude::*};
 
 use crate::app::AppShell;
@@ -10,11 +11,10 @@ impl AppShell {
     /// validates it with the service and only then saves it) and, once there is one,
     /// "Forget token".
     ///
-    /// The box is the shell's own `TextInput` in masked mode — the component 3b built for
-    /// exactly this and had no user for yet. Masked means the token is shown as dots and
-    /// that the box refuses Copy and Cut, so a saved token cannot be read back out of the
-    /// UI; it is never rendered anywhere else either, and the control layer answers with
-    /// an account name, never with the token.
+    /// The box is the kit's `Input` in masked mode: the token is shown as dots, and the
+    /// kit refuses Copy and Cut on a masked field on its own, so a saved token cannot be
+    /// read back out of the UI; it is never rendered anywhere else either, and the
+    /// control layer answers with an account name, never with the token.
     pub(crate) fn listenbrainz_controls(
         &mut self,
         report: &IntegrationReport,
@@ -25,7 +25,7 @@ impl AppShell {
         let mut controls = vec![
             div()
                 .w(theme.field_width)
-                .child(self.inputs.listenbrainz_token.clone())
+                .child(Input::new(&self.inputs.listenbrainz_token))
                 .into_any_element(),
         ];
 

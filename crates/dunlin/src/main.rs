@@ -433,8 +433,8 @@ fn main() {
                         .detach();
                 }
 
-                let shell =
-                    cx.new(|cx| AppShell::new(services, settings_hub, system_appearance, cx));
+                let shell = cx
+                    .new(|cx| AppShell::new(services, settings_hub, system_appearance, window, cx));
                 let focus_handle = shell.read(cx).focus_handle(cx);
                 window.focus(&focus_handle, cx);
                 shell

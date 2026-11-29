@@ -1,4 +1,7 @@
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, Window, div, prelude::*, px};
+use gpui::component::input::{Escape, Input};
+use gpui::{
+    AnyElement, Context, Focusable, IntoElement, SharedString, Styled, Window, div, prelude::*, px,
+};
 
 use crate::app::AppShell;
 use crate::theme::Theme;
@@ -60,7 +63,7 @@ impl AppShell {
         self.inputs
             .new_playlist
             .read(cx)
-            .focus_handle()
+            .focus_handle(cx)
             .focus(window, cx);
 
         let body = vec![
@@ -72,7 +75,7 @@ impl AppShell {
                     format!("{track_count} track(s) will be added.")
                 })
                 .into_any_element(),
-            self.inputs.new_playlist.clone().into_any_element(),
+            Input::new(&self.inputs.new_playlist).into_any_element(),
         ];
         let buttons = vec![
             self.dialog_button(theme, "new-playlist-cancel", "Cancel", false, cx)
@@ -80,7 +83,20 @@ impl AppShell {
             self.dialog_button(theme, "new-playlist-create", "Create", true, cx)
                 .into_any_element(),
         ];
-        dialog_frame(theme, "New playlist", body, buttons)
+        let frame = dialog_frame(theme, "New playlist", body, buttons);
+        // The kit's `InputState` has no "Cancelled" event of its own (unlike our old,
+        // deleted `TextInput`): an `Escape` with nothing to clean/unmark just
+        // propagates past it, so this is where it lands instead.
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .on_action(cx.listener(|this, _: &Escape, _window, cx| {
+                this.cancel_new_playlist(cx);
+            }))
+            .child(frame)
+            .into_any_element()
     }
 
     fn render_delete_dialog(

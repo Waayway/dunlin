@@ -125,6 +125,7 @@ impl AppShell {
         services: Services,
         settings: Arc<SettingsHub>,
         system_appearance: WindowAppearance,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         player_watch::spawn(&services, cx);
@@ -140,7 +141,7 @@ impl AppShell {
             services,
             home: Loadable::NotRequested,
             playlists: Loadable::NotRequested,
-            inputs: ShellInputs::new(cx),
+            inputs: ShellInputs::new(window, cx),
             search_results: Loadable::NotRequested,
             search_generation: 0,
             current_album: Loadable::NotRequested,
@@ -350,8 +351,10 @@ impl AppShell {
             ],
             LoginAction::SubmitRedirectUrl => {
                 let input = self.inputs.login_redirect.clone();
-                let url = input.read(cx).text().trim().to_string();
-                input.update(cx, |input, cx| input.clear(cx));
+                let url = input.read(cx).value().trim().to_string();
+                crate::inputs::update_in_window(cx, |window, cx| {
+                    input.update(cx, |input, cx| input.clean(window, cx));
+                });
                 vec![Box::pin(async move {
                     let _ = session.finish_login(url).await;
                 })]
@@ -377,7 +380,11 @@ impl AppShell {
         match event.keystroke.key.as_str() {
             "f" if modifiers.control => {
                 self.navigate(NavAction::GoSearch, cx);
-                self.inputs.search.read(cx).focus_handle().focus(window, cx);
+                self.inputs
+                    .search
+                    .read(cx)
+                    .focus_handle(cx)
+                    .focus(window, cx);
             }
             "q" if modifiers.control => {
                 self.navigate(NavAction::GoQueue, cx);
