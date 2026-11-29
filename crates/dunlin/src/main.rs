@@ -9,11 +9,10 @@ use std::sync::Arc;
 
 use app_core::{LoginState, PlayerSettings, Services, Session};
 use app_settings::{Settings, SettingsHub};
-use app_ui::{AppShell, IconAssets, Theme};
+use app_ui::{AppAssets, AppShell, Theme, set_theme};
 use audio_engine::sink::CpalSink;
 use clap::Parser;
-use gpui::{App, AppContext, Application, Focusable, WindowOptions};
-use gpui_platform::current_platform;
+use gpui::{App, AppContext, Focusable, WindowOptions};
 use integrations_control::AppIntegrationsControl;
 use integrations_runtime::IntegrationsRuntime;
 use tokio_bridge::TokioRuntimeBridge;
@@ -334,15 +333,19 @@ fn main() {
 
     let theme_arg = cli.theme;
 
-    Application::with_platform(current_platform(false))
-        .with_assets(IconAssets)
+    gpui::application()
+        .with_assets(AppAssets)
         .run(move |cx: &mut App| {
-            cx.set_global(match theme_arg {
-                ThemeArg::Dark => Theme::dark(),
-                ThemeArg::Light => Theme::light(),
-                // Corrected to the window's actual appearance as soon as it opens, below.
-                ThemeArg::System => Theme::dark(),
-            });
+            gpui::init(cx);
+            set_theme(
+                cx,
+                match theme_arg {
+                    ThemeArg::Dark => Theme::dark(),
+                    ThemeArg::Light => Theme::light(),
+                    // Corrected to the window's actual appearance as soon as it opens, below.
+                    ThemeArg::System => Theme::dark(),
+                },
+            );
 
             let settings_hub = open_settings(cli.fake);
             let settings = settings_hub.current();
@@ -415,16 +418,16 @@ fn main() {
             .detach();
 
             let theme_choice = settings.theme;
-            let window = cx.open_window(WindowOptions::default(), move |window, cx| {
+            let window = gpui::open_window(WindowOptions::default(), cx, move |window, cx| {
                 let system_appearance = window.appearance();
                 // `--theme` is the screenshot override and wins over everything; otherwise
                 // the saved `ThemeChoice` decides, falling back to the desktop's own
                 // appearance when it says "follow the system".
                 if theme_arg == ThemeArg::System {
-                    cx.set_global(Theme::for_choice(theme_choice, system_appearance));
+                    set_theme(cx, Theme::for_choice(theme_choice, system_appearance));
                     window
                         .observe_window_appearance(move |window, cx| {
-                            cx.set_global(Theme::for_choice(theme_choice, window.appearance()));
+                            set_theme(cx, Theme::for_choice(theme_choice, window.appearance()));
                             window.refresh();
                         })
                         .detach();
@@ -438,7 +441,7 @@ fn main() {
             });
 
             match window {
-                Ok(window) => window_control::serve(window_requests, window, cx),
+                Ok((window, _shell)) => window_control::serve(window_requests, window, cx),
                 Err(err) => {
                     eprintln!("failed to open window: {err}");
                     cx.quit();

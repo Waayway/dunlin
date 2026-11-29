@@ -1,5 +1,6 @@
 use app_settings::ThemeChoice;
-use gpui::{Global, Pixels, Rgba, WindowAppearance, px, rgb};
+use gpui::component::{Theme as KitTheme, ThemeColor, ThemeMode};
+use gpui::{App, Global, Pixels, Rgba, WindowAppearance, px, rgb};
 
 /// Every color and size used by the shell, in one place, so no view hardcodes a value.
 /// Two palettes (`dark`/`light`) share the same token names and sizes; only the colors
@@ -231,6 +232,59 @@ impl Default for Theme {
 
 impl Global for Theme {}
 
+/// Sets `theme` as our global, and pushes the same tokens onto gpui-kit's global
+/// theme first. Our `Theme` stays the single source of truth — system-follow
+/// (`main`'s `observe_window_appearance`) and the settings override
+/// (`AppShell::apply_settings`) both produce a `Theme` and must call this, not
+/// `cx.set_global` directly, or the kit's palette would drift from ours the next time
+/// either changes it.
+pub fn set_theme(cx: &mut App, theme: Theme) {
+    let mode = if is_dark(&theme) {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    KitTheme::change(mode, None, cx);
+    let colors = kit_colors(&theme);
+    KitTheme::update(cx, |kit| kit.colors = colors);
+    cx.set_global(theme);
+}
+
+/// The projection [`set_theme`] pushes onto the kit, split out so the mapping itself is
+/// unit-testable without a live `App`. Starts from the kit's own dark/light preset (for
+/// every token we have no equivalent of yet: charts, the sheet/list settings, ...) and
+/// overrides the ones our `Theme` does have an opinion on.
+fn kit_colors(theme: &Theme) -> ThemeColor {
+    let mut colors = if is_dark(theme) {
+        *ThemeColor::dark()
+    } else {
+        *ThemeColor::light()
+    };
+    colors.background = theme.background.into();
+    colors.foreground = theme.text.into();
+    colors.border = theme.border.into();
+    colors.input = theme.surface.into();
+    colors.popover = theme.surface.into();
+    colors.popover_foreground = theme.text.into();
+    colors.muted = theme.surface.into();
+    colors.muted_foreground = theme.text_muted.into();
+    colors.primary = theme.accent.into();
+    colors.primary_hover = theme.accent.into();
+    colors.primary_active = theme.accent.into();
+    colors.primary_foreground = theme.accent_text.into();
+    colors.danger = theme.danger.into();
+    colors.danger_hover = theme.danger.into();
+    colors.danger_active = theme.danger.into();
+    colors
+}
+
+/// Whether `theme` reads as a dark palette, used to pick which kit preset
+/// [`kit_colors`] starts from. Luminance rather than a stored flag, so a theme built any
+/// other way (a future custom palette) is classified the same way a person would see it.
+fn is_dark(theme: &Theme) -> bool {
+    relative_luminance(theme.background) < 0.5
+}
+
 /// WCAG relative luminance of an sRGB color (gamma-decoded channels, Rec. 709 weights).
 fn relative_luminance(color: Rgba) -> f32 {
     fn channel(c: f32) -> f32 {
@@ -368,5 +422,29 @@ mod tests {
         let black = rgb(0x000000);
         assert_eq!(contrast_ratio(white, black), contrast_ratio(black, white));
         assert!(contrast_ratio(white, white) >= 1.0);
+    }
+
+    #[test]
+    fn dark_and_light_are_told_apart_by_luminance() {
+        assert!(is_dark(&Theme::dark()));
+        assert!(!is_dark(&Theme::light()));
+    }
+
+    #[test]
+    fn syncing_maps_our_tokens_onto_the_kit_palette() {
+        let dark = kit_colors(&Theme::dark());
+        assert_eq!(dark.background, Theme::dark().background.into());
+        assert_eq!(dark.foreground, Theme::dark().text.into());
+        assert_eq!(dark.border, Theme::dark().border.into());
+        assert_eq!(dark.primary, Theme::dark().accent.into());
+        assert_eq!(dark.primary_foreground, Theme::dark().accent_text.into());
+        assert_eq!(dark.danger, Theme::dark().danger.into());
+
+        let light = kit_colors(&Theme::light());
+        assert_eq!(light.background, Theme::light().background.into());
+        assert_ne!(
+            dark.background, light.background,
+            "the two palettes must differ"
+        );
     }
 }

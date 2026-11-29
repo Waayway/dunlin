@@ -68,6 +68,28 @@ impl AssetSource for IconAssets {
     }
 }
 
+/// The source actually registered on the `Application`: our vendored player-bar icons
+/// first, falling back to gpui-kit's own bundled Lucide set so kit components (added
+/// from phase 6a step 2 on) resolve their icons too. `Application::with_assets` takes
+/// exactly one source, so the two have to be merged into one rather than registered
+/// side by side.
+pub struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(bytes) = IconAssets.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut names = IconAssets.list(path)?;
+        names.extend(gpui::assets::Assets.list(path)?);
+        Ok(names)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +126,21 @@ mod tests {
     fn an_unknown_path_is_none_not_an_error() {
         let source = IconAssets;
         assert!(source.load("icons/does-not-exist.svg").unwrap().is_none());
+    }
+
+    #[test]
+    fn app_assets_prefers_our_vendored_icon() {
+        let ours = IconAssets.load(IconName::Heart.path()).unwrap().unwrap();
+        let merged = AppAssets.load(IconName::Heart.path()).unwrap().unwrap();
+        assert_eq!(ours.as_ref(), merged.as_ref());
+    }
+
+    #[test]
+    fn app_assets_falls_back_to_the_kit_for_a_path_we_do_not_vendor() {
+        // `icons/search.svg` ships in gpui-kit-assets' default (curated) bundle; we
+        // vendor no icon by that name, so this only loads through the fallback.
+        assert!(IconAssets.load("icons/search.svg").unwrap().is_none());
+        let bytes = AppAssets.load("icons/search.svg").unwrap();
+        assert!(bytes.is_some_and(|bytes| !bytes.is_empty()));
     }
 }

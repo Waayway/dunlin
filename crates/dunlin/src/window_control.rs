@@ -2,10 +2,9 @@
 
 use std::sync::Arc;
 
-use app_ui::AppShell;
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt;
-use gpui::{App, WindowHandle};
+use gpui::{AnyWindowHandle, App};
 use integrations::WindowControl;
 
 /// What a desktop widget asked the window to do.
@@ -57,7 +56,7 @@ pub fn channel() -> (Arc<ChannelWindowControl>, UnboundedReceiver<WindowRequest>
 /// Runs the requests on the main thread for as long as the app lives.
 pub fn serve(
     mut requests: UnboundedReceiver<WindowRequest>,
-    window: WindowHandle<AppShell>,
+    window: AnyWindowHandle,
     cx: &mut App,
 ) {
     cx.spawn(async move |cx| {

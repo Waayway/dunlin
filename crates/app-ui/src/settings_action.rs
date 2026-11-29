@@ -4,7 +4,7 @@ use app_settings::Settings;
 use gpui::Context;
 
 use crate::app::AppShell;
-use crate::theme::Theme;
+use crate::theme::{Theme, set_theme};
 
 /// How long after the last change the settings file is written. A slider drag or a run
 /// of clicks is one save, not forty — the same reason (and the same `cx.spawn` + timer +
@@ -49,7 +49,10 @@ impl AppShell {
         self.settings_error = failure;
         // The theme is a gpui global, so changing it here is what repaints the whole
         // shell — including this page.
-        cx.set_global(Theme::for_choice(settings.theme, self.system_appearance));
+        set_theme(
+            cx,
+            Theme::for_choice(settings.theme, self.system_appearance),
+        );
         self.cache_usage_bytes = None;
         cx.refresh_windows();
     }

@@ -25,6 +25,6 @@ pub mod theme;
 
 pub use app::AppShell;
 pub use brand::APP_NAME;
-pub use icons::IconAssets;
+pub use icons::{AppAssets, IconAssets};
 pub use loadable::Loadable;
-pub use theme::Theme;
+pub use theme::{Theme, set_theme};
