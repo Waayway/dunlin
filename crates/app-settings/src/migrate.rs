@@ -12,11 +12,16 @@ use crate::settings::Settings;
 ///   `replay_gain: bool` ("normalise per track, or not at all").
 /// - **2** — `replay_gain` is the three-way [`app_core::ReplayGainMode`] and
 ///   `output_rate_policy` exists; `integrations` is four bools.
-/// - **3** — today: `integrations` is the whole
+/// - **3** — `integrations` is the whole
 ///   [`integration_config::IntegrationsConfig`], one table per integration, so the
 ///   advanced keys (a self-hosted ListenBrainz URL, the MPRIS bus name, the scrobble
 ///   retry policy) are in the file next to the flag that turns the integration on.
-pub const CURRENT_VERSION: u32 = 3;
+/// - **4** — today: `now_playing_tab` exists (which tab the Now Playing view's
+///   right-hand panel last showed). No value in an older file needs renaming or
+///   reshaping — `#[serde(default)]` already gives a file from any earlier version
+///   the current default ([`app_settings::NowPlayingTab::Lyrics`](crate::NowPlayingTab))
+///   — so there is no `upgrade_3_to_4`, only the version bump itself.
+pub const CURRENT_VERSION: u32 = 4;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -211,6 +216,17 @@ mod tests {
             settings.integrations.presence.timestamps,
             integration_config::TimestampMode::Remaining
         );
+    }
+
+    #[test]
+    fn a_version_3_file_without_now_playing_tab_gets_the_default_and_the_bumped_version() {
+        let settings =
+            parse(r#"{"version": 3, "quality": "high"}"#).expect("a v3 file is old, not corrupt");
+        assert_eq!(
+            settings.now_playing_tab,
+            crate::now_playing_tab::NowPlayingTab::Lyrics
+        );
+        assert_eq!(settings.version, CURRENT_VERSION);
     }
 
     #[test]

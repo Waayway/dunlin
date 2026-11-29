@@ -3,6 +3,7 @@ use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::migrate::CURRENT_VERSION;
+use crate::now_playing_tab::NowPlayingTab;
 use crate::theme_choice::ThemeChoice;
 
 /// How big the on-disk image cache may grow, in MB, when nothing says otherwise. Same
@@ -46,6 +47,9 @@ pub struct Settings {
     /// Reload the queue the app was closed with, paused, at startup.
     pub restore_queue: bool,
 
+    /// Which tab the Now Playing view's right-hand panel last showed.
+    pub now_playing_tab: NowPlayingTab,
+
     /// Everything the desktop integrations read: an `enabled` flag per integration plus
     /// the advanced keys (a self-hosted ListenBrainz URL, the MPRIS bus name, the
     /// scrobble queue policy, the Discord timestamp mode). The toggles are what the
@@ -69,6 +73,7 @@ impl Default for Settings {
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
             restore_queue: true,
+            now_playing_tab: NowPlayingTab::default(),
             integrations: IntegrationsConfig::default(),
         }
     }
@@ -128,6 +133,7 @@ mod tests {
         assert_eq!(settings.image_cache_mb, DEFAULT_IMAGE_CACHE_MB);
         assert!(settings.restore_queue);
         assert_eq!(settings.theme, ThemeChoice::System);
+        assert_eq!(settings.now_playing_tab, NowPlayingTab::Lyrics);
     }
 
     #[test]
@@ -141,6 +147,7 @@ mod tests {
             theme: ThemeChoice::Light,
             image_cache_mb: 1_000,
             restore_queue: false,
+            now_playing_tab: NowPlayingTab::Queue,
             ..Settings::default()
         };
         let text = serde_json::to_string_pretty(&settings).unwrap();
