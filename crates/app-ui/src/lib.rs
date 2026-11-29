@@ -2,6 +2,7 @@ pub mod app;
 pub mod assets;
 pub mod brand;
 pub mod components;
+mod current_track_menu;
 mod dispatch;
 pub mod history_actions;
 pub mod history_state;

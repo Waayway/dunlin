@@ -1,4 +1,6 @@
-use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{
+    Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div, prelude::*, px,
+};
 
 use crate::app::AppShell;
 use crate::components::badges::ai_badge;
@@ -12,6 +14,14 @@ impl AppShell {
     /// links into the catalog) and the favorite heart. `min_w(220px)` per the brief,
     /// `flex_1` so it and the right zone grow/shrink equally and the centre transport
     /// zone between them stays visually centred regardless of either side's content.
+    ///
+    /// Right-clicking anywhere in the zone — cover, title, artist, the heart, the empty
+    /// space beside them — opens the playing track's context menu
+    /// (`open_current_track_menu`), the same menu a track row in a list opens. The left
+    /// clicks inside the zone are untouched: gpui only arms `on_click` on a *left*
+    /// mouse-down (see `Interactivity::paint`), so the heart, the cover's expand and the
+    /// title/artist links never fire from a right-click, and the right-click is free to
+    /// bubble up to here from all three.
     pub(crate) fn player_bar_now_playing(
         &mut self,
         theme: &Theme,
@@ -72,12 +82,20 @@ impl AppShell {
             .map(|id| self.favorite_track_button(theme, &id, "player-bar", cx));
 
         div()
+            .id("player-bar-now-playing")
             .min_w(px(220.0))
             .flex_1()
             .flex()
             .flex_row()
             .items_center()
             .gap(theme.gap)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_current_track_menu(event.position, window, cx);
+                }),
+            )
             .child(cover_wrapper)
             .child(
                 // No `.flex_1()` here: this column must *shrink* (hence `min_w(0)`,

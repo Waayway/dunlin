@@ -9,6 +9,7 @@ use gpui::{
 
 use crate::app::AppShell;
 use crate::components::badges::ai_badge;
+use crate::components::menu_placement;
 use crate::components::tooltip::simple_tooltip;
 use crate::loadable::Loadable;
 use crate::menu_state::{self, MenuAction, MenuTarget};
@@ -119,10 +120,18 @@ impl AppShell {
 
     /// Positions the open menu's `PopupMenu` (its own content, rows and submenu are the
     /// kit's) and renders it last in the shell, above the page, with a transparent
-    /// full-window backdrop that closes it on any outside click.
-    pub(crate) fn render_context_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// full-window backdrop that closes it on any outside click. Which corner of the
+    /// menu lands on the cursor is `menu_placement::menu_corner`'s call, so a menu
+    /// opened near the bottom edge (every one the player bar opens) grows upwards
+    /// instead of being slid back over the cursor.
+    pub(crate) fn render_context_menu(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let (popup, anchor) = (menu.popup.clone(), menu.position);
+        let corner = menu_placement::menu_corner(anchor, window.viewport_size());
 
         Some(
             div()
@@ -143,6 +152,7 @@ impl AppShell {
                     deferred(
                         anchored()
                             .position(anchor)
+                            .anchor(corner)
                             .snap_to_window_with_margin(MENU_MARGIN)
                             .child(div().w(MENU_WIDTH).child(popup)),
                     )

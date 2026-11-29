@@ -49,6 +49,11 @@
 #   playlist-submenu-bottom  as context-menu-bottom, then opens "Add to playlist…" —
 #                 pair with --fake-many-playlists to prove the submenu scrolls inside
 #                 the viewport instead of overflowing it.
+#   player-menu   right-clicks the player bar's now-playing block in the window's
+#                 bottom-left corner (proves the playing track's menu opens there and
+#                 flips up off the bottom edge). Turns on --fake-player-playing itself.
+#   now-playing-menu  the same right-click on the fullscreen Now Playing view's cover.
+#                 Turns on --fake-player-playing and --fake-open-now-playing itself.
 #   new-playlist  opens the new-playlist dialog from the sidebar and types a name.
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
@@ -126,7 +131,7 @@ case "$page" in
     playing | seeking | player-paused | player-shuffle | player-repeat-one | \
     player-muted | collection | queue | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
-    playlist-submenu-bottom | \
+    playlist-submenu-bottom | player-menu | now-playing-menu | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
     history | \
@@ -136,7 +141,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, now-playing-menu, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -234,6 +239,19 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+# The two right-click-the-playing-track pages need a track in the player before there
+# is any menu to open at all, and reach that through the hidden fake flags rather than a
+# click on a track row: a click coordinate is not reliable at every --width, and these
+# two pages are run at several widths. Set here rather than left to the caller so the
+# page name alone is enough (passing the flags again as well is harmless).
+case "$page" in
+  player-menu) fake_player_playing="1" ;;
+  now-playing-menu)
+    fake_player_playing="1"
+    fake_open_now_playing="1"
+    ;;
+esac
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -501,6 +519,33 @@ case "$page" in
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 650 547
     sleep 1
+    ;;
+  player-menu)
+    # Right-click the player bar's now-playing block at the window's bottom-left
+    # corner: x=40 is over the 48px cover (the block starts at the bar's 16px padding),
+    # y is 20px up from the bottom edge, inside the 64px-tall controls row. No click
+    # sequence to get there — --fake-player-playing (set above) already has a track
+    # playing. Proves the menu opens for the playing track and flips up off the bottom
+    # edge instead of running past it.
+    DISPLAY="$display" xdotool mousemove --sync 40 $(( window_height - 20 )) click 3
+    sleep 1
+    # Park the pointer off the block afterwards (clear of the menu, which is about
+    # 240px wide): the cover and the title each have a tooltip of their own, and a
+    # pointer left resting on them draws it over the menu's lowest rows.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width / 2 )) 300
+    sleep 2
+    ;;
+  now-playing-menu)
+    # The same right-click on the fullscreen Now Playing view's cover/title block
+    # (opened at startup by --fake-open-now-playing, set above). The cover is centred in
+    # the left half of the window, well above the player bar, so the menu opens
+    # downwards here — unlike player-menu.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width / 4 )) \
+      $(( window_height / 2 )) click 3
+    sleep 1
+    # Park the pointer clear of the menu, same reason as player-menu above.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 60 )) 100
+    sleep 2
     ;;
   new-playlist)
     # The "+" next to the sidebar's Playlists heading opens the new-playlist dialog.

@@ -565,7 +565,7 @@ impl Render for AppShell {
                     .text_color(theme.danger)
                     .child(format!("Error: {message}"))
             });
-        let menu = self.render_context_menu(cx);
+        let menu = self.render_context_menu(window, cx);
         let dialog = self.render_dialogs(&theme, window, cx);
         // The Now Playing view covers the sidebar and the page area (the player bar
         // stays below either way) — a structural swap of this whole row, not a route
