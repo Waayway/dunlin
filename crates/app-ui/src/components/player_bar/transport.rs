@@ -1,9 +1,9 @@
 use app_core::{PlaybackStatus, RepeatMode};
+use gpui::assets::IconName;
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::icon::icon;
-use crate::icons::IconName;
 use crate::player_bar_state::PlayerBarAction;
 use crate::theme::Theme;
 

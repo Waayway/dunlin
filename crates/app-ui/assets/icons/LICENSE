@@ -16,10 +16,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-This directory vendors the following icons from Lucide (https://lucide.dev),
-unmodified except for `heart-filled.svg` (the stroke outline of Lucide's
-`heart` icon redrawn as a solid fill for the "favorited" state): shuffle,
-skip-back, play, pause, skip-forward, repeat, repeat-1, heart, heart-filled,
-list-music, mic, volume-0 (Lucide's `volume`), volume-1, volume-2, volume-x.
-None of these are from the Feather-derived subset Lucide's own LICENSE lists
-separately, so the ISC terms above are all that applies.
+As of phase 6b, every icon except `heart-filled.svg` is loaded from gpui-kit's
+own bundled Lucide catalogue (`gpui-kit-assets`, see that crate's
+`LICENSE-LUCIDE` for its notice) instead of being vendored here.
+
+`heart-filled.svg` remains vendored because Lucide has no solid-fill heart: it
+is the stroke outline of Lucide's `heart` icon (ISC, Lucide Icons and
+Contributors) redrawn as a solid fill for the "favorited" state. The ISC terms
+above are all that applies to it.

@@ -2,7 +2,7 @@ use app_core::{
     AlbumId, ArtistId, ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration, TrackId,
 };
 
-use crate::icons::IconName;
+use gpui::assets::IconName;
 
 /// What the player bar shows, derived from a `PlayerState` snapshot.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,7 +40,7 @@ impl PlayerBarViewModel {
     /// cycle icon for `Off`/`All`, which differ only by the icon's accent colour.
     pub fn repeat_icon(&self) -> IconName {
         match self.repeat {
-            RepeatMode::One => IconName::RepeatOne,
+            RepeatMode::One => IconName::Repeat1,
             RepeatMode::Off | RepeatMode::All => IconName::Repeat,
         }
     }
@@ -51,7 +51,7 @@ impl PlayerBarViewModel {
     pub fn volume_icon(&self) -> IconName {
         match self.volume_percent {
             0 => IconName::VolumeX,
-            1..=33 => IconName::Volume0,
+            1..=33 => IconName::Volume,
             34..=66 => IconName::Volume1,
             _ => IconName::Volume2,
         }
@@ -282,7 +282,7 @@ mod tests {
         for (mode, expected) in [
             (RepeatMode::Off, IconName::Repeat),
             (RepeatMode::All, IconName::Repeat),
-            (RepeatMode::One, IconName::RepeatOne),
+            (RepeatMode::One, IconName::Repeat1),
         ] {
             state.repeat = mode;
             assert_eq!(view_model(&state).repeat_icon(), expected);
@@ -293,8 +293,8 @@ mod tests {
     fn the_volume_icon_follows_the_level_in_thirds_with_zero_as_a_distinct_mute() {
         let cases = [
             (0.0, IconName::VolumeX),
-            (0.1, IconName::Volume0),
-            (0.33, IconName::Volume0),
+            (0.1, IconName::Volume),
+            (0.33, IconName::Volume),
             (0.34, IconName::Volume1),
             (0.66, IconName::Volume1),
             (0.67, IconName::Volume2),

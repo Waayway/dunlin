@@ -1,0 +1,119 @@
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Result, SharedString};
+
+/// The one icon gpui-kit's bundled Lucide catalogue has no name for: a solid-fill
+/// heart for the "favorited" state (Lucide's own `heart` is outline-only). Vendored
+/// under the kit's own `icons/<name>.svg` path scheme, so it loads through the same
+/// `Icon::path` call as every kit icon — see `assets/icons/LICENSE`.
+pub(crate) const HEART_FILLED_ICON_PATH: &str = "icons/heart-filled.svg";
+const HEART_FILLED_ICON_BYTES: &[u8] = include_bytes!("../assets/icons/heart-filled.svg");
+
+// The player bar's icons that are not part of gpui-kit-assets' curated default
+// bundle (its full Lucide catalogue has every one of these, just not pre-embedded),
+// named exactly as the kit's own `IconName` enum spells them.
+gpui::assets::icon_assets!(
+    PlayerBarIcons,
+    [
+        Shuffle,
+        SkipBack,
+        Play,
+        Pause,
+        SkipForward,
+        Repeat,
+        Repeat1,
+        Heart,
+        ListMusic,
+        Mic,
+        Volume,
+        Volume1,
+        Volume2,
+        VolumeX,
+    ]
+);
+
+/// The source registered on the `Application`: our one custom icon first, then the
+/// player bar's selected Lucide icons, falling back to gpui-kit's own default bundle
+/// (dialogs, inputs, menus and every other kit component draw their chrome icons —
+/// search, close, chevrons, check — from there). `Application::with_assets` takes
+/// exactly one source, so all three have to be merged into one.
+pub struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == HEART_FILLED_ICON_PATH {
+            return Ok(Some(Cow::Borrowed(HEART_FILLED_ICON_BYTES)));
+        }
+        if let Some(bytes) = PlayerBarIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut names = Vec::new();
+        if HEART_FILLED_ICON_PATH.starts_with(path) {
+            names.push(SharedString::from(HEART_FILLED_ICON_PATH));
+        }
+        names.extend(PlayerBarIcons.list(path)?);
+        names.extend(gpui::assets::Assets.list(path)?);
+        Ok(names)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::assets::IconName;
+
+    #[test]
+    fn app_assets_loads_the_custom_heart_filled_icon() {
+        let bytes = AppAssets.load(HEART_FILLED_ICON_PATH).unwrap().unwrap();
+        assert!(!bytes.is_empty());
+    }
+
+    #[test]
+    fn app_assets_loads_every_player_bar_icon() {
+        for name in [
+            IconName::Shuffle,
+            IconName::SkipBack,
+            IconName::Play,
+            IconName::Pause,
+            IconName::SkipForward,
+            IconName::Repeat,
+            IconName::Repeat1,
+            IconName::Heart,
+            IconName::ListMusic,
+            IconName::Mic,
+            IconName::Volume,
+            IconName::Volume1,
+            IconName::Volume2,
+            IconName::VolumeX,
+        ] {
+            let path = name.path();
+            let bytes = AppAssets
+                .load(&path)
+                .expect("asset source load must not error")
+                .unwrap_or_else(|| panic!("{path} must be embedded"));
+            assert!(!bytes.is_empty(), "{path} must not be empty");
+        }
+    }
+
+    #[test]
+    fn app_assets_falls_back_to_the_kit_for_its_own_chrome_icons() {
+        // `icons/search.svg` ships in gpui-kit-assets' curated default bundle (the
+        // kit's own components, e.g. `Input`'s clear button, draw it); we vendor no
+        // icon by that name, so this only loads through the fallback.
+        assert!(PlayerBarIcons.load("icons/search.svg").unwrap().is_none());
+        let bytes = AppAssets.load("icons/search.svg").unwrap();
+        assert!(bytes.is_some_and(|bytes| !bytes.is_empty()));
+    }
+
+    #[test]
+    fn an_unknown_path_falls_through_to_the_kits_own_not_found_error() {
+        // The kit's own default `Assets` (unlike our old, deleted `IconAssets`)
+        // reports a missing asset as an `Err`, not `Ok(None)` — the fallback below
+        // only has a path to defer to once ours and the kit's are both exhausted.
+        assert!(AppAssets.load("icons/does-not-exist.svg").is_err());
+    }
+}

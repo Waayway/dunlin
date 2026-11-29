@@ -1,10 +1,10 @@
+use gpui::assets::IconName;
 use gpui::{Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::badges::quality_badge;
 use crate::components::icon::icon;
 use crate::components::tooltip::simple_tooltip;
-use crate::icons::IconName;
 use crate::nav::{NavAction, Route};
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;

@@ -1,7 +1,9 @@
-use gpui::{IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::assets::IconName;
+use gpui::component::Icon;
+use gpui::{IntoElement, Rgba, SharedString, Styled, div, prelude::*};
 
+use crate::assets::HEART_FILLED_ICON_PATH;
 use crate::components::icon::icon;
-use crate::icons::IconName;
 use crate::theme::Theme;
 
 /// The small pill used for both the "E" explicit badge and quality labels ("FLAC",
@@ -26,10 +28,10 @@ pub fn explicit_badge(theme: &Theme) -> impl IntoElement + use<> {
 /// A filled or outline heart icon; the click handling lives on `AppShell` in
 /// `components/favorites.rs`, this is just the visual.
 pub fn heart_icon(theme: &Theme, filled: bool) -> impl IntoElement + use<> {
-    let (name, color) = if filled {
-        (IconName::HeartFilled, theme.danger)
+    let (source, color): (Icon, Rgba) = if filled {
+        (Icon::default().path(HEART_FILLED_ICON_PATH), theme.danger)
     } else {
-        (IconName::Heart, theme.text_muted)
+        (IconName::Heart.into(), theme.text_muted)
     };
-    icon(name, theme.icon_size, color)
+    icon(source, theme.icon_size, color)
 }

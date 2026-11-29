@@ -1,10 +1,10 @@
 pub mod app;
+pub mod assets;
 pub mod brand;
 pub mod components;
 mod dispatch;
 pub mod history_actions;
 pub mod history_state;
-pub mod icons;
 mod inputs;
 mod integration_action;
 mod integration_watch;
@@ -24,7 +24,7 @@ mod settings_watch;
 pub mod theme;
 
 pub use app::AppShell;
+pub use assets::AppAssets;
 pub use brand::APP_NAME;
-pub use icons::{AppAssets, IconAssets};
 pub use loadable::Loadable;
 pub use theme::{Theme, set_theme};
