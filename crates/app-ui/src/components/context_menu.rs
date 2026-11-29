@@ -1,7 +1,7 @@
-use std::time::Duration;
-
 use app_core::Playlist;
+use gpui::component::WindowExt as _;
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
+use gpui::component::notification::Notification;
 use gpui::{
     AnyElement, ClipboardItem, Context, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels,
     Point, SharedString, Styled, Window, anchored, deferred, div, prelude::*, px,
@@ -18,10 +18,6 @@ const MENU_WIDTH: Pixels = px(240.0);
 
 /// Kept clear between the menu and every window edge — the brief's 8px.
 const MENU_MARGIN: Pixels = px(8.0);
-
-/// How long the "Added to queue" confirmation stays up after a "Play next"/"Add to
-/// queue" menu row, once the menu itself has already closed.
-const QUEUE_CONFIRMATION_DURATION: Duration = Duration::from_secs(2);
 
 /// An open context menu: the kit's own `PopupMenu` (built once, by `open_menu`, so its
 /// submenu stays open across a re-render) and where it was clicked open.
@@ -153,46 +149,11 @@ impl AppShell {
         )
     }
 
-    /// Shows "Added to queue" for `QUEUE_CONFIRMATION_DURATION`, then clears itself —
-    /// unless a newer call already bumped the generation, same guard shape as the
-    /// settings page's debounced save.
-    fn show_queue_confirmation(&mut self, cx: &mut Context<Self>) {
-        self.queue_confirmation = Some("Added to queue".to_string());
-        self.queue_confirmation_generation += 1;
-        let generation = self.queue_confirmation_generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(QUEUE_CONFIRMATION_DURATION)
-                .await;
-            let _ = this.update(cx, |shell, cx| {
-                if shell.queue_confirmation_generation == generation {
-                    shell.queue_confirmation = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// The floating "Added to queue" pill, rendered above the player bar so it is
-    /// visible regardless of which page the menu was opened from.
-    pub(crate) fn render_queue_confirmation(&mut self, theme: &Theme) -> Option<AnyElement> {
-        let message = self.queue_confirmation.clone()?;
-        Some(
-            div()
-                .absolute()
-                .bottom(theme.player_bar_height + theme.gap)
-                .right(theme.padding)
-                .px(theme.gap)
-                .py(theme.gap_small)
-                .rounded(theme.radius)
-                .bg(theme.surface)
-                .border_1()
-                .border_color(theme.border)
-                .text_color(theme.text)
-                .child(message)
-                .into_any_element(),
-        )
+    /// Shows "Added to queue" as a transient toast — the kit's own `Notification`
+    /// autohides and animates itself, so there is no generation counter to guard a
+    /// later call from clearing a newer one, unlike this app's debounced saves.
+    fn show_queue_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.push_notification(Notification::success("Added to queue"), cx);
     }
 
     fn is_favorite_target(&self, target: &MenuTarget) -> bool {
@@ -208,7 +169,12 @@ impl AppShell {
     /// non-blocking paths the rest of the shell uses (`dispatch_enqueue`, the 1c
     /// favorites toggles, `playlist_edit`), and the menu closes unless the row only
     /// changes what the menu itself shows.
-    fn apply_menu_action(&mut self, action: MenuAction, cx: &mut Context<Self>) {
+    fn apply_menu_action(
+        &mut self,
+        action: MenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(menu) = self.menu.as_ref() else {
             return;
         };
@@ -218,15 +184,15 @@ impl AppShell {
             MenuAction::ShowPlaylists => return,
             MenuAction::PlayNext => {
                 self.dispatch_enqueue(tracks, true, cx);
-                self.show_queue_confirmation(cx);
+                self.show_queue_confirmation(window, cx);
             }
             MenuAction::AddToQueue => {
                 self.dispatch_enqueue(tracks, false, cx);
-                self.show_queue_confirmation(cx);
+                self.show_queue_confirmation(window, cx);
             }
             MenuAction::AddToPlaylist(id) => self.add_tracks_to_playlist(id, tracks, cx),
             MenuAction::NewPlaylist => {
-                self.open_new_playlist(tracks, cx);
+                self.open_new_playlist(tracks, window, cx);
             }
             MenuAction::GoToAlbum(id) => self.navigate(NavAction::OpenAlbum(id), cx),
             MenuAction::GoToArtist(id) => self.navigate(NavAction::OpenArtist(id), cx),
@@ -254,8 +220,10 @@ fn menu_item(
     action: MenuAction,
 ) -> PopupMenuItem {
     let shell = shell.clone();
-    PopupMenuItem::new(label).on_click(move |_event, _window, cx| {
-        shell.update(cx, |shell, cx| shell.apply_menu_action(action.clone(), cx));
+    PopupMenuItem::new(label).on_click(move |_event, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.apply_menu_action(action.clone(), window, cx)
+        });
     })
 }
 

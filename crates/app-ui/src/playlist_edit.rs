@@ -1,8 +1,7 @@
 use app_core::{PlaylistId, Track, TrackId};
-use gpui::Context;
+use gpui::{Context, Window};
 
 use crate::app::AppShell;
-use crate::inputs::update_in_window;
 use crate::loadable::{Loadable, run_through_background};
 
 /// The new-playlist dialog's state: the tracks to put in the playlist once it exists
@@ -22,11 +21,15 @@ impl AppShell {
         cx.notify();
     }
 
-    pub(crate) fn open_new_playlist(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
+    pub(crate) fn open_new_playlist(
+        &mut self,
+        tracks: Vec<Track>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.playlist_error = None;
-        let input = self.inputs.new_playlist.clone();
-        update_in_window(cx, |window, cx| {
-            input.update(cx, |input, cx| input.clean(window, cx));
+        self.inputs.new_playlist.update(cx, |input, cx| {
+            input.clean(window, cx);
         });
         self.new_playlist = Some(NewPlaylistDraft {
             tracks: tracks.into_iter().map(|track| track.id).collect(),

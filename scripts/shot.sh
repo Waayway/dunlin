@@ -28,6 +28,8 @@
 #   collection    clicks "My Collection" in the sidebar.
 #   queue         plays a track, then opens the queue page (Ctrl+Q).
 #   track-menu    right-clicks the first track row on an album page.
+#   toast         right-clicks a track, then "Add to queue": the kit's transient
+#                 Notification toast.
 #   playlist-submenu  as track-menu, then opens "Add to playlist…".
 #   context-menu-bottom  right-clicks a row near the bottom edge of the window (proves
 #                 the menu flips upward instead of running off the bottom).
@@ -91,7 +93,7 @@ case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
     playing | seeking | player-paused | player-shuffle | player-repeat-one | \
     player-muted | collection | queue | \
-    track-menu | playlist-submenu | context-menu-bottom | context-menu-right | \
+    track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | \
     new-playlist | lyrics | lyrics-plain | history | \
     history-top | settings | settings-bottom | integrations | text-input)
@@ -100,7 +102,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, track-menu, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, new-playlist, lyrics, lyrics-plain, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -345,6 +347,16 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
+    sleep 1
+    ;;
+  toast)
+    # Right-click the first track row, then click "Add to queue" (the second row):
+    # the kit's transient Notification toast, not the dialog layer.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 327 click 1
     sleep 1
     ;;
   playlist-submenu)

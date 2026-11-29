@@ -176,8 +176,8 @@ impl AppShell {
                                     .cursor_pointer()
                                     .text_color(theme.text_muted)
                                     .hover(|row| row.text_color(theme.text))
-                                    .on_click(cx.listener(|this, _event, _window, cx| {
-                                        this.open_new_playlist(Vec::new(), cx);
+                                    .on_click(cx.listener(|this, _event, window, cx| {
+                                        this.open_new_playlist(Vec::new(), window, cx);
                                     }))
                                     .child("+"),
                             ),
