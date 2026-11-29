@@ -232,6 +232,7 @@ mod tests {
                 disc_number: 1,
                 duration_secs: 60,
                 explicit: false,
+                ai: false,
                 cover: None,
             }],
             index: 0,
@@ -268,6 +269,7 @@ mod tests {
             duration: TrackDuration::from_secs(180),
             quality: app_core::Quality::Lossless,
             explicit: false,
+            ai: false,
             cover: None,
         }];
         let snapshot = QueueSnapshot::capture(

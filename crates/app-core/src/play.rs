@@ -41,6 +41,7 @@ impl Play {
             duration: self.duration,
             quality: self.quality,
             explicit: false,
+            ai: false,
             cover: self.cover.clone(),
         }
     }

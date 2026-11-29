@@ -4,6 +4,13 @@ use tidlers::client::models::album::{Album as EmbeddedAlbum, AlbumResponse, Arti
 use super::dates::parse_release_year;
 use super::quality::map_quality;
 
+/// `ai` always comes back `false` from every mapper in this file: TIDAL's v1 catalogue
+/// JSON carries `"ai": false` on the album object too (confirmed in tidlers' own
+/// `home.rs` test fixture), but none of `AlbumResponse`/`ArtistAlbum`/`EmbeddedAlbum`
+/// have a field for it, so it is silently dropped before we see it, and `tidal-api` has
+/// no way to reach the raw response body instead (see the phase-6h report). Flip this
+/// the moment tidlers exposes the field.
+///
 /// Maps the full `get_album` response. Its `cover`/`artist` are always present.
 pub fn map_album_response(album: &AlbumResponse) -> Album {
     Album {
@@ -15,6 +22,7 @@ pub fn map_album_response(album: &AlbumResponse) -> Album {
         track_count: album.number_of_tracks,
         cover: Some(ImageId::new(album.cover.clone())),
         explicit: album.explicit,
+        ai: false,
         quality: map_quality(&album.audio_quality),
     }
 }
@@ -30,6 +38,7 @@ pub fn map_artist_album(album: &ArtistAlbum) -> Album {
         track_count: album.number_of_tracks,
         cover: Some(ImageId::new(album.cover.clone())),
         explicit: album.explicit,
+        ai: false,
         quality: map_quality(&album.audio_quality),
     }
 }
@@ -50,6 +59,7 @@ pub fn map_favorite_album(album: &EmbeddedAlbum) -> Album {
         track_count: album.number_of_tracks.unwrap_or(0),
         cover: album.cover.clone().map(ImageId::new),
         explicit: album.explicit.unwrap_or(false),
+        ai: false,
         quality: map_quality(album.audio_quality.as_deref().unwrap_or("")),
     }
 }
@@ -86,6 +96,29 @@ mod tests {
         assert!(mapped.explicit);
         assert_eq!(mapped.quality, app_core::Quality::HiRes);
         assert_eq!(mapped.cover.unwrap().as_str(), "abc-def");
+        // No "ai" field in this fixture — the absent case.
+        assert!(!mapped.ai);
+    }
+
+    #[test]
+    fn ai_false_in_the_wire_fixture_maps_to_ai_false() {
+        let mut value: serde_json::Value = serde_json::from_str(ALBUM_RESPONSE).unwrap();
+        value["ai"] = serde_json::json!(false);
+        let album: AlbumResponse = serde_json::from_value(value).unwrap();
+        assert!(!map_album_response(&album).ai);
+    }
+
+    /// `AlbumResponse` has no `ai` field, so it silently drops `"ai": true` on
+    /// deserialize — `map_album_response` never even sees it. This test exists to break
+    /// (loudly) the day tidlers starts exposing the field, as a reminder to flip
+    /// `map_album_response`'s `ai: false` over to the real value instead of leaving it
+    /// stale.
+    #[test]
+    fn ai_true_in_the_wire_fixture_is_silently_dropped_by_tidlers_today() {
+        let mut value: serde_json::Value = serde_json::from_str(ALBUM_RESPONSE).unwrap();
+        value["ai"] = serde_json::json!(true);
+        let album: AlbumResponse = serde_json::from_value(value).unwrap();
+        assert!(!map_album_response(&album).ai);
     }
 
     #[test]

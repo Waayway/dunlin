@@ -151,6 +151,7 @@ mod tests {
             duration: TrackDuration::from_secs(duration_secs),
             quality: Quality::Lossless,
             explicit: false,
+            ai: false,
             cover: None,
         }
     }

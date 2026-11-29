@@ -9,6 +9,7 @@ struct AlbumFixture {
     track_count: u32,
     quality: Quality,
     explicit: bool,
+    ai: bool,
 }
 
 const ALBUMS: [AlbumFixture; 8] = [
@@ -21,6 +22,7 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::Lossless,
         explicit: false,
+        ai: false,
     },
     AlbumFixture {
         id: "album-low-tide-radio",
@@ -31,6 +33,7 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::Lossless,
         explicit: false,
+        ai: false,
     },
     AlbumFixture {
         id: "album-paper-weather",
@@ -41,6 +44,7 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::Normal,
         explicit: false,
+        ai: false,
     },
     AlbumFixture {
         id: "album-sundown-freight",
@@ -51,6 +55,7 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::High,
         explicit: false,
+        ai: false,
     },
     AlbumFixture {
         id: "album-gravel-hymn",
@@ -61,6 +66,7 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::HiRes,
         explicit: true,
+        ai: false,
     },
     AlbumFixture {
         id: "album-analog-ghosts",
@@ -71,6 +77,9 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::Lossless,
         explicit: false,
+        // The one fixture album flagged AI-generated, so fake mode always has one to
+        // screenshot without hand-editing the fixtures each time.
+        ai: true,
     },
     AlbumFixture {
         id: "album-bluebird-lane",
@@ -81,6 +90,7 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::Normal,
         explicit: false,
+        ai: false,
     },
     AlbumFixture {
         id: "album-nocturne-engines",
@@ -91,6 +101,7 @@ const ALBUMS: [AlbumFixture; 8] = [
         track_count: 5,
         quality: Quality::HiRes,
         explicit: false,
+        ai: false,
     },
 ];
 
@@ -109,6 +120,7 @@ pub fn build_albums() -> Vec<Album> {
                 album.id
             ))),
             explicit: album.explicit,
+            ai: album.ai,
             quality: album.quality,
         })
         .collect()

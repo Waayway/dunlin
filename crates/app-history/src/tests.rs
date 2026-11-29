@@ -377,6 +377,7 @@ fn a_track() -> Track {
         duration: TrackDuration::from_secs(60),
         quality: Quality::Lossless,
         explicit: false,
+        ai: false,
         cover: Some(ImageId::new("cover-1")),
     }
 }

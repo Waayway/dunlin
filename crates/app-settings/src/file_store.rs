@@ -285,6 +285,7 @@ mod tests {
                 disc_number: 1,
                 duration_secs: 100,
                 explicit: false,
+                ai: false,
                 cover: None,
             }],
             index: 0,

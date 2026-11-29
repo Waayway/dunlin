@@ -97,6 +97,10 @@ fn map_shortcut_item(item: &HomeShortcutItem) -> Option<HomeItem> {
     }
 }
 
+/// `ai` always comes back `false`: `HomeAlbumData` has no field for it (dropped by
+/// tidlers on deserialize, same limitation as the other mappers — see the phase-6h
+/// report). Home-feed track/mix items are skipped before mapping at all (see
+/// `map_list_item`/`map_shortcut_item` above), so their `isAI`/`ai` never comes up here.
 fn map_home_album(data: &HomeAlbumData) -> Album {
     let (artist_id, artist_name) = data
         .artists
@@ -115,6 +119,7 @@ fn map_home_album(data: &HomeAlbumData) -> Album {
         track_count: data.number_of_tracks,
         cover: Some(ImageId::new(data.cover.clone())),
         explicit: data.explicit,
+        ai: false,
         quality: map_quality(&data.audio_quality),
     }
 }

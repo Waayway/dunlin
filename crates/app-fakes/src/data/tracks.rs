@@ -7,6 +7,7 @@ struct AlbumTracks {
     artist_name: &'static str,
     quality: Quality,
     explicit: bool,
+    ai: bool,
     tracks: [(&'static str, &'static str, u32, u64); 5],
 }
 
@@ -18,6 +19,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "Nova Fenwick",
         quality: Quality::Lossless,
         explicit: false,
+        ai: false,
         tracks: [
             ("track-amber-static-01", "Static Bloom", 1, 198),
             ("track-amber-static-02", "Halflight", 2, 221),
@@ -33,6 +35,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "Nova Fenwick",
         quality: Quality::Lossless,
         explicit: false,
+        ai: false,
         tracks: [
             ("track-low-tide-radio-01", "Low Tide", 1, 210),
             ("track-low-tide-radio-02", "Radio Silence", 2, 245),
@@ -48,6 +51,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "The Marigold Sirens",
         quality: Quality::Normal,
         explicit: false,
+        ai: false,
         tracks: [
             ("track-paper-weather-01", "Paper Weather", 1, 189),
             ("track-paper-weather-02", "Thin Ice", 2, 204),
@@ -63,6 +67,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "Dustbowl Radio",
         quality: Quality::High,
         explicit: false,
+        ai: false,
         tracks: [
             ("track-sundown-freight-01", "Sundown Freight", 1, 212),
             ("track-sundown-freight-02", "Boxcar Blues", 2, 198),
@@ -78,6 +83,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "Dustbowl Radio",
         quality: Quality::HiRes,
         explicit: true,
+        ai: false,
         tracks: [
             ("track-gravel-hymn-01", "Gravel Hymn", 1, 223),
             ("track-gravel-hymn-02", "Dust and Bone", 2, 201),
@@ -93,11 +99,21 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "Kilo Static",
         quality: Quality::Lossless,
         explicit: false,
+        // The one fixture album flagged AI-generated, so fake mode always has one to
+        // screenshot without hand-editing the fixtures each time.
+        ai: true,
         tracks: [
             ("track-analog-ghosts-01", "Analog Ghosts", 1, 198),
             ("track-analog-ghosts-02", "Static Pulse", 2, 212),
             ("track-analog-ghosts-03", "Tape Hiss", 3, 165),
-            ("track-analog-ghosts-04", "Frequency Drift", 4, 289),
+            // Deliberately long: proves the title truncates before the trailing badges
+            // (AI/explicit/duration/quality/menu) ever get pushed off the row.
+            (
+                "track-analog-ghosts-04",
+                "Frequency Drift (Extended Late-Night Radio Edit for the Longest Possible Playlist Row Title Imaginable)",
+                4,
+                289,
+            ),
             ("track-analog-ghosts-05", "Signal Lost", 5, 223),
         ],
     },
@@ -108,6 +124,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "Esme Carraway",
         quality: Quality::Normal,
         explicit: false,
+        ai: false,
         tracks: [
             ("track-bluebird-lane-01", "Bluebird Lane", 1, 187),
             ("track-bluebird-lane-02", "Porch Light", 2, 201),
@@ -123,6 +140,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         artist_name: "Glass Horizon",
         quality: Quality::HiRes,
         explicit: false,
+        ai: false,
         tracks: [
             ("track-nocturne-engines-01", "Nocturne Engines", 1, 245),
             ("track-nocturne-engines-02", "Glasswork", 2, 198),
@@ -153,6 +171,7 @@ pub fn build_tracks() -> Vec<Track> {
                     duration: TrackDuration::from_secs(*secs),
                     quality: album.quality,
                     explicit: album.explicit,
+                    ai: album.ai,
                     cover: Some(ImageId::new(format!(
                         "{}-0000-0000-0000-000000000000",
                         album.album_id

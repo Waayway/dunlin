@@ -26,6 +26,8 @@ pub struct SnapshotTrack {
     #[serde(default)]
     pub explicit: bool,
     #[serde(default)]
+    pub ai: bool,
+    #[serde(default)]
     pub cover: Option<String>,
 }
 
@@ -48,6 +50,7 @@ impl SnapshotTrack {
             disc_number: track.disc_number,
             duration_secs: track.duration.as_secs(),
             explicit: track.explicit,
+            ai: track.ai,
             cover: track.cover.as_ref().map(|id| id.as_str().to_string()),
         }
     }
@@ -65,6 +68,7 @@ impl SnapshotTrack {
             duration: TrackDuration::from_secs(self.duration_secs),
             quality: RESTORED_QUALITY,
             explicit: self.explicit,
+            ai: self.ai,
             cover: self.cover.as_deref().map(ImageId::new),
         }
     }
@@ -208,6 +212,7 @@ mod tests {
             duration: TrackDuration::from_secs(210),
             quality: Quality::Lossless,
             explicit: true,
+            ai: true,
             cover: Some(ImageId::new("cover-uuid")),
         }
     }
@@ -226,6 +231,7 @@ mod tests {
         assert_eq!(restored.disc_number, original.disc_number);
         assert_eq!(restored.duration, original.duration);
         assert_eq!(restored.explicit, original.explicit);
+        assert_eq!(restored.ai, original.ai);
         assert_eq!(restored.cover, original.cover);
         // The one field deliberately not carried over: see `RESTORED_QUALITY`.
         assert_eq!(restored.quality, RESTORED_QUALITY);
@@ -375,6 +381,10 @@ mod tests {
         assert_eq!(snapshot.context_title, None);
         assert!(snapshot.user_queue.is_empty());
         assert_eq!(snapshot.to_tracks()[0].id, TrackId::new("t1"));
+        assert!(
+            !snapshot.to_tracks()[0].ai,
+            "a file written before the AI flag existed must not show the badge"
+        );
         assert_eq!(
             snapshot.play_context(),
             PlayContext::Album(AlbumId::new("album-9"))

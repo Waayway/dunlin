@@ -16,5 +16,8 @@ pub struct Track {
     pub duration: TrackDuration,
     pub quality: Quality,
     pub explicit: bool,
+    /// TIDAL's own "wholly AI-generated" label (`track.ai` in the v1 catalogue JSON).
+    /// Defaults to `false` wherever the source can't tell us either way.
+    pub ai: bool,
     pub cover: Option<ImageId>,
 }

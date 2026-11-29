@@ -7,6 +7,12 @@ use super::quality::map_quality;
 /// tracks) to our `Track`. A track's cover comes only from its album; a track with
 /// no `album` (seen on some favorites/playlist payloads) gets an empty album id and
 /// no cover rather than failing the mapping.
+///
+/// `ai` always comes back `false` here: TIDAL's v1 catalogue JSON carries `"ai": false`
+/// on the track object (confirmed in tidlers' own `playlist.rs` test fixture), but
+/// `tidlers::client::models::track::Track` has no field for it and silently drops it on
+/// deserialize, and `tidal-api` has no way to reach the raw response body instead (see
+/// the phase-6h report). Flip this the moment tidlers exposes the field.
 pub fn map_track(track: &TidalTrack) -> Track {
     let (album_id, album_title, cover) = match &track.album {
         Some(album) => (
@@ -29,6 +35,7 @@ pub fn map_track(track: &TidalTrack) -> Track {
         duration: TrackDuration::from_secs(track.duration),
         quality: map_quality(&track.audio_quality),
         explicit: track.explicit,
+        ai: false,
         cover,
     }
 }
@@ -74,6 +81,7 @@ mod tests {
         "upload": false,
         "accessType": "PUBLIC",
         "spotlighted": false,
+        "ai": false,
         "dateAdded": null,
         "index": null,
         "artist": {"id": 24959, "name": "The Mars Volta", "handle": null, "picture": null},
@@ -166,5 +174,25 @@ mod tests {
         assert!(mapped.cover.is_none());
         assert_eq!(mapped.quality, Quality::Normal);
         assert!(!mapped.explicit);
+        // No "ai" field in this fixture either — the absent case.
+        assert!(!mapped.ai);
+    }
+
+    #[test]
+    fn ai_false_in_the_wire_fixture_maps_to_ai_false() {
+        let track: TidalTrack = serde_json::from_str(TRACK_WITH_ALBUM).unwrap();
+        assert!(!map_track(&track).ai);
+    }
+
+    /// `tidlers::client::models::track::Track` has no `ai` field, so it silently drops
+    /// `"ai": true` on deserialize — `map_track` never even sees it. This test exists to
+    /// break (loudly) the day tidlers starts exposing the field, as a reminder to flip
+    /// `map_track`'s `ai: false` over to the real value instead of leaving it stale.
+    #[test]
+    fn ai_true_in_the_wire_fixture_is_silently_dropped_by_tidlers_today() {
+        let mut value: serde_json::Value = serde_json::from_str(TRACK_WITH_ALBUM).unwrap();
+        value["ai"] = serde_json::json!(true);
+        let track: TidalTrack = serde_json::from_value(value).unwrap();
+        assert!(!map_track(&track).ai);
     }
 }

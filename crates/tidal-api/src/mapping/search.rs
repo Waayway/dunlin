@@ -28,6 +28,9 @@ pub fn map_search_results(response: &SearchResultsResponse) -> SearchResults {
     }
 }
 
+/// `ai` always comes back `false` for both search mappers below: neither `SearchTrackHit`
+/// nor `SearchAlbumHit` has a field for it (dropped by tidlers on deserialize, same
+/// limitation as the other mappers — see the phase-6h report).
 fn map_search_track(hit: &SearchTrackHit) -> Track {
     let (artist_id, artist_name) = hit
         .artists
@@ -60,6 +63,7 @@ fn map_search_track(hit: &SearchTrackHit) -> Track {
         duration: TrackDuration::from_secs(hit.duration),
         quality: map_quality(hit.audio_quality.as_deref().unwrap_or("")),
         explicit: hit.explicit,
+        ai: false,
         cover,
     }
 }
@@ -85,6 +89,7 @@ fn map_search_album(hit: &SearchAlbumHit) -> Album {
         track_count: hit.number_of_tracks.unwrap_or(0),
         cover: hit.cover.clone().map(ImageId::new),
         explicit: hit.explicit.unwrap_or(false),
+        ai: false,
         quality: map_quality(hit.audio_quality.as_deref().unwrap_or("")),
     }
 }

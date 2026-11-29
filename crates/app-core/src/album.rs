@@ -10,5 +10,8 @@ pub struct Album {
     pub track_count: u32,
     pub cover: Option<ImageId>,
     pub explicit: bool,
+    /// TIDAL's own "wholly AI-generated" label (`album.ai` in the v1 catalogue JSON).
+    /// Defaults to `false` wherever the source can't tell us either way.
+    pub ai: bool,
     pub quality: Quality,
 }
