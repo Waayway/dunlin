@@ -88,9 +88,21 @@ pub struct Theme {
     /// bar gives things up as the window narrows: the quality pill first, then the
     /// queue button's count badge, then the volume slider shrinks. All three are given
     /// up by `player_bar_breakpoint_narrow`, the 900px floor the brief tests at.
+    ///
+    /// `player_bar_breakpoint_medium` doubles as the Now Playing view's own side-by-side
+    /// vs. stacked breakpoint (`pages::now_playing::layout`) — both are "about 1000px",
+    /// so this is one token, not two that would have to be kept in step by hand.
     pub player_bar_breakpoint_wide: Pixels,
     pub player_bar_breakpoint_medium: Pixels,
     pub player_bar_breakpoint_narrow: Pixels,
+
+    /// The Now Playing view's left-hand cover: as big as the window's height allows,
+    /// up to this.
+    pub now_playing_cover_max: Pixels,
+    /// Reserved above/below the cover for the view's own chrome (the header's
+    /// collapse/fullscreen buttons, the title/artist/album/quality/heart block, the
+    /// gaps between them) when picking how big the cover itself can be.
+    pub now_playing_chrome_reserve: Pixels,
 }
 
 impl Theme {
@@ -147,6 +159,9 @@ impl Theme {
             player_bar_breakpoint_wide: px(1100.0),
             player_bar_breakpoint_medium: px(1000.0),
             player_bar_breakpoint_narrow: px(900.0),
+
+            now_playing_cover_max: px(560.0),
+            now_playing_chrome_reserve: px(260.0),
         }
     }
 
@@ -201,6 +216,9 @@ impl Theme {
             player_bar_breakpoint_wide: px(1100.0),
             player_bar_breakpoint_medium: px(1000.0),
             player_bar_breakpoint_narrow: px(900.0),
+
+            now_playing_cover_max: px(560.0),
+            now_playing_chrome_reserve: px(260.0),
         }
     }
 

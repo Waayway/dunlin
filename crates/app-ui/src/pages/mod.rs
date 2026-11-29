@@ -5,6 +5,7 @@ pub mod history;
 pub mod home;
 pub mod login;
 pub mod lyrics;
+pub mod now_playing;
 pub mod playlist;
 pub mod queue;
 pub mod search;

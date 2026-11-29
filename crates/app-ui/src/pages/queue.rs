@@ -19,17 +19,8 @@ impl AppShell {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let state = self.services.player.state();
-        let count = state.remaining_count();
-        let body: AnyElement = if state.current_track().is_none() {
-            empty_line(
-                theme,
-                "Nothing queued. Play an album or playlist to fill this.",
-            )
-            .into_any_element()
-        } else {
-            self.queue_body(theme, &state, cx).into_any_element()
-        };
+        let count = self.services.player.state().remaining_count();
+        let body = self.queue_contents(theme, cx);
 
         div()
             .flex()
@@ -51,6 +42,22 @@ impl AppShell {
                     ),
             )
             .child(body)
+    }
+
+    /// The queue's own body — "Nothing queued" or the three sections below — with no
+    /// header, so the Now Playing view's Queue tab (`pages::now_playing::right`) can
+    /// show exactly this without the "Queue"/track-count heading `render_queue` adds.
+    pub(crate) fn queue_contents(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let state = self.services.player.state();
+        if state.current_track().is_none() {
+            empty_line(
+                theme,
+                "Nothing queued. Play an album or playlist to fill this.",
+            )
+            .into_any_element()
+        } else {
+            self.queue_body(theme, &state, cx).into_any_element()
+        }
     }
 
     fn queue_body(

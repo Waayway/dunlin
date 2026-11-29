@@ -340,6 +340,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "gpui-kit",
+ "image",
  "integration-config",
  "pollster",
  "unicode-segmentation",

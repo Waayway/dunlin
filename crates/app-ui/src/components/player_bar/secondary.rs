@@ -30,6 +30,7 @@ impl AppShell {
     ) -> impl IntoElement + use<> {
         let on_lyrics_page = matches!(self.route(), Route::Lyrics);
         let on_queue_page = matches!(self.route(), Route::Queue);
+        let on_now_playing = matches!(self.route(), Route::NowPlaying);
 
         div()
             .flex_1()
@@ -57,6 +58,14 @@ impl AppShell {
                 cx,
             ))
             .child(self.player_bar_volume(theme, vm, widths.narrow_volume, cx))
+            .child(self.secondary_icon_button(
+                theme,
+                "now-playing-expand",
+                IconName::Maximize2,
+                "Now playing",
+                on_now_playing,
+                cx.listener(|this, _event, _window, cx| this.toggle_now_playing(cx)),
+            ))
     }
 
     fn player_bar_queue_button(
