@@ -27,7 +27,7 @@ impl AppShell {
     pub(crate) fn render_now_playing(
         &mut self,
         theme: &Theme,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let state = self.services.player.state();

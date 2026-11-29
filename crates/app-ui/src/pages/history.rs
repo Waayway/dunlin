@@ -1,9 +1,13 @@
 use app_core::{PlayContext, RecentPlays, RecordedPlay, TopArtist, TopTrack};
 use gpui::component::input::Input;
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
+use gpui::component::scroll::ScrollableElement;
+use gpui::{
+    AnyElement, Context, IntoElement, SharedString, Styled, Window, div, prelude::*, px, size,
+};
 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
+use crate::components::track_list;
 use crate::history_state::{self, HistoryTab, HistoryTop};
 use crate::loadable::Loadable;
 use crate::nav::NavAction;
@@ -15,20 +19,23 @@ impl AppShell {
     pub(crate) fn render_history(
         &mut self,
         theme: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         self.ensure_history_loaded(cx);
         let tab = self.history_tab;
         let body = match tab {
-            HistoryTab::Recent => self.recent_body(theme, cx),
+            HistoryTab::Recent => self.recent_body(theme, window, cx),
             HistoryTab::MostPlayed => self.most_played_body(theme, cx),
         };
 
         div()
             .flex()
             .flex_col()
-            .gap(theme.gap)
+            .size_full()
+            .min_h(px(0.0))
             .p(theme.padding)
+            .gap(theme.gap)
             .child(
                 div()
                     .flex()
@@ -60,10 +67,21 @@ impl AppShell {
                     )
                     .child(self.clear_history_button(theme, cx)),
             )
-            .child(body)
+            .child(div().flex_1().min_h(px(0.0)).child(body))
     }
 
-    fn recent_body(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// The filter box stays pinned above the list (it used to scroll away with it, when
+    /// the whole page was one plain scroll area) so it is always reachable while
+    /// scrolling a long "Recently played" result — the rows below it are now a virtual
+    /// list, which needs its own bounded viewport to size itself from, the same reason
+    /// the playlist/album pages' `content_area` stopped scrolling them (see
+    /// `app.rs::content_area`'s doc).
+    fn recent_body(
+        &mut self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // The shared kit `Input`, the same component the search and login boxes use;
         // `ShellInputs` already wired its `Change` to re-running the query.
         let input = Input::new(&self.inputs.history_filter);
@@ -86,26 +104,37 @@ impl AppShell {
             )
             .into_any_element(),
             Loadable::Ready(plays) => {
-                let mut children: Vec<AnyElement> = plays
-                    .iter()
-                    .map(|recorded| self.history_row(theme, recorded, cx))
+                let theme = *theme;
+                let count = plays.len();
+                // One extra item for the trailing paging control.
+                let sizes = (0..count + 1)
+                    .map(|_| size(px(0.0), theme.row_height))
                     .collect();
-                children.push(self.history_paging(theme, plays.len(), cx));
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.gap_small)
-                    .children(children)
-                    .into_any_element()
+                track_list::virtual_list(
+                    SharedString::from("history-recent"),
+                    sizes,
+                    theme.gap_small,
+                    window,
+                    cx,
+                    move |this, index, _window, cx| {
+                        if index < count {
+                            this.history_row(&theme, &plays[index], cx)
+                        } else {
+                            this.history_paging(&theme, count, cx).into_any_element()
+                        }
+                    },
+                )
             }
         };
 
         div()
             .flex()
             .flex_col()
+            .size_full()
+            .min_h(px(0.0))
             .gap(theme.gap)
             .child(input)
-            .child(rows)
+            .child(div().flex_1().min_h(px(0.0)).child(rows))
             .into_any_element()
     }
 
@@ -138,12 +167,12 @@ impl AppShell {
         let replay = play.clone();
         div()
             .id(SharedString::from(format!("history-{id}")))
+            .h(theme.row_height)
             .flex()
             .flex_row()
             .items_center()
             .gap(theme.gap)
             .px(theme.gap_small)
-            .py(theme.gap_small)
             .rounded(theme.radius_small)
             .cursor_pointer()
             .hover(|row| row.bg(theme.surface_hover))
@@ -198,7 +227,11 @@ impl AppShell {
             Loadable::Ready(top) if top.is_empty() => {
                 empty_line(theme, "Nothing played in the last 30 days.").into_any_element()
             }
-            Loadable::Ready(top) => self.top_lists(theme, &top, cx),
+            Loadable::Ready(top) => div()
+                .size_full()
+                .overflow_y_scrollbar()
+                .child(self.top_lists(theme, &top, cx))
+                .into_any_element(),
         }
     }
 

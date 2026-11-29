@@ -34,6 +34,10 @@ pub struct Theme {
     pub player_bar_controls_row_height: Pixels,
     pub cover_size: Pixels,
     pub row_height: Pixels,
+    /// A virtualized list's section-heading slot (the queue's "Now playing"/"Next in
+    /// queue"/"Next from…" labels): one text line plus a little breathing room, fixed
+    /// because the virtual list needs every item's height up front.
+    pub list_heading_height: Pixels,
     pub radius: Pixels,
     pub radius_small: Pixels,
     pub gap: Pixels,
@@ -130,6 +134,7 @@ impl Theme {
             player_bar_controls_row_height: px(64.0),
             cover_size: px(160.0),
             row_height: px(48.0),
+            list_heading_height: px(28.0),
             radius: px(8.0),
             radius_small: px(4.0),
             gap: px(12.0),
@@ -187,6 +192,7 @@ impl Theme {
             player_bar_controls_row_height: px(64.0),
             cover_size: px(160.0),
             row_height: px(48.0),
+            list_heading_height: px(28.0),
             radius: px(8.0),
             radius_small: px(4.0),
             gap: px(12.0),

@@ -482,12 +482,12 @@ impl AppShell {
             Route::Home => self.render_home(theme, cx).into_any_element(),
             Route::Search => self.render_search(theme, cx).into_any_element(),
             Route::Collection => self.render_collection(theme, window, cx).into_any_element(),
-            Route::Queue => self.render_queue(theme, cx).into_any_element(),
+            Route::Queue => self.render_queue(theme, window, cx).into_any_element(),
             Route::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
             Route::NowPlaying => self
                 .render_now_playing(theme, window, cx)
                 .into_any_element(),
-            Route::History => self.render_history(theme, cx).into_any_element(),
+            Route::History => self.render_history(theme, window, cx).into_any_element(),
             Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, window, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
@@ -525,9 +525,12 @@ fn content_area(route: Route, content: AnyElement) -> AnyElement {
         .min_h(gpui::px(0.0))
         .min_w(gpui::px(0.0));
     match route {
-        Route::Lyrics | Route::Playlist(_) | Route::Album(_) | Route::Collection => {
-            area.child(content).into_any_element()
-        }
+        Route::Lyrics
+        | Route::Playlist(_)
+        | Route::Album(_)
+        | Route::Collection
+        | Route::History
+        | Route::Queue => area.child(content).into_any_element(),
         _ => area
             .overflow_y_scrollbar()
             .child(content)

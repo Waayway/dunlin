@@ -15,7 +15,7 @@ impl AppShell {
     pub(crate) fn now_playing_right(
         &mut self,
         theme: &Theme,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let active = self.settings.current().now_playing_tab;
@@ -43,7 +43,7 @@ impl AppShell {
 
         let body = match active {
             NowPlayingTab::Lyrics => self.render_lyrics(theme, window, cx).into_any_element(),
-            NowPlayingTab::Queue => self.queue_contents(theme, cx),
+            NowPlayingTab::Queue => self.queue_contents(theme, window, cx),
         };
 
         div()

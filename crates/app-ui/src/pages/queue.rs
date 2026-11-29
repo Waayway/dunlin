@@ -1,11 +1,72 @@
 use app_core::{PlayerState, Track};
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::{
+    AnyElement, Context, IntoElement, SharedString, Styled, Window, div, prelude::*, px, size,
+};
 
 use crate::app::AppShell;
 use crate::components::status::empty_line;
+use crate::components::track_list;
 use crate::components::track_row::{RowPosition, TrackRowClick, TrackRowOptions};
 use crate::queue_action::{QueueAction, UserQueueAction};
 use crate::theme::Theme;
+
+/// One item of the queue's single virtual list (see `queue_contents`'s doc): a section
+/// heading or a track row, carrying just enough to build that one item without
+/// rescanning `PlayerState` by position every time.
+enum QueueSlot {
+    NowPlayingHeading,
+    NowPlayingRow,
+    UserQueueHeading,
+    UserQueueEmptyHint,
+    /// Index into `PlayerState::user_queue`.
+    UserQueueRow(usize),
+    ContextHeading,
+    /// Index into `PlayerState::queue` (not an offset from the split point — the
+    /// move/remove actions address the full queue by this index).
+    ContextRow(usize),
+}
+
+impl QueueSlot {
+    fn height(&self, theme: &Theme) -> gpui::Pixels {
+        match self {
+            QueueSlot::NowPlayingHeading
+            | QueueSlot::UserQueueHeading
+            | QueueSlot::UserQueueEmptyHint
+            | QueueSlot::ContextHeading => theme.list_heading_height,
+            QueueSlot::NowPlayingRow | QueueSlot::UserQueueRow(_) | QueueSlot::ContextRow(_) => {
+                theme.row_height
+            }
+        }
+    }
+}
+
+/// The queue's slot plan, in display order: "Now playing" (one row), "Next in queue"
+/// (the user's manual adds, always shown so its empty-state hint has somewhere to live),
+/// then "Next from <context>" (the rest of the context the queue was started from —
+/// omitted entirely once it has nothing left). Pure function of `state`, so it is cheap
+/// to rebuild every render and unit-testable without a window.
+fn queue_plan(state: &PlayerState) -> Vec<QueueSlot> {
+    let mut items = Vec::new();
+    if state.current_track().is_some() {
+        items.push(QueueSlot::NowPlayingHeading);
+        items.push(QueueSlot::NowPlayingRow);
+    }
+
+    items.push(QueueSlot::UserQueueHeading);
+    if state.user_queue.is_empty() {
+        items.push(QueueSlot::UserQueueEmptyHint);
+    } else {
+        items.extend((0..state.user_queue.len()).map(QueueSlot::UserQueueRow));
+    }
+
+    let split = state.queue_index.map_or(0, |index| index + 1);
+    if split < state.queue.len() {
+        items.push(QueueSlot::ContextHeading);
+        items.extend((split..state.queue.len()).map(QueueSlot::ContextRow));
+    }
+
+    items
+}
 
 impl AppShell {
     /// The play queue: "Now playing" (one row), "Next in queue" (the user's manual
@@ -17,16 +78,19 @@ impl AppShell {
     pub(crate) fn render_queue(
         &mut self,
         theme: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let count = self.services.player.state().remaining_count();
-        let body = self.queue_contents(theme, cx);
+        let body = self.queue_contents(theme, window, cx);
 
         div()
             .flex()
             .flex_col()
-            .gap(theme.gap)
+            .size_full()
+            .min_h(gpui::px(0.0))
             .p(theme.padding)
+            .gap(theme.gap)
             .child(
                 div()
                     .flex()
@@ -41,54 +105,110 @@ impl AppShell {
                             .child(format!("{count} tracks")),
                     ),
             )
-            .child(body)
+            .child(div().flex_1().min_h(gpui::px(0.0)).child(body))
     }
 
-    /// The queue's own body — "Nothing queued" or the three sections below — with no
-    /// header, so the Now Playing view's Queue tab (`pages::now_playing::right`) can
-    /// show exactly this without the "Queue"/track-count heading `render_queue` adds.
-    pub(crate) fn queue_contents(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// The queue's own body — "Nothing queued" or a single virtualized list covering
+    /// every section — with no header, so the Now Playing view's Queue tab
+    /// (`pages::now_playing::right`) can show exactly this without the "Queue"/
+    /// track-count heading `render_queue` adds.
+    ///
+    /// One virtual list rather than three plain `.children(..)` sections: "Next from
+    /// <context>" is exactly as long as the album/playlist the queue was started from
+    /// (up to the same row counts `playlist`/`album` can reach), so it needed the same
+    /// fix. The three sections' headings become fixed-height items of this same list
+    /// (`QueueSlot`) instead of a sibling above a second, nested scroll area — the same
+    /// "mixed header+list as one list" shape `components::track_list::virtual_list`'s
+    /// doc describes for the playlist/album cover header.
+    pub(crate) fn queue_contents(
+        &mut self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let state = self.services.player.state();
         if state.current_track().is_none() {
-            empty_line(
+            return empty_line(
                 theme,
                 "Nothing queued. Play an album or playlist to fill this.",
             )
-            .into_any_element()
-        } else {
-            self.queue_body(theme, &state, cx).into_any_element()
+            .into_any_element();
         }
+
+        let plan = queue_plan(&state);
+        let theme = *theme;
+        let sizes = plan
+            .iter()
+            .map(|slot| size(px(0.0), slot.height(&theme)))
+            .collect();
+
+        track_list::virtual_list(
+            SharedString::from("queue"),
+            sizes,
+            theme.gap_small,
+            window,
+            cx,
+            move |this, index, _window, cx| this.queue_item(&theme, &state, &plan[index], cx),
+        )
     }
 
-    fn queue_body(
+    fn queue_item(
         &mut self,
         theme: &Theme,
         state: &PlayerState,
+        slot: &QueueSlot,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let now_playing = state
-            .current_track()
-            .cloned()
-            .map(|track| self.now_playing_section(theme, state, &track, cx));
-        let user_queue_section = self.user_queue_section(theme, state, cx);
-        let context_section = self.context_queue_section(theme, state, cx);
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap)
-            .children(now_playing)
-            .child(user_queue_section)
-            .children(context_section)
+    ) -> AnyElement {
+        match slot {
+            QueueSlot::NowPlayingHeading => heading_row(theme, "Now playing", None),
+            QueueSlot::NowPlayingRow => {
+                let track = state
+                    .current_track()
+                    .expect("queue_plan only emits NowPlayingRow when a track is current");
+                self.now_playing_row(theme, state, track, cx)
+            }
+            QueueSlot::UserQueueHeading => {
+                let clear = (!state.user_queue.is_empty()).then(|| {
+                    self.queue_button(
+                        theme,
+                        "user-queue-clear",
+                        "Clear",
+                        QueueButtonAction::User(UserQueueAction::Clear),
+                        cx,
+                    )
+                    .into_any_element()
+                });
+                heading_row(theme, "Next in queue", clear)
+            }
+            QueueSlot::UserQueueEmptyHint => div()
+                .h(theme.list_heading_height)
+                .text_color(theme.text_muted)
+                .child("Use \"Add to queue\" on any track.")
+                .into_any_element(),
+            QueueSlot::UserQueueRow(index) => self.user_queue_row(theme, state, *index, cx),
+            QueueSlot::ContextHeading => {
+                let title = state
+                    .context_title
+                    .clone()
+                    .unwrap_or_else(|| "this queue".to_string());
+                let heading = if state.shuffle {
+                    format!("Next from {title} (shuffled)")
+                } else {
+                    format!("Next from {title}")
+                };
+                heading_row(theme, &heading, None)
+            }
+            QueueSlot::ContextRow(index) => self.context_queue_row(theme, state, *index, cx),
+        }
     }
 
-    fn now_playing_section(
+    fn now_playing_row(
         &mut self,
         theme: &Theme,
         state: &PlayerState,
         track: &Track,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> AnyElement {
         let mut trailing = Vec::new();
         // Removing only makes sense for a context entry: a user-queue track that is
         // actually playing is not an entry left in any list any more.
@@ -106,7 +226,7 @@ impl AppShell {
                 .into_any_element(),
             );
         }
-        let row = self.track_row_with(
+        self.track_row_with(
             theme,
             track,
             TrackRowOptions {
@@ -117,201 +237,130 @@ impl AppShell {
                 position: RowPosition::Index(1),
             },
             cx,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap_small)
-            .child(div().text_color(theme.text_muted).child("Now playing"))
-            .child(row)
+        )
+        .into_any_element()
     }
 
-    /// "Next in queue": the user's manual adds, always rendered (unlike the context
-    /// section) so its empty-state hint has somewhere to live.
-    fn user_queue_section(
+    fn user_queue_row(
         &mut self,
         theme: &Theme,
         state: &PlayerState,
+        index: usize,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let clear = (!state.user_queue.is_empty()).then(|| {
-            self.queue_button(
-                theme,
-                "user-queue-clear",
-                "Clear",
-                QueueButtonAction::User(UserQueueAction::Clear),
-                cx,
-            )
-        });
-        let body: AnyElement = if state.user_queue.is_empty() {
-            empty_line(theme, "Use \"Add to queue\" on any track.").into_any_element()
-        } else {
-            let last = state.user_queue.len() - 1;
-            let mut rows = Vec::new();
-            for (index, track) in state.user_queue.iter().enumerate() {
-                let mut trailing = Vec::new();
-                if index > 0 {
-                    trailing.push(
-                        self.queue_row_button(
-                            theme,
-                            &format!("user-queue-up-{index}"),
-                            "↑",
-                            QueueButtonAction::User(UserQueueAction::MoveUp(index)),
-                            cx,
-                        )
-                        .into_any_element(),
-                    );
-                }
-                if index < last {
-                    trailing.push(
-                        self.queue_row_button(
-                            theme,
-                            &format!("user-queue-down-{index}"),
-                            "↓",
-                            QueueButtonAction::User(UserQueueAction::MoveDown(index)),
-                            cx,
-                        )
-                        .into_any_element(),
-                    );
-                }
-                trailing.push(
-                    self.queue_row_button(
-                        theme,
-                        &format!("user-queue-remove-{index}"),
-                        "✕",
-                        QueueButtonAction::User(UserQueueAction::Remove(index)),
-                        cx,
-                    )
-                    .into_any_element(),
-                );
-                rows.push(self.track_row_with(
-                    theme,
-                    track,
-                    TrackRowOptions {
-                        key: format!("user-queue-{index}-{}", track.id),
-                        click: TrackRowClick::JumpInUserQueue(index),
-                        trailing,
-                        highlight: false,
-                        position: RowPosition::Index(index + 1),
-                    },
-                    cx,
-                ));
-            }
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme.gap_small)
-                .children(rows)
-                .into_any_element()
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.gap_small)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(theme.gap)
-                    .child(div().text_color(theme.text_muted).child("Next in queue"))
-                    .children(clear),
-            )
-            .child(body)
-    }
-
-    /// "Next from <context title>": the rest of the context (not shown at all once it
-    /// has nothing left — there is no "up next from nothing" to render).
-    fn context_queue_section(
-        &mut self,
-        theme: &Theme,
-        state: &PlayerState,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let split = state.queue_index.map_or(0, |index| index + 1);
-        if split >= state.queue.len() {
-            return None;
-        }
-        let entries: Vec<(usize, Track)> = state.queue[split..]
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(offset, track)| (split + offset, track))
-            .collect();
-        let last = entries.len() - 1;
-        let title = state
-            .context_title
-            .clone()
-            .unwrap_or_else(|| "this queue".to_string());
-        let heading = if state.shuffle {
-            format!("Next from {title} (shuffled)")
-        } else {
-            format!("Next from {title}")
-        };
-
-        let mut rows = Vec::new();
-        for (position, (index, track)) in entries.into_iter().enumerate() {
-            let mut trailing = Vec::new();
-            if position > 0 {
-                trailing.push(
-                    self.queue_row_button(
-                        theme,
-                        &format!("queue-up-{index}"),
-                        "↑",
-                        QueueButtonAction::Context(QueueAction::MoveUp(index)),
-                        cx,
-                    )
-                    .into_any_element(),
-                );
-            }
-            if position < last {
-                trailing.push(
-                    self.queue_row_button(
-                        theme,
-                        &format!("queue-down-{index}"),
-                        "↓",
-                        QueueButtonAction::Context(QueueAction::MoveDown(index)),
-                        cx,
-                    )
-                    .into_any_element(),
-                );
-            }
+    ) -> AnyElement {
+        let track = &state.user_queue[index];
+        let last = state.user_queue.len() - 1;
+        let mut trailing = Vec::new();
+        if index > 0 {
             trailing.push(
                 self.queue_row_button(
                     theme,
-                    &format!("queue-remove-{index}"),
-                    "✕",
-                    QueueButtonAction::Context(QueueAction::Remove(index)),
+                    &format!("user-queue-up-{index}"),
+                    "↑",
+                    QueueButtonAction::User(UserQueueAction::MoveUp(index)),
                     cx,
                 )
                 .into_any_element(),
             );
-            rows.push(self.track_row_with(
-                theme,
-                &track,
-                TrackRowOptions {
-                    // The same track can sit in the context twice, so the row key has
-                    // to carry the position, not just the track id.
-                    key: format!("queue-{index}-{}", track.id),
-                    click: TrackRowClick::JumpInQueue(index),
-                    trailing,
-                    highlight: false,
-                    position: RowPosition::Index(position + 1),
-                },
-                cx,
-            ));
         }
-
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme.gap_small)
-                .child(div().text_color(theme.text_muted).child(heading))
-                .children(rows),
+        if index < last {
+            trailing.push(
+                self.queue_row_button(
+                    theme,
+                    &format!("user-queue-down-{index}"),
+                    "↓",
+                    QueueButtonAction::User(UserQueueAction::MoveDown(index)),
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        trailing.push(
+            self.queue_row_button(
+                theme,
+                &format!("user-queue-remove-{index}"),
+                "✕",
+                QueueButtonAction::User(UserQueueAction::Remove(index)),
+                cx,
+            )
+            .into_any_element(),
+        );
+        self.track_row_with(
+            theme,
+            track,
+            TrackRowOptions {
+                key: format!("user-queue-{index}-{}", track.id),
+                click: TrackRowClick::JumpInUserQueue(index),
+                trailing,
+                highlight: false,
+                position: RowPosition::Index(index + 1),
+            },
+            cx,
         )
+        .into_any_element()
+    }
+
+    fn context_queue_row(
+        &mut self,
+        theme: &Theme,
+        state: &PlayerState,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let track = &state.queue[index];
+        let split = state.queue_index.map_or(0, |i| i + 1);
+        let position = index - split;
+        let last = state.queue.len() - 1 - split;
+        let mut trailing = Vec::new();
+        if position > 0 {
+            trailing.push(
+                self.queue_row_button(
+                    theme,
+                    &format!("queue-up-{index}"),
+                    "↑",
+                    QueueButtonAction::Context(QueueAction::MoveUp(index)),
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        if position < last {
+            trailing.push(
+                self.queue_row_button(
+                    theme,
+                    &format!("queue-down-{index}"),
+                    "↓",
+                    QueueButtonAction::Context(QueueAction::MoveDown(index)),
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        trailing.push(
+            self.queue_row_button(
+                theme,
+                &format!("queue-remove-{index}"),
+                "✕",
+                QueueButtonAction::Context(QueueAction::Remove(index)),
+                cx,
+            )
+            .into_any_element(),
+        );
+        self.track_row_with(
+            theme,
+            track,
+            TrackRowOptions {
+                // The same track can sit in the context twice, so the row key has to
+                // carry the position, not just the track id.
+                key: format!("queue-{index}-{}", track.id),
+                click: TrackRowClick::JumpInQueue(index),
+                trailing,
+                highlight: false,
+                position: RowPosition::Index(position + 1),
+            },
+            cx,
+        )
+        .into_any_element()
     }
 
     /// One small queue control (move, remove, clear), all dispatching through the same
@@ -366,6 +415,25 @@ impl AppShell {
     }
 }
 
+/// A section heading item: a muted label, filling `theme.list_heading_height`, with an
+/// optional trailing control ("Clear", for the user queue).
+fn heading_row(
+    theme: &Theme,
+    label: impl Into<SharedString>,
+    trailing: Option<AnyElement>,
+) -> AnyElement {
+    div()
+        .h(theme.list_heading_height)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(theme.gap)
+        .child(div().text_color(theme.text_muted).child(label.into()))
+        .children(trailing)
+        .into_any_element()
+}
+
 /// Lets `queue_button` take either section's action type without two near-identical
 /// methods.
 enum QueueButtonAction {
@@ -382,5 +450,116 @@ impl From<QueueAction> for QueueButtonAction {
 impl From<UserQueueAction> for QueueButtonAction {
     fn from(action: UserQueueAction) -> Self {
         Self::User(action)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::{PlayContext, RepeatMode};
+
+    use super::*;
+
+    fn track(id: &str) -> Track {
+        app_fakes::build_tracks()
+            .into_iter()
+            .find(|t| t.id.as_str() == id)
+            .unwrap_or_else(|| app_fakes::build_tracks().remove(0))
+    }
+
+    fn base_state() -> PlayerState {
+        PlayerState {
+            queue: Vec::new(),
+            queue_index: None,
+            user_queue: Vec::new(),
+            current_user_track: None,
+            status: app_core::PlaybackStatus::Stopped,
+            position: Default::default(),
+            volume: 1.0,
+            quality: app_core::Quality::Lossless,
+            stream: None,
+            buffering: false,
+            error: None,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            context: PlayContext::None,
+            context_title: None,
+        }
+    }
+
+    #[test]
+    fn nothing_playing_has_no_now_playing_slot() {
+        let plan = queue_plan(&base_state());
+        assert!(matches!(plan[0], QueueSlot::UserQueueHeading));
+    }
+
+    #[test]
+    fn a_playing_track_with_an_empty_queue_is_just_now_playing_and_the_empty_hint() {
+        let mut state = base_state();
+        state.queue = vec![track("track-amber-static-01")];
+        state.queue_index = Some(0);
+        let plan = queue_plan(&state);
+        assert!(matches!(plan[0], QueueSlot::NowPlayingHeading));
+        assert!(matches!(plan[1], QueueSlot::NowPlayingRow));
+        assert!(matches!(plan[2], QueueSlot::UserQueueHeading));
+        assert!(matches!(plan[3], QueueSlot::UserQueueEmptyHint));
+        assert_eq!(plan.len(), 4);
+    }
+
+    #[test]
+    fn the_context_section_is_omitted_once_it_has_nothing_left() {
+        let mut state = base_state();
+        state.queue = vec![track("track-amber-static-01")];
+        state.queue_index = Some(0);
+        let plan = queue_plan(&state);
+        assert!(
+            !plan
+                .iter()
+                .any(|slot| matches!(slot, QueueSlot::ContextHeading))
+        );
+    }
+
+    #[test]
+    fn every_remaining_context_track_gets_its_own_row() {
+        let tracks = app_fakes::build_tracks();
+        let mut state = base_state();
+        state.queue = tracks[..5].to_vec();
+        state.queue_index = Some(0);
+        let plan = queue_plan(&state);
+        let context_rows: Vec<usize> = plan
+            .iter()
+            .filter_map(|slot| match slot {
+                QueueSlot::ContextRow(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(context_rows, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn user_queue_rows_are_indexed_in_order() {
+        let tracks = app_fakes::build_tracks();
+        let mut state = base_state();
+        state.queue = vec![tracks[0].clone()];
+        state.queue_index = Some(0);
+        state.user_queue = tracks[1..3].to_vec();
+        let plan = queue_plan(&state);
+        let user_rows: Vec<usize> = plan
+            .iter()
+            .filter_map(|slot| match slot {
+                QueueSlot::UserQueueRow(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(user_rows, vec![0, 1]);
+    }
+
+    #[test]
+    fn slot_heights_split_headings_from_rows() {
+        let theme = Theme::dark();
+        assert_eq!(
+            QueueSlot::NowPlayingHeading.height(&theme),
+            theme.list_heading_height
+        );
+        assert_eq!(QueueSlot::NowPlayingRow.height(&theme), theme.row_height);
     }
 }
