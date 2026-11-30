@@ -49,9 +49,11 @@ const MENU_SHORTCUTS: &[(&str, &str)] = &[
 /// Whether this OS draws an application menu bar at all.
 ///
 /// gpui's Linux (X11/Wayland) and Windows platforms accept `set_menus` and do nothing with
-/// it, so calling it unconditionally is harmless — but the owner's build guides should not
-/// promise a menu bar where there is none, and this is the function that says so.
-pub fn has_menu_bar(os: OperatingSystem) -> bool {
+/// it, so calling it there would be harmless — but the *key bindings* would not be: ⌘,
+/// resolves to Ctrl+, off macOS, which `app-actions` already binds to Settings, and two
+/// handlers for one chord is how a menu ends up opening a page twice. So the whole thing
+/// is installed where there is a menu bar and nowhere else.
+fn has_menu_bar(os: OperatingSystem) -> bool {
     os == OperatingSystem::Mac
 }
 
@@ -81,6 +83,11 @@ fn menus() -> Vec<Menu> {
 /// Installs the keymap, the menus and the handlers. Call once, after the window is open:
 /// the four window items need a window to act on.
 pub fn install(window: AnyWindowHandle, shell: Entity<AppShell>, cx: &mut App) {
+    let os = cx.platform_info().os;
+    if !has_menu_bar(os) {
+        tracing::debug!(?os, "no application menu bar on this platform");
+        return;
+    }
     bind_keys(cx);
 
     cx.on_action(|_: &QuitApp, cx: &mut App| cx.quit());
