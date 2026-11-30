@@ -5,6 +5,11 @@
 #   ./scripts/package-macos.sh              # host architecture only
 #   ./scripts/package-macos.sh --universal  # arm64 + x86_64 joined with lipo
 #   ./scripts/package-macos.sh --dmg        # also make a .dmg instead of just the .zip
+#   ./scripts/package-macos.sh --dry-run    # print the plan, build nothing
+#
+# --dry-run is how this script is exercised on the Linux build host: it prints the
+# version, the bundle id, the targets and every file it would write, and stops. Without
+# it the first preflight check refuses to run anywhere but macOS.
 #
 # Output in target/macos/: Dunlin.app, Dunlin-<version>-<arch>.zip (and .dmg with --dmg).
 #
@@ -20,16 +25,18 @@ cd "$root"
 
 universal=0
 make_dmg=0
+dry_run=0
 for arg in "$@"; do
     case "$arg" in
         --universal) universal=1 ;;
         --dmg) make_dmg=1 ;;
+        --dry-run) dry_run=1 ;;
         -h | --help)
-            sed -n '2,15p' "${BASH_SOURCE[0]}"
+            sed -n '2,20p' "${BASH_SOURCE[0]}"
             exit 0
             ;;
         *)
-            echo "unknown flag $arg (want --universal, --dmg)" >&2
+            echo "unknown flag $arg (want --universal, --dmg, --dry-run)" >&2
             exit 2
             ;;
     esac
@@ -42,12 +49,21 @@ fail() {
     exit 1
 }
 
-[ "$(uname -s)" = "Darwin" ] || fail "this script only runs on macOS (uname says $(uname -s))"
-xcode-select -p >/dev/null 2>&1 ||
-    fail "the Xcode command line tools are missing: run \`xcode-select --install\`"
-command -v cargo >/dev/null 2>&1 ||
-    fail "cargo is not on PATH: install rustup from https://rustup.rs"
-command -v codesign >/dev/null 2>&1 || fail "codesign is missing (reinstall the CLT)"
+if [ "$(uname -s)" != "Darwin" ]; then
+    if [ "$dry_run" -eq 0 ]; then
+        fail "this script only runs on macOS (uname says $(uname -s)). \
+Use --dry-run to see what it would do."
+    fi
+    echo "DRY RUN on $(uname -s): the macOS tools below are not checked and nothing is built."
+fi
+
+if [ "$dry_run" -eq 0 ]; then
+    xcode-select -p >/dev/null 2>&1 ||
+        fail "the Xcode command line tools are missing: run \`xcode-select --install\`"
+    command -v cargo >/dev/null 2>&1 ||
+        fail "cargo is not on PATH: install rustup from https://rustup.rs"
+    command -v codesign >/dev/null 2>&1 || fail "codesign is missing (reinstall the CLT)"
+fi
 
 host_arch="$(uname -m)"
 case "$host_arch" in
@@ -59,10 +75,13 @@ esac
 targets=("$host_target")
 if [ "$universal" -eq 1 ]; then
     targets=(aarch64-apple-darwin x86_64-apple-darwin)
-    command -v lipo >/dev/null 2>&1 || fail "lipo is missing (reinstall the CLT)"
+    [ "$dry_run" -eq 1 ] || command -v lipo >/dev/null 2>&1 ||
+        fail "lipo is missing (reinstall the CLT)"
 fi
 
-if command -v rustup >/dev/null 2>&1; then
+if [ "$dry_run" -eq 1 ]; then
+    :
+elif command -v rustup >/dev/null 2>&1; then
     installed="$(rustup target list --installed)"
     for target in "${targets[@]}"; do
         if ! printf '%s\n' "$installed" | grep -qx "$target"; then
@@ -87,6 +106,29 @@ bundle_id="$(
 [ -n "$bundle_id" ] || fail "could not read BUNDLE_ID from crates/app-ui/src/brand.rs"
 
 echo "Dunlin $version · $bundle_id · targets: ${targets[*]}"
+
+if [ "$dry_run" -eq 1 ]; then
+    cat <<PLAN
+
+Would build:
+  cargo build --release -p dunlin --target <each of: ${targets[*]}>
+Would write:
+  target/macos/Dunlin.app/Contents/MacOS/dunlin
+  target/macos/Dunlin.app/Contents/Resources/Dunlin.icns   (scripts/render-icons.sh + iconutil)
+  target/macos/Dunlin.app/Contents/Info.plist
+      CFBundleIdentifier         $bundle_id
+      CFBundleShortVersionString $version
+      LSApplicationCategoryType  public.app-category.music
+      LSMinimumSystemVersion     11.0
+      NSHighResolutionCapable    true
+  target/macos/Dunlin-$version-<arch>.zip$([ "$make_dmg" -eq 1 ] && printf '\n  target/macos/Dunlin-%s-<arch>.dmg' "$version")
+Would run:
+  codesign --force --deep -s -   (ad-hoc; no Apple developer account needed)
+
+Nothing was built. Run without --dry-run on a Mac.
+PLAN
+    exit 0
+fi
 
 # ---------------------------------------------------------------- build
 
