@@ -78,6 +78,13 @@
 #                 minutes" picked from its menu: the armed state (accent moon plus the
 #                 countdown readout, in the header and in the player bar).
 #                 Turns on --fake-player-playing and --fake-open-now-playing itself.
+#   speed-menu    the player bar's playback-speed (gauge) button clicked open: the preset
+#                 menu plus the slower/faster pair, flipped up off the bottom edge.
+#                 Turns on --fake-player-playing itself.
+#   now-playing-speed  the fullscreen Now Playing view's own speed button, then "1.5x"
+#                 picked from its menu: the changed state (accent gauge plus the "1.5x"
+#                 readout, in the header and in the player bar).
+#                 Turns on --fake-player-playing and --fake-open-now-playing itself.
 #   now-playing   --fake-open-now-playing with a track that has synced lyrics (the
 #                 default Lyrics tab, highlighted/auto-scrolled).
 #   now-playing-no-lyrics  the Now Playing view for a track with no lyrics (the "No
@@ -175,7 +182,7 @@ case "$page" in
     player-muted | collection | queue | queue-shuffled | queue-radio | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
-    sleep-menu | now-playing-sleep | \
+    sleep-menu | now-playing-sleep | speed-menu | now-playing-speed | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
     history | activity | blocked | \
@@ -188,7 +195,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -298,8 +305,8 @@ done
 # two pages are run at several widths. Set here rather than left to the caller so the
 # page name alone is enough (passing the flags again as well is harmless).
 case "$page" in
-  player-menu | sleep-menu) fake_player_playing="1" ;;
-  now-playing-menu | now-playing-sleep)
+  player-menu | sleep-menu | speed-menu) fake_player_playing="1" ;;
+  now-playing-menu | now-playing-sleep | now-playing-speed)
     fake_player_playing="1"
     fake_open_now_playing="1"
     ;;
@@ -718,6 +725,29 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync $(( window_width - 142 )) 28 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync $(( window_width - 100 )) 161 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width / 2 )) 400
+    sleep 2
+    ;;
+  speed-menu)
+    # The player bar's speed (gauge) button, one 32px button plus one 12px gap to the
+    # left of the sleep moon above: 397px in from the right edge, same 32px up from the
+    # bottom. Sitting on the window's bottom edge, its menu flips upward too.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 397 )) \
+      $(( window_height - 32 )) click 1
+    sleep 1
+    # Park the pointer off the menu, so no row is left hovered and the button's own
+    # tooltip is not drawn over the rows.
+    DISPLAY="$display" xdotool mousemove --sync 200 400
+    sleep 2
+    ;;
+  now-playing-speed)
+    # The Now Playing header's speed button (one 32px button plus the header's 6px gap
+    # to the left of the sleep moon, so 180px in from the right edge), then "1.5x" in
+    # the menu it opens: the fifth preset row below the heading, 28px apart.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 180 )) 28 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 120 )) 189 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync $(( window_width / 2 )) 400
     sleep 2

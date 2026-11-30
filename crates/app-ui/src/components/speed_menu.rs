@@ -78,9 +78,13 @@ impl AppShell {
     pub(crate) fn speed_readout(&self, theme: &Theme) -> Option<impl IntoElement + use<>> {
         let speed = self.playback_speed();
         (!speed.is_normal()).then(|| {
+            // `accent`, not `accent_text`: this text sits on the ordinary background,
+            // where `accent_text` (which is only ever legible *on* the accent fill) would
+            // be all but invisible. The accent itself says "this is not the default"
+            // without shouting, and matches the tinted button beside it.
             div()
                 .whitespace_nowrap()
-                .text_color(theme.accent_text)
+                .text_color(theme.accent)
                 .child(speed.label())
         })
     }
