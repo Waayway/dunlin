@@ -38,4 +38,8 @@ pub enum Command {
     SetReplayGain(ReplayGainSettings),
     /// Applies at the next `Load`, which is where the sink is opened.
     SetOutputRatePolicy(OutputRatePolicy),
+    /// How long a `QueueNext`-ed track should overlap the one playing, clamped to 12
+    /// seconds. `Duration::ZERO` (the default) keeps every boundary gapless. Applies from
+    /// the next boundary on: an overlap already running plays out as it started.
+    SetCrossfade(Duration),
 }

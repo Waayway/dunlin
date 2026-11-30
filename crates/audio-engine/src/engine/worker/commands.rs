@@ -27,6 +27,9 @@ where
             Command::SetDevice(name) => self.set_device(name),
             Command::SetReplayGain(settings) => self.replaygain = settings,
             Command::SetOutputRatePolicy(policy) => self.policy = policy,
+            Command::SetCrossfade(length) => {
+                self.crossfade = length.min(crate::engine::crossfade::MAX_CROSSFADE)
+            }
         }
     }
 
@@ -36,14 +39,16 @@ where
         hint: TrackMeta,
         gain: Option<ReplayGainInfo>,
     ) {
-        let _ = hint;
         self.decoder = None;
         self.resampler = None;
         self.next = None;
         self.fade_goal = FadeGoal::None;
+        // Whatever was fading out belonged to the queue this `Load` replaces.
+        self.fade = None;
         self.gain = GainRamp::new();
         self.frames_written = 0;
         self.discard_frames = 0;
+        self.duration_hint = hint.duration_hint;
 
         // Both are read off the source before the decoder takes ownership of
         // it; from then on only symphonia can reach it.
@@ -158,9 +163,11 @@ where
         self.resampler = None;
         self.next = None;
         self.fade_goal = FadeGoal::None;
+        self.fade = None;
         self.gain = GainRamp::new();
         self.frames_written = 0;
         self.discard_frames = 0;
+        self.duration_hint = None;
         self.time_seek = None;
         self.byte_seekable = false;
         self.source_format = None;
@@ -191,6 +198,10 @@ where
     /// reports an error and keeps playing where it was, which is the behaviour
     /// this engine has always had for an unseekable stream.
     pub(super) fn perform_seek(&mut self, position: Duration) {
+        // A seek lands inside the track that is playing; the one fading out under it is
+        // the one the user has just left behind, so it stops rather than fading on over a
+        // position it has nothing to do with.
+        self.fade = None;
         if self.decoder.is_some() {
             let result = if self.byte_seekable {
                 self.seek_by_bytes(position)

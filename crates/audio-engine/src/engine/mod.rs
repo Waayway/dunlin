@@ -1,4 +1,5 @@
 mod command;
+mod crossfade;
 mod event;
 mod gain;
 mod output_rate;

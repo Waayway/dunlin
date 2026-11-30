@@ -1,4 +1,5 @@
 mod basic;
+mod crossfade;
 mod dash;
 mod gapless;
 mod transport;
