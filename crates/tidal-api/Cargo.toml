@@ -22,5 +22,23 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 pollster = "0.4"
+# A throwaway self-signed certificate per test server, so no private key is ever
+# committed. The pattern `app-http/tests/support` already uses.
+rcgen = "0.14"
 reqwest = { version = "0.13.5", default-features = false }
+# For the test server's own `ServerConfig`. Same version `app-http` pins, for the same
+# reason: `app_http::client_builder_with` hands the client a preconfigured `rustls`
+# config, and two `rustls` majors in one test would not meet.
+rustls = { version = "0.23", default-features = false, features = [
+    "aws-lc-rs",
+    "std",
+    "tls12",
+] }
+# The vendored crate's test seam, so a test can put a local server where TIDAL's hosts
+# are (`tidlers::set_test_base_url`). **Dev-dependencies only, deliberately**: cargo's v2+
+# feature resolver does not unify a feature a dev-dependency asks for into a build that is
+# not building tests, so no `cargo build`, and in particular no release `dunlin-ffi` for
+# Android, compiles it. `scripts/check-core-deps.sh` resolves `--edges normal,build` and
+# does not see this line at all.
+tidlers = { version = "0.6.0", features = ["test-base-urls"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

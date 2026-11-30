@@ -57,6 +57,8 @@ pub use client::TidalClient;
 pub use error::TidalError;
 pub use requests::set_http_client;
 pub use session::TidalSession;
+#[cfg(feature = "test-base-urls")]
+pub use urls::set_test_base_url;
 
 // pub fn add(left: u64, right: u64) -> u64 {
 //     left + right

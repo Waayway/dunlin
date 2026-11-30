@@ -180,6 +180,10 @@ impl RequestClient {
         // println!("{:?}", req_form);
 
         let base_url = request.base_url.unwrap_or(self.base_url.clone());
+        // The one place where a `test-base-urls` build can send a request somewhere other
+        // than TIDAL: every base URL, from whichever `urls` constant, passes through here.
+        #[cfg(feature = "test-base-urls")]
+        let base_url = crate::urls::redirect_to_test_base_url(&base_url);
 
         if request.send_params_as_form {
             for (key, value) in req_params.drain() {

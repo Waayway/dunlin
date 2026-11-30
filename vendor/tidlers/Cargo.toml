@@ -47,6 +47,12 @@ repository = "https://codeberg.org/tomkoid/tidlers"
 name = "tidlers"
 path = "src/lib.rs"
 
+# Local addition (see VENDOR.md): a test-only seam that lets `set_test_base_url` point
+# this crate's requests at a local server instead of TIDAL. Off by default and enabled
+# only by `tidal-api`'s [dev-dependencies], so no shipped build has it.
+[features]
+test-base-urls = []
+
 [dependencies.base64]
 version = "0.22.1"
 
