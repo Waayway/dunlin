@@ -23,6 +23,14 @@ object Routes {
 
     const val ARG_ID = "id"
 
+    /**
+     * The destinations the bottom bar and the rail switch between — the same set as
+     * [TopLevelDestination], as plain strings so
+     * [com.vanwaaij.dunlin.ui.motion.Motion.kindFor] stays a pure function over routes
+     * (the enum carries `ImageVector` icons, which a JVM unit test cannot build).
+     */
+    val topLevel: Set<String> = setOf(HOME, SEARCH, COLLECTION, HISTORY, SETTINGS)
+
     fun album(id: String) = "$ALBUM_BASE/$id"
 
     fun artist(id: String) = "$ARTIST_BASE/$id"

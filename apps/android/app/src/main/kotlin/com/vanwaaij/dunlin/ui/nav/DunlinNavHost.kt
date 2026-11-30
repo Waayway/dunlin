@@ -7,6 +7,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.ui.motion.dunlinEnter
+import com.vanwaaij.dunlin.ui.motion.dunlinExit
+import com.vanwaaij.dunlin.ui.motion.dunlinPopEnter
+import com.vanwaaij.dunlin.ui.motion.dunlinPopExit
 import com.vanwaaij.dunlin.ui.routes.AlbumRoute
 import com.vanwaaij.dunlin.ui.routes.ArtistRoute
 import com.vanwaaij.dunlin.ui.routes.CollectionRoute
@@ -23,6 +27,10 @@ import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
  * Every destination in one place. Each entry is a thin `*Route` that builds the screen's
  * ViewModel from [container] and hands the screen a state object plus callbacks — the
  * screens themselves know nothing about navigation or the backend.
+ *
+ * The four transition lambdas are passed explicitly: left out, `NavHost` falls back to
+ * Navigation Compose's own default, which is a 700 ms cross-fade in both directions. See
+ * `ui/motion/NavTransitions.kt`.
  */
 @Composable
 fun DunlinNavHost(
@@ -37,6 +45,10 @@ fun DunlinNavHost(
         navController = navController,
         startDestination = Routes.HOME,
         modifier = modifier,
+        enterTransition = { dunlinEnter() },
+        exitTransition = { dunlinExit() },
+        popEnterTransition = { dunlinPopEnter() },
+        popExitTransition = { dunlinPopExit() },
     ) {
         composable(Routes.HOME) {
             HomeRoute(container, navController, contentPadding)
