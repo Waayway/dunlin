@@ -51,6 +51,9 @@
 #                 long title/artist "Now playing" row and no clicks — proves a long
 #                 title/artist never pushes a row's fixed-width columns off the window.
 #   track-menu    right-clicks the first track row on an album page.
+#   favorite-error  opens the first album and clicks the first track row's heart; pair
+#                 with --fake-favorite-error "<message>" to show the refusal toast and
+#                 the heart rolled back.
 #   toast         right-clicks a track, then "Add to queue": the kit's transient
 #                 Notification toast.
 #   playlist-submenu  as track-menu, then opens "Add to playlist…".
@@ -187,7 +190,8 @@ case "$page" in
     playing | seeking | player-paused | player-shuffle | player-shuffle-album | \
     player-shuffle-artist | player-repeat-one | \
     player-muted | collection | queue | queue-shuffled | queue-radio | queue-long-title | \
-    track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
+    track-menu | toast | favorite-error | playlist-submenu | context-menu-bottom | \
+    context-menu-right | \
     playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
     sleep-menu | now-playing-sleep | speed-menu | now-playing-speed | \
     palette | palette-search | palette-theme | \
@@ -204,7 +208,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -212,6 +216,7 @@ esac
 fake_delay_ms=""
 fake_fail=""
 fake_player_playing=""
+fake_favorite_error=""
 fake_player_error=""
 fake_player_buffering=""
 fake_player_long_title=""
@@ -264,6 +269,10 @@ while [ $# -gt 0 ]; do
     --fake-player-playing)
       fake_player_playing="1"
       shift
+      ;;
+    --fake-favorite-error)
+      fake_favorite_error="${2:?--fake-favorite-error needs a value}"
+      shift 2
       ;;
     --fake-player-error)
       fake_player_error="1"
@@ -354,6 +363,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_delay_ms" ] && app_args+=(--fake-delay-ms "$fake_delay_ms")
 [ -n "$fake_fail" ] && app_args+=(--fake-fail)
 [ -n "$fake_player_playing" ] && app_args+=(--fake-player-playing)
+[ -n "$fake_favorite_error" ] && app_args+=(--fake-favorite-error "$fake_favorite_error")
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
 [ -n "$fake_player_long_title" ] && app_args+=(--fake-player-long-title)
@@ -629,6 +639,15 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
+    sleep 1
+    ;;
+  favorite-error)
+    # Open the first album, then click the first track row's heart. With
+    # --fake-favorite-error the add is refused, so the heart flips back and the kit's
+    # toast names the track and the reason.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1064 244 click 1
     sleep 1
     ;;
   toast)

@@ -42,6 +42,11 @@ struct Cli {
     /// the error + Retry state.
     #[arg(long, hide = true)]
     fake_fail: bool,
+    /// Fakes only, hidden: refuse every favorite add/remove with this message, pages and
+    /// lists still loading normally — the shape of the bug the owner hit ("the heart flips
+    /// back and nothing says why"), for screenshotting the failure toast.
+    #[arg(long, value_name = "MESSAGE", hide = true)]
+    fake_favorite_error: Option<String>,
     /// Fakes only, hidden: start the fake player already playing an ordinary track, for
     /// screenshotting the player bar without a click sequence to reach it.
     #[arg(long, hide = true)]
@@ -461,6 +466,12 @@ fn main() {
                     fail: cli.fake_fail,
                 };
                 let mut services = app_fakes::services_with_login_state_and_sim(state, sim);
+                if let Some(message) = cli.fake_favorite_error.clone() {
+                    services.library = Arc::new(app_fakes::FakeLibrary::with_sim_and_script(
+                        sim,
+                        app_fakes::FavoriteScript::write_error(message),
+                    ));
+                }
                 if cli.fake_player_playing
                     || cli.fake_player_buffering
                     || cli.fake_player_error
