@@ -5,14 +5,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.perf.PerfTools
 import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
+import com.vanwaaij.dunlin.ui.nav.Routes
 import com.vanwaaij.dunlin.ui.screens.SettingsScreen
 import com.vanwaaij.dunlin.ui.screens.SettingsViewModel
 
 @Composable
-fun SettingsRoute(container: AppContainer, contentPadding: PaddingValues) {
+fun SettingsRoute(
+    container: AppContainer,
+    navController: NavHostController,
+    contentPadding: PaddingValues,
+) {
     val viewModel: SettingsViewModel = viewModel(
         factory = ContainerViewModelFactory(container) { SettingsViewModel(it.settings) },
     )
@@ -23,6 +29,7 @@ fun SettingsRoute(container: AppContainer, contentPadding: PaddingValues) {
         onAllowAiChange = viewModel::setAllowAiTracks,
         onQualityChange = viewModel::setQuality,
         onThemeChange = viewModel::setTheme,
+        onOpenCarSettings = { navController.navigate(Routes.CAR_SETTINGS) },
         showFrameStatsSwitch = PerfTools.available,
         onShowFrameStatsChange = viewModel::setShowFrameStats,
     )

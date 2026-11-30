@@ -13,6 +13,7 @@ import com.vanwaaij.dunlin.ui.motion.dunlinPopEnter
 import com.vanwaaij.dunlin.ui.motion.dunlinPopExit
 import com.vanwaaij.dunlin.ui.routes.AlbumRoute
 import com.vanwaaij.dunlin.ui.routes.ArtistRoute
+import com.vanwaaij.dunlin.ui.routes.CarSettingsRoute
 import com.vanwaaij.dunlin.ui.routes.CollectionRoute
 import com.vanwaaij.dunlin.ui.routes.HistoryRoute
 import com.vanwaaij.dunlin.ui.routes.HomeRoute
@@ -63,7 +64,10 @@ fun DunlinNavHost(
             HistoryRoute(container, player, contentPadding)
         }
         composable(Routes.SETTINGS) {
-            SettingsRoute(container, contentPadding)
+            SettingsRoute(container, navController, contentPadding)
+        }
+        composable(Routes.CAR_SETTINGS) {
+            CarSettingsRoute(container, contentPadding)
         }
         composable(Routes.QUEUE) {
             QueueRoute(player, contentPadding)

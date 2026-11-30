@@ -152,6 +152,7 @@ private fun SettingsPreview() {
             onAllowAiChange = {},
             onQualityChange = {},
             onThemeChange = {},
+            onOpenCarSettings = {},
         )
     }
 }

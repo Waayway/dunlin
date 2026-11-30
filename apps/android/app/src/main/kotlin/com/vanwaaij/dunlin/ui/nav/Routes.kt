@@ -11,6 +11,9 @@ object Routes {
     const val HISTORY = "history"
     const val SETTINGS = "settings"
     const val QUEUE = "queue"
+
+    /** Settings > Android Auto and car; a drill-down from Settings, like an album is. */
+    const val CAR_SETTINGS = "car-settings"
     const val NOW_PLAYING = "now-playing"
 
     private const val ALBUM_BASE = "album"

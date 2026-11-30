@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ fun SettingsScreen(
     onAllowAiChange: (Boolean) -> Unit,
     onQualityChange: (Quality) -> Unit,
     onThemeChange: (ThemeChoice) -> Unit,
+    onOpenCarSettings: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     /** True only in a debug or staging build; see `perf/PerfTools.kt`. */
@@ -57,6 +59,17 @@ fun SettingsScreen(
             checked = settings.allowAiTracks,
             onCheckedChange = onAllowAiChange,
         )
+
+        HorizontalDivider()
+
+        Text("Android Auto and car", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "What to resume when the car asks, whether it remembered the last track, " +
+                "and why playback did or did not start.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onOpenCarSettings) { Text("Open") }
 
         HorizontalDivider()
 
