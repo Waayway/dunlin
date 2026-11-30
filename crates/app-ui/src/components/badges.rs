@@ -9,6 +9,10 @@ use crate::theme::Theme;
 
 /// The small pill used for both the "E" explicit badge and quality labels ("FLAC",
 /// "HI-RES", ...), so every badge in the app looks the same.
+///
+/// `flex_shrink_0`: a pill is a fixed, two-to-six character label, so wherever it shares
+/// a row with text that can be truncated (a track row's title line) the text gives way
+/// and the pill keeps its size, rather than both being squeezed and the pill clipped.
 fn pill(
     theme: &Theme,
     label: SharedString,
@@ -16,6 +20,7 @@ fn pill(
     text_color: Rgba,
 ) -> impl IntoElement + use<> {
     div()
+        .flex_shrink_0()
         .px(theme.gap_small)
         .rounded(theme.radius_small)
         .bg(bg)
@@ -42,6 +47,8 @@ pub fn explicit_badge(theme: &Theme) -> impl IntoElement + use<> {
 pub fn ai_badge(theme: &Theme, key: impl std::fmt::Display) -> impl IntoElement {
     div()
         .id(SharedString::from(format!("ai-badge-{key}")))
+        // Same reason as `pill`'s: never squeezed by the text it sits beside.
+        .flex_shrink_0()
         .px(theme.gap_small)
         .rounded(theme.radius_small)
         .bg(theme.ai_badge_bg)
