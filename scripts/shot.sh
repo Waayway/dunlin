@@ -45,6 +45,8 @@
 #   queue         plays a track, then opens the queue page (Ctrl+Q).
 #   queue-shuffled  as queue, then turns shuffle on: the context heading names the mode
 #                 and the "Reshuffle" button appears next to it.
+#   queue-radio   as queue, then clicks "Start radio" in the page header: the station
+#                 ranked from the whole queue lands in "Next in queue" (phase 7d).
 #   queue-long-title  opens the queue page with --fake-player-long-title's pre-seeded
 #                 long title/artist "Now playing" row and no clicks — proves a long
 #                 title/artist never pushes a row's fixed-width columns off the window.
@@ -154,7 +156,7 @@ case "$page" in
     playlist-ai | album-ai | playlist-sort-menu | playlist-sorted | \
     playing | seeking | player-paused | player-shuffle | player-shuffle-album | \
     player-shuffle-artist | player-repeat-one | \
-    player-muted | collection | queue | queue-shuffled | queue-long-title | \
+    player-muted | collection | queue | queue-shuffled | queue-radio | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
     sleep-menu | now-playing-sleep | \
@@ -167,7 +169,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -559,6 +561,23 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 200 400
     sleep 1
     ;;
+  queue-radio)
+    # As `queue`, then "Start radio" in the page header's right-hand corner (next to the
+    # track count): the station ranked from the whole queue is appended to the user
+    # queue, so "Next in queue" fills up with it. The fake radio source answers
+    # immediately (ImmediateRuntime), so one second is enough.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 61 )) 32 click 1
+    sleep 2
+    # Off the button, so no hover state is left in the shot.
+    DISPLAY="$display" xdotool mousemove --sync 600 400
+    sleep 1
+    ;;
   queue-long-title)
     # No clicks at all: relies entirely on --fake-player-long-title's pre-seeded
     # one-track queue (a deliberately long title AND artist name), so the "Now
@@ -754,7 +773,9 @@ case "$page" in
     DISPLAY="$display" xdotool key ctrl+comma
     sleep 2
     DISPLAY="$display" xdotool mousemove --sync 1200 700
-    for _ in $(seq 1 16); do
+    # 20 notches since phase 7d added the "Allow AI-generated tracks" row to this
+    # section: fewer and the block list below it is off the bottom of the window.
+    for _ in $(seq 1 20); do
       DISPLAY="$display" xdotool click 5
     done
     sleep 1

@@ -479,6 +479,11 @@ fn main() {
                     services.integrations =
                         Arc::new(app_fakes::FakeIntegrations::new(state.into()));
                 }
+                // The fakes start with a neutral `FilterState`; the real build seeds it
+                // from the settings file (`real_services`). Doing the same here is what
+                // makes a `--fake` run — and so every screenshot — show what a fresh
+                // install does, AI filter included, rather than an unfiltered catalog.
+                services.filter.set(settings.catalog_filter());
                 (services, None)
             } else {
                 let bridge = Arc::new(TokioRuntimeBridge::start());
