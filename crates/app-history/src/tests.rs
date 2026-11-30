@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use app_core::{
     AlbumId, ArtistId, BoxFuture, CoreError, ImageId, Play, PlayContext, PlayHistory,
-    PlaybackStatus, Player, PlayerState, Quality, RecentPlays, RepeatMode, Track, TrackDuration,
-    TrackId,
+    PlaybackStatus, Player, PlayerState, Quality, RecentPlays, RepeatMode, TopPeriod, Track,
+    TrackDuration, TrackId,
 };
 
 use crate::store::SqliteHistory;
@@ -152,7 +152,8 @@ fn most_played_tracks_count_plays_in_the_period_only() {
     }
     record(&store, play("t3", "ar2", 6_000));
 
-    let top = pollster::block_on(store.top_tracks(1_000, 10)).expect("the query runs");
+    let top =
+        pollster::block_on(store.top_tracks(TopPeriod::since(1_000), 10)).expect("the query runs");
     assert_eq!(
         top.iter()
             .map(|entry| (entry.track.to_string(), entry.plays))
@@ -164,6 +165,48 @@ fn most_played_tracks_count_plays_in_the_period_only() {
 }
 
 #[test]
+fn a_month_window_counts_that_month_and_neither_neighbour() {
+    let store = store();
+    let november = app_core::ActivityMonth::new(2026, 11);
+    let first_second = november.start_unix();
+    let last_second = november.end_unix() - 1;
+
+    // Two plays inside November, one in the last second of October and one in the first
+    // second of December: the boundaries are what a monthly page gets wrong.
+    record(&store, play("t-in-1", "ar1", first_second));
+    record(&store, play("t-in-2", "ar1", last_second));
+    record(&store, play("t-october", "ar2", first_second - 1));
+    record(&store, play("t-december", "ar3", november.end_unix()));
+
+    let top = pollster::block_on(store.top_tracks(november.period(), 10)).expect("the query runs");
+    let mut ids: Vec<String> = top.iter().map(|entry| entry.track.to_string()).collect();
+    ids.sort();
+    assert_eq!(ids, vec!["t-in-1".to_string(), "t-in-2".to_string()]);
+
+    let artists =
+        pollster::block_on(store.top_artists(november.period(), 10)).expect("the query runs");
+    assert_eq!(
+        artists
+            .iter()
+            .map(|entry| (entry.artist.to_string(), entry.plays))
+            .collect::<Vec<_>>(),
+        vec![("ar1".to_string(), 2)],
+        "only November's artist, with both of its plays"
+    );
+
+    let october =
+        pollster::block_on(store.top_tracks(november.previous().period(), 10)).expect("runs");
+    assert_eq!(
+        october
+            .iter()
+            .map(|e| e.track.to_string())
+            .collect::<Vec<_>>(),
+        vec!["t-october".to_string()],
+        "stepping back a month shows the month before, not a widening window"
+    );
+}
+
+#[test]
 fn most_played_artists_count_every_play_of_their_tracks() {
     let store = store();
     record(&store, play("t1", "ar1", 5_000));
@@ -171,7 +214,8 @@ fn most_played_artists_count_every_play_of_their_tracks() {
     record(&store, play("t3", "ar1", 5_002));
     record(&store, play("t4", "ar2", 5_003));
 
-    let top = pollster::block_on(store.top_artists(0, 10)).expect("the query runs");
+    let top =
+        pollster::block_on(store.top_artists(TopPeriod::since(0), 10)).expect("the query runs");
     assert_eq!(
         top.iter()
             .map(|entry| (entry.artist.to_string(), entry.plays))
@@ -191,13 +235,13 @@ fn the_most_played_limit_is_honoured() {
         );
     }
     assert_eq!(
-        pollster::block_on(store.top_tracks(0, 3))
+        pollster::block_on(store.top_tracks(TopPeriod::since(0), 3))
             .expect("the query runs")
             .len(),
         3
     );
     assert_eq!(
-        pollster::block_on(store.top_artists(0, 2))
+        pollster::block_on(store.top_artists(TopPeriod::since(0), 2))
             .expect("the query runs")
             .len(),
         2
@@ -233,7 +277,7 @@ fn clearing_empties_the_history() {
     pollster::block_on(store.clear()).expect("the clear runs");
     assert!(recent(&store, "", 10, 0).is_empty());
     assert!(
-        pollster::block_on(store.top_tracks(0, 10))
+        pollster::block_on(store.top_tracks(TopPeriod::since(0), 10))
             .expect("the query runs")
             .is_empty()
     );

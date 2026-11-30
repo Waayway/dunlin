@@ -183,7 +183,7 @@ pub(crate) fn sleep_label(mode: Option<SleepMode>, remaining: Option<Duration>) 
 
 #[cfg(test)]
 mod tests {
-    use app_core::{AlbumId, ArtistId, PlaybackStatus, Quality, Track, TrackId};
+    use app_core::{AlbumId, ArtistId, PlaybackStatus, Quality, Track, TrackId, TrackMeta};
 
     use super::*;
 
@@ -202,7 +202,7 @@ mod tests {
             explicit: false,
             ai: false,
             cover: None,
-            meta: Default::default(),
+            meta: TrackMeta::default(),
         }
     }
 

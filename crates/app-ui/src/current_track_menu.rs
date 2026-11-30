@@ -128,6 +128,15 @@ mod tests {
                 MenuAction::GoToArtist(ArtistId::new("artist-1")),
                 MenuAction::ToggleFavorite,
                 MenuAction::CopyShareLink,
+                MenuAction::BlockTrack(app_core::BlockedTrack {
+                    id: TrackId::new("track-1"),
+                    title: "Static Bloom".to_string(),
+                    artist_name: "Nova Fenwick".to_string(),
+                }),
+                MenuAction::BlockArtist(app_core::BlockedArtist {
+                    id: ArtistId::new("artist-1"),
+                    name: "Nova Fenwick".to_string(),
+                }),
             ]
         );
         // Nothing playlist-only leaks in, and the heading is the track's own title,

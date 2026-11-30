@@ -21,14 +21,22 @@ use crate::settings::Settings;
 ///   reshaping — `#[serde(default)]` already gives a file from any earlier version
 ///   the current default ([`app_settings::NowPlayingTab::Lyrics`](crate::NowPlayingTab))
 ///   — so there is no `upgrade_3_to_4`, only the version bump itself.
-/// - **5** — today: `volume` exists, the volume slider's **position** on the dB curve
+/// - **5** — `volume` exists, the volume slider's **position** on the dB curve
 ///   (`app_core::volume`). No earlier version persisted a volume at all — every run
 ///   started at unity gain — so there is no old linear value to convert and no
 ///   `upgrade_4_to_5`: a file from any earlier version gets
 ///   `app_core::volume::DEFAULT_POSITION` (0.7, i.e. -18 dB) from `#[serde(default)]`.
 ///   Had a gain been stored, this is where it would have been turned into the equivalent
 ///   position with `gain_to_position`, to keep the level the user had.
-pub const CURRENT_VERSION: u32 = 5;
+/// - **6** — `track_sorts` exists, the per-list sort choice
+///   ([`TrackSorts`](crate::TrackSorts)). Nothing was stored before it, so an older
+///   file gets the empty map from `#[serde(default)]` and every list opens in its own
+///   order: no `upgrade_5_to_6`, only the version bump.
+/// - **7** — today: `blocked_artists`, `blocked_tracks`, `prefer_clean` and
+///   `keep_awake` exist (the block list and the two playback opinions that go with it).
+///   Again purely additive — an older file gets two empty lists, `prefer_clean: false`
+///   and `keep_awake: true` from `Default` — so there is no `upgrade_6_to_7`.
+pub const CURRENT_VERSION: u32 = 7;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -264,6 +272,75 @@ mod tests {
         assert_eq!(
             parse(r#"{"version": 5, "volume": 0.0}"#).unwrap().volume,
             0.0
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_the_sort_menus_has_no_remembered_sort() {
+        // v6 added `track_sorts`; nothing before it stored a sort, so an older file
+        // opens every list in the list's own order rather than in some default sort.
+        for text in [
+            r#"{"version": 5, "volume": 0.5}"#,
+            r#"{"version": 2}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(settings.track_sorts.is_empty(), "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v6_file_keeps_the_sorts_it_stored_and_gets_the_block_defaults() {
+        // v7 added the block list, `prefer_clean` and `keep_awake`. A v6 file has to
+        // keep its sorts and land on "nothing blocked, stay awake while playing".
+        let settings = parse(
+            r#"{
+                "version": 6,
+                "track_sorts": {"playlist:abc": {"field": "duration", "direction": "ascending"}}
+            }"#,
+        )
+        .expect("a v6 file is old, not corrupt");
+        assert_eq!(
+            settings
+                .track_sorts
+                .get(&app_catalog::TrackListKind::Playlist.list_id("abc")),
+            app_catalog::TrackSort {
+                field: Some(app_catalog::SortField::Duration),
+                direction: app_catalog::SortDirection::Ascending,
+            }
+        );
+        assert!(settings.blocked_artists.is_empty());
+        assert!(settings.blocked_tracks.is_empty());
+        assert!(!settings.prefer_clean);
+        assert!(settings.keep_awake);
+        assert_eq!(settings.version, CURRENT_VERSION);
+    }
+
+    #[test]
+    fn a_v7_file_keeps_the_artists_and_tracks_it_blocked() {
+        let settings = parse(
+            r#"{
+                "version": 7,
+                "blocked_artists": [{"id": "artist-1", "name": "Dustbowl Radio"}],
+                "blocked_tracks": [
+                    {"id": "track-1", "title": "Sea Fog", "artist_name": "Amber Static"}
+                ],
+                "prefer_clean": true,
+                "keep_awake": false
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(settings.blocked_artists.len(), 1);
+        assert_eq!(settings.blocked_artists[0].name, "Dustbowl Radio");
+        assert_eq!(settings.blocked_tracks.len(), 1);
+        assert!(settings.prefer_clean);
+        assert!(!settings.keep_awake);
+        assert!(
+            settings
+                .catalog_filter()
+                .blocked
+                .blocks_artist(&app_core::ArtistId::new("artist-1"))
         );
     }
 

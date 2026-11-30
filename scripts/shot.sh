@@ -79,6 +79,10 @@
 #                 long title/artist.
 #   history       clicks "History" in the sidebar ("Recently played").
 #   history-top   as history, then switches to the "Most played" tab.
+#   activity      clicks "My activity" in the sidebar: the current month's top tracks and
+#                 artists, with the month stepper.
+#   blocked       the settings page scrolled to the "Hidden music" section (prefer-clean
+#                 toggle plus the block list).
 #   settings      opens the settings page with Ctrl+, (which also proves the shortcut).
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
@@ -149,14 +153,14 @@ case "$page" in
     sleep-menu | now-playing-sleep | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
-    history | \
+    history | activity | blocked | \
     history-top | settings | settings-bottom | integrations | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -358,14 +362,18 @@ case "$page" in
     sleep 1
     ;;
   playlist)
-    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    # The first playlist in the sidebar. Every sidebar y here is a row position, so a
+    # nav row added above the "Playlists" heading (as "My activity" was) moves all of
+    # them down one row height (44 px) — this one, playlist-sort-menu, playlist-sorted,
+    # playlist-mosaic, playlist-numbers, queue and new-playlist.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     ;;
   playlist-sort-menu)
     # The first sidebar playlist, then its sort pill ("Playlist order", to the right of
     # the name/favorite/menu row): the sort menu open, with every field this list has
     # data for and a tick on the order it is in now.
-    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
     sleep 1
@@ -373,7 +381,7 @@ case "$page" in
   playlist-sorted)
     # As playlist-sort-menu, then picks "Title" (the menu's second row): the rows come
     # back A to Z and the pill reads "Title ↑".
-    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
     sleep 1
@@ -382,7 +390,7 @@ case "$page" in
     ;;
   playlist-mosaic)
     # "Commute Static": third sidebar playlist, no playlist-level cover.
-    DISPLAY="$display" xdotool mousemove --sync 113 392 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 436 click 1
     sleep 1
     ;;
   playlist-numbers)
@@ -484,13 +492,15 @@ case "$page" in
     # open the queue page with Ctrl+Q — so it shows both "Next in queue" (the user
     # queue) and "Next from <playlist>" (the rest of the context), not just an empty
     # user queue.
-    DISPLAY="$display" xdotool mousemove --sync 113 288 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
     DISPLAY="$display" xdotool mousemove --sync 500 346 click 3
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 578 448 click 1
+    # "Add to queue" is the menu's second row: the menu is drawn from the right-click
+    # point down, heading first, so the row sits 79 px below the click above.
+    DISPLAY="$display" xdotool mousemove --sync 578 425 click 1
     sleep 1
     DISPLAY="$display" xdotool key ctrl+q
     sleep 1
@@ -622,7 +632,7 @@ case "$page" in
     ;;
   new-playlist)
     # The "+" next to the sidebar's Playlists heading opens the new-playlist dialog.
-    DISPLAY="$display" xdotool mousemove --sync 191 250 click 1
+    DISPLAY="$display" xdotool mousemove --sync 191 305 click 1
     sleep 1
     DISPLAY="$display" xdotool type --delay 50 "Night Drive"
     sleep 1
@@ -664,6 +674,35 @@ case "$page" in
     sleep 2
     # Park the pointer off the tab, so the shot shows the selected state and not hover.
     DISPLAY="$display" xdotool mousemove --sync 900 660
+    sleep 1
+    ;;
+  activity)
+    # "My activity", the sidebar row under "History".
+    DISPLAY="$display" xdotool mousemove --sync 100 252 click 1
+    sleep 2
+    # Off the row, so the shot shows the selected state rather than hover.
+    DISPLAY="$display" xdotool mousemove --sync 900 660
+    sleep 1
+    ;;
+  blocked)
+    # The "Hidden music" section: the settings page scrolled past Playback/Appearance/
+    # Storage/Library. One block is made first (right-click the first album track, then
+    # the "Block this track" row) so the list has a row to show rather than its empty
+    # hint.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 3
+    DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
+    sleep 2
+    # The block rows are the last two of the track menu; "Block this track" is the
+    # second from the bottom.
+    DISPLAY="$display" xdotool mousemove --sync 540 497 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
     sleep 1
     ;;
   settings)

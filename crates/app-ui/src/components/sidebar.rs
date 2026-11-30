@@ -161,6 +161,13 @@ impl AppShell {
                         NavAction::GoHistory,
                         cx,
                     ))
+                    .child(self.nav_row(
+                        theme,
+                        "My activity",
+                        matches!(self.route(), Route::Activity),
+                        NavAction::GoActivity,
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex()

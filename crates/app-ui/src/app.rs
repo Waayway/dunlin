@@ -10,7 +10,7 @@ use app_core::{
     SearchResults, Services, TrackId,
 };
 use app_queue::SleepTimer;
-use app_settings::SettingsHub;
+use app_settings::{SettingsHub, ThemeChoice};
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
@@ -93,6 +93,11 @@ pub struct AppShell {
     pub(crate) history_top: Loadable<HistoryTop>,
     /// Whether the "clear the whole history" confirmation is open.
     pub(crate) pending_history_clear: bool,
+    /// The My Activity page (`pages/activity.rs`): which month is shown (`None` until
+    /// the user steps away from the current one, so the shell's constructor reads no
+    /// clock) and that month's loaded top lists.
+    pub(crate) activity_month: Option<app_core::ActivityMonth>,
+    pub(crate) activity_top: Loadable<HistoryTop>,
     /// The persisted settings, shared with the theme and the player. The settings page
     /// edits them through `AppShell::edit_settings`, never directly.
     pub(crate) settings: Arc<SettingsHub>,
@@ -103,6 +108,10 @@ pub struct AppShell {
     /// The system's own light/dark preference, so `ThemeChoice::System` has something
     /// to follow after an override has been set and cleared again.
     pub(crate) system_appearance: WindowAppearance,
+    /// `--theme`'s forced palette, which outranks the saved choice for as long as the
+    /// process runs. Kept here because every settings edit re-applies the theme, and
+    /// without it the first edit of a run would silently undo the flag.
+    pub(crate) theme_override: Option<ThemeChoice>,
     /// The image cache's measured size, kept until something invalidates it (walking
     /// the cache directory on every repaint would be silly).
     pub(crate) cache_usage_bytes: Option<u64>,
@@ -148,10 +157,12 @@ pub struct AppShell {
 impl AppShell {
     /// `system_appearance` is the desktop's own light/dark setting, which the window
     /// reports; the shell keeps it so `ThemeChoice::System` stays meaningful.
+    /// `theme_override` is `--theme`'s forced palette, or `None` to follow the setting.
     pub fn new(
         services: Services,
         settings: Arc<SettingsHub>,
         system_appearance: WindowAppearance,
+        theme_override: Option<ThemeChoice>,
         initial_nav: Option<NavAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -197,10 +208,13 @@ impl AppShell {
             history_recent: Loadable::NotRequested,
             history_top: Loadable::NotRequested,
             pending_history_clear: false,
+            activity_month: None,
+            activity_top: Loadable::NotRequested,
             settings,
             settings_error: None,
             settings_save_generation: 0,
             system_appearance,
+            theme_override,
             cache_usage_bytes: None,
             integration_reports: reports,
             integration_notice: None,
@@ -283,6 +297,7 @@ impl AppShell {
                 | Route::Queue
                 | Route::Lyrics
                 | Route::History
+                | Route::Activity
                 | Route::Settings
                 | Route::NowPlaying => {}
             }
@@ -514,6 +529,7 @@ impl AppShell {
                 .render_now_playing(theme, window, cx)
                 .into_any_element(),
             Route::History => self.render_history(theme, window, cx).into_any_element(),
+            Route::Activity => self.render_activity(theme, cx).into_any_element(),
             Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, window, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),

@@ -1,6 +1,7 @@
 mod art_urls;
 mod integrations_control;
 mod integrations_runtime;
+mod keep_awake_runtime;
 mod secret_store;
 mod tokio_bridge;
 mod window_control;
@@ -16,6 +17,7 @@ use clap::Parser;
 use gpui::{App, AppContext, Focusable, TitlebarOptions, WindowOptions, px, size};
 use integrations_control::AppIntegrationsControl;
 use integrations_runtime::IntegrationsRuntime;
+use keep_awake_runtime::KeepAwakeRuntime;
 use tokio_bridge::TokioRuntimeBridge;
 
 /// `dunlin --fake` (default for screenshots) runs entirely on in-memory fakes: no
@@ -208,8 +210,14 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         Err(_) => Arc::new(app_images::NullImageLoader),
     };
 
+    // Built from the saved block list straight away, so a blocked artist is already
+    // filtered out of the first home page rather than from the second one on.
+    let filter = Arc::new(app_core::FilterState::new(settings.catalog_filter()));
     Services {
-        catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
+        catalog: app_core::FilteredCatalog::wrap(
+            Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
+            filter.clone(),
+        ),
         library: Arc::new(tidal_api::TidalLibrary::new(handle.clone())),
         player: engine_player.clone(),
         session,
@@ -223,6 +231,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         // Replaced in `main` once the integrations have started: they need the player,
         // which is built right here.
         integrations: Arc::new(app_core::NoIntegrations),
+        filter,
     }
 }
 
@@ -245,6 +254,16 @@ fn start_history_recorder(services: &Services) {
     match app_history::start(services.player.clone(), services.history.clone()) {
         Ok(handle) => std::mem::forget(handle),
         Err(err) => eprintln!("the play history is not being recorded: {err}"),
+    }
+}
+
+/// `--theme`'s palette as the shell's standing override: `system` means "no override,
+/// follow the saved choice", the other two outrank it for the whole run.
+fn forced_theme(arg: ThemeArg) -> Option<app_settings::ThemeChoice> {
+    match arg {
+        ThemeArg::Dark => Some(app_settings::ThemeChoice::Dark),
+        ThemeArg::Light => Some(app_settings::ThemeChoice::Light),
+        ThemeArg::System => None,
     }
 }
 
@@ -484,10 +503,19 @@ fn main() {
             if let Some(control) = control {
                 services.integrations = control;
             }
+            // The idle inhibitor is a system service like the integrations are, and it is
+            // off for the same `--fake` reason: a screenshot run must touch nothing.
+            let mut keep_awake = if cli.fake && !cli.fake_integrations {
+                KeepAwakeRuntime::off()
+            } else {
+                KeepAwakeRuntime::start(Arc::clone(&services.player), &settings_hub)
+            };
             // Joins every integration thread before the process goes away, so a scrobble
-            // worker gets to finish writing its queue and the bus name is released.
+            // worker gets to finish writing its queue, the bus name is released and a held
+            // inhibitor is given back rather than leaking until logind notices the exit.
             cx.on_app_quit(move |_cx| {
                 integrations.shutdown();
+                keep_awake.shutdown();
                 std::future::ready(())
             })
             .detach();
@@ -527,6 +555,7 @@ fn main() {
                         services,
                         settings_hub,
                         system_appearance,
+                        forced_theme(theme_arg),
                         initial_nav,
                         window,
                         cx,
@@ -545,4 +574,24 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_flag_becomes_a_standing_override_and_system_becomes_none() {
+        assert_eq!(
+            forced_theme(ThemeArg::Dark),
+            Some(app_settings::ThemeChoice::Dark)
+        );
+        assert_eq!(
+            forced_theme(ThemeArg::Light),
+            Some(app_settings::ThemeChoice::Light)
+        );
+        // `system` is "no override": the saved choice (and the desktop's appearance
+        // behind it) keeps deciding, including after a settings edit re-applies it.
+        assert_eq!(forced_theme(ThemeArg::System), None);
+    }
 }

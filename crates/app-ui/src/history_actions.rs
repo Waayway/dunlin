@@ -50,12 +50,15 @@ impl AppShell {
                 }
                 self.history_top = Loadable::Loading;
                 let history = self.services.history.clone();
-                let since = history_state::most_played_since(self.now_unix());
+                let period =
+                    app_core::TopPeriod::since(history_state::most_played_since(self.now_unix()));
                 self.load(
                     cx,
                     async move {
-                        let tracks = history.top_tracks(since, history_state::TOP_LIMIT).await?;
-                        let artists = history.top_artists(since, history_state::TOP_LIMIT).await?;
+                        let tracks = history.top_tracks(period, history_state::TOP_LIMIT).await?;
+                        let artists = history
+                            .top_artists(period, history_state::TOP_LIMIT)
+                            .await?;
                         Ok(HistoryTop { tracks, artists })
                     },
                     |shell, loaded| {

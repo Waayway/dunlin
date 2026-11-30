@@ -9,6 +9,7 @@
 
 mod about;
 mod appearance;
+mod blocked;
 mod controls;
 mod integrations;
 mod library;
@@ -44,6 +45,7 @@ impl AppShell {
             .child(self.settings_appearance(theme, cx))
             .child(self.settings_storage(theme, cx))
             .child(self.settings_library(theme, cx))
+            .child(self.settings_blocked(theme, cx))
             .child(self.settings_integrations(theme, cx))
             .child(self.settings_about(theme, cx))
     }

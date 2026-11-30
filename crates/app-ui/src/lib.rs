@@ -1,5 +1,7 @@
+mod activity_actions;
 pub mod app;
 pub mod assets;
+mod block_action;
 pub mod brand;
 pub mod components;
 mod current_track_menu;
