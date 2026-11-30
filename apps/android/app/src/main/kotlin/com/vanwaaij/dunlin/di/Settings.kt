@@ -1,6 +1,7 @@
 package com.vanwaaij.dunlin.di
 
 import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.resume.ResumeSettings
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
 
 /**
@@ -22,4 +23,10 @@ data class Settings(
      * (`com.vanwaaij.dunlin.perf.PerfTools`): measuring costs a per-frame listener.
      */
     val showFrameStats: Boolean = false,
+    /**
+     * "What to resume" — Settings > Android Auto and car. Applies when Android Auto, a
+     * Bluetooth button or the system asks this app to resume; see
+     * [com.vanwaaij.dunlin.resume.ResumePolicy].
+     */
+    val resume: ResumeSettings = ResumeSettings(),
 )
