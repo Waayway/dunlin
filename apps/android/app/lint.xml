@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!--
+      The generated UniFFI bindings (app/build/generated/uniffi, regenerated on every
+      build and never committed) pick their object cleaner at runtime:
+
+          try { Class.forName("java.lang.ref.Cleaner"); JavaLangRefCleaner() }
+          catch (e: ClassNotFoundException) { UniffiJnaCleaner() }
+
+      java.lang.ref.Cleaner is API 33, this app's minSdk is 26, and lint's NewApi check
+      cannot see through Class.forName — so it flags the only line that can never run on
+      an older phone, because the class holding it is not loaded unless the lookup
+      succeeded. The alternative is `android_cleaner = true` in a uniffi.toml, which makes
+      the generator emit the JNA cleaner unconditionally; that would also change what the
+      desktop JVM binding check (scripts/check-kotlin-bindings.sh) compiles, so it is a
+      change to make deliberately rather than to silence a lint with.
+
+      Scoped to that one file: NewApi stays on for every line this project writes.
+    -->
+    <issue id="NewApi">
+        <ignore path="**/generated/uniffi/**" />
+    </issue>
+</lint>

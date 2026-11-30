@@ -9,6 +9,10 @@ navigation = "2.9.8"
 media3 = "1.9.4"
 metricsPerformance = "1.0.0-beta02"
 coroutines = "1.11.0"
+# UniFFI's generated Kotlin calls the Rust library through JNA. On Android the ANDROID
+# artifact is required: `net.java.dev.jna:jna:<v>@aar` carries libjnidispatch.so per ABI,
+# while the plain jar carries only desktop natives and fails to load on a phone.
+jna = "5.17.0"
 junit = "4.13.2"
 androidxJunit = "1.2.1"
 espresso = "3.6.1"
@@ -37,6 +41,7 @@ compose-material3-windowsize = { group = "androidx.compose.material3", name = "m
 compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+jna ={ group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxJunit" }
