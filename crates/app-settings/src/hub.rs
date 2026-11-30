@@ -258,6 +258,7 @@ mod tests {
     fn a_captured_queue_survives_the_hub_round_trip() {
         let hub = hub();
         let tracks = vec![app_core::Track {
+            meta: Default::default(),
             id: app_core::TrackId::new("t1"),
             title: "Title".to_string(),
             artist_id: app_core::ArtistId::new("a1"),

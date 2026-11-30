@@ -299,6 +299,7 @@ mod tests {
 
     fn track(track_number: u32, disc_number: u32) -> Track {
         Track {
+            meta: Default::default(),
             id: TrackId::new("track-1"),
             title: "A Track".to_string(),
             artist_id: ArtistId::new("artist-1"),

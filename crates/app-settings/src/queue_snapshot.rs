@@ -57,6 +57,7 @@ impl SnapshotTrack {
 
     pub fn to_track(&self) -> Track {
         Track {
+            meta: Default::default(),
             id: TrackId::new(&self.id),
             title: self.title.clone(),
             artist_id: ArtistId::new(&self.artist_id),
@@ -201,6 +202,7 @@ mod tests {
 
     fn track(id: &str) -> Track {
         Track {
+            meta: Default::default(),
             id: TrackId::new(id),
             title: format!("Title {id}"),
             artist_id: ArtistId::new("artist-1"),

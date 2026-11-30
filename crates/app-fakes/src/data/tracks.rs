@@ -1,4 +1,4 @@
-use app_core::{AlbumId, ArtistId, ImageId, Quality, Track, TrackDuration, TrackId};
+use app_core::{AlbumId, ArtistId, ImageId, Quality, Track, TrackDuration, TrackId, TrackMeta};
 
 struct AlbumTracks {
     album_id: &'static str,
@@ -151,14 +151,36 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
     },
 ];
 
+/// The fixture's "added to the collection" dates: 2024-01-01 plus one day per album, so
+/// `--fake` has something to sort by date added that is not all one value. Unix seconds,
+/// the same unit the real mapping parses TIDAL's `created`/`dateAdded` into.
+const FIRST_ADDED_AT: u64 = 1_704_067_200;
+
 pub fn build_tracks() -> Vec<Track> {
+    let albums = super::albums::build_albums();
     ALBUM_TRACKS
         .iter()
-        .flat_map(|album| {
+        .enumerate()
+        .flat_map(move |(album_index, album)| {
+            // The sortable extras the real mapping fills in from TIDAL. Spread on
+            // purpose: a fake library where every track has the same popularity and the
+            // same date would make the sort menu look broken rather than empty.
+            let release_year = albums
+                .iter()
+                .find(|fixture| fixture.id.as_str() == album.album_id)
+                .and_then(|fixture| fixture.release_year);
+            let added_at = FIRST_ADDED_AT + album_index as u64 * 86_400;
             album
                 .tracks
                 .iter()
                 .map(move |(id, title, number, secs)| Track {
+                    meta: TrackMeta {
+                        // 0-100, high for the early albums' early tracks, so the order
+                        // is visibly different from every other field's.
+                        popularity: (97 - album_index as u32 * 11 - number) % 101,
+                        added_at: Some(added_at + u64::from(*number)),
+                        release_year,
+                    },
                     id: TrackId::new(*id),
                     title: title.to_string(),
                     artist_id: ArtistId::new(album.artist_id),
