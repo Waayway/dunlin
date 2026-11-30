@@ -10,8 +10,9 @@ use crate::mpris::metadata::{metadata, playback_status, position};
 /// `org.mpris.MediaPlayer2.Player`: the transport and the properties behind it.
 ///
 /// Every method is a `MprisCommand` planned against the live player state; every property
-/// is a field of the current `MprisSnapshot`. Loop, shuffle and rate are not supported by
-/// the player yet, so they report their neutral values and ignore writes.
+/// is a field of the current `MprisSnapshot`. Loop, shuffle and rate are not carried in
+/// that snapshot, so they report their neutral values and ignore writes — the player does
+/// have shuffle modes (`app_core::ShuffleMode`), they just do not cross this bridge yet.
 impl PlayerInterface for MprisPlayer {
     async fn next(&self) -> fdo::Result<()> {
         self.dispatch(MprisCommand::Next)
@@ -81,7 +82,7 @@ impl PlayerInterface for MprisPlayer {
     }
 
     async fn set_shuffle(&self, _shuffle: bool) -> Result<()> {
-        tracing::debug!("ignoring a Shuffle set: the player has no shuffle mode yet");
+        tracing::debug!("ignoring a Shuffle set: the MPRIS snapshot carries no shuffle mode");
         Ok(())
     }
 

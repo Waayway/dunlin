@@ -12,6 +12,7 @@ workspace = true
 app-core = { path = "../app-core" }
 app-history = { path = "../app-history" }
 app-images = { path = "../app-images" }
+app-queue = { path = "../app-queue" }
 futures-channel = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 

@@ -1,4 +1,5 @@
-use app_core::{PlayerState, RepeatMode, Track, TrackDuration};
+use app_core::{PlayerState, RepeatMode, ShuffleMode, Track, TrackDuration};
+use app_queue::{shuffle_order, shuffle_order_from};
 
 /// The queue edits `FakePlayer` offers, as plain functions over a `PlayerState` plus
 /// the order it had before shuffle was turned on. `playback`'s real `Queue` cannot be
@@ -6,7 +7,8 @@ use app_core::{PlayerState, RepeatMode, Track, TrackDuration};
 /// a cycle), so this mirrors its rules — the user queue plays before the rest of the
 /// context and is removed once played, current track first when shuffling the context,
 /// the loaded order restored when unshuffling, the index following the track that is
-/// playing — in the few lines the fake needs.
+/// playing — in the few lines the fake needs. The shuffle *order* itself is not
+/// mirrored: it is `app_queue`'s, the same function the real queue calls.
 pub(crate) struct Edit<'a> {
     pub(crate) state: &'a mut PlayerState,
     /// `Some` exactly while shuffle is on.
@@ -15,14 +17,13 @@ pub(crate) struct Edit<'a> {
 
 impl Edit<'_> {
     pub(crate) fn load(&mut self, tracks: Vec<Track>, start_index: usize) {
-        let shuffled = self.unshuffled.is_some();
         *self.unshuffled = None;
         self.state.queue_index = (!tracks.is_empty()).then(|| start_index.min(tracks.len() - 1));
         self.state.queue = tracks;
         self.state.user_queue.clear();
         self.state.current_user_track = None;
         self.state.position = TrackDuration::ZERO;
-        if shuffled {
+        if self.state.shuffle.is_on() {
             self.shuffle_on();
         }
     }
@@ -210,31 +211,63 @@ impl Edit<'_> {
         self.state.position = TrackDuration::ZERO;
     }
 
-    pub(crate) fn set_shuffle(&mut self, enabled: bool) {
-        if enabled == self.unshuffled.is_some() {
+    pub(crate) fn set_shuffle(&mut self, mode: ShuffleMode) {
+        if mode == self.state.shuffle {
             return;
         }
-        if enabled {
-            self.shuffle_on();
-        } else {
-            self.shuffle_off();
+        let was_on = self.state.shuffle.is_on();
+        self.state.shuffle = mode;
+        match (was_on, mode.is_on()) {
+            (_, false) => self.shuffle_off(),
+            (false, true) => self.shuffle_on(),
+            (true, true) => self.reshuffle(),
         }
-        self.state.shuffle = self.unshuffled.is_some();
+    }
+
+    /// A new order for what is still to come, leaving the current track playing — the
+    /// same rule the real queue follows, so the pending tracks already played in this
+    /// cycle stay played.
+    pub(crate) fn reshuffle(&mut self) {
+        if !self.state.shuffle.is_on() {
+            return;
+        }
+        let Some(current) = self.state.queue_index else {
+            return;
+        };
+        let after = self
+            .state
+            .queue
+            .get(current)
+            .map(|track| track.artist_id.clone());
+        let pending = self
+            .state
+            .queue
+            .split_off((current + 1).min(self.state.queue.len()));
+        self.state.queue.extend(shuffle_order(
+            &pending,
+            self.state.shuffle,
+            SEED,
+            after.as_ref(),
+        ));
     }
 
     fn shuffle_on(&mut self) {
         *self.unshuffled = Some(self.state.queue.clone());
-        self.state.shuffle = true;
-        let Some(current) = self.state.queue_index else {
+        let Some(playing) = self
+            .state
+            .queue_index
+            .and_then(|index| self.state.queue.get(index))
+            .map(|track| track.id.clone())
+        else {
             return;
         };
-        let playing = self.state.queue.remove(current);
-        shuffle(&mut self.state.queue);
-        self.state.queue.insert(0, playing);
+        self.state.queue =
+            shuffle_order_from(&self.state.queue, self.state.shuffle, SEED, &playing);
         self.state.queue_index = Some(0);
     }
 
     fn shuffle_off(&mut self) {
+        self.state.shuffle = ShuffleMode::Off;
         let Some(unshuffled) = self.unshuffled.take() else {
             return;
         };
@@ -252,15 +285,6 @@ impl Edit<'_> {
     }
 }
 
-/// A fixed-seed Fisher-Yates, so the fake's shuffle is a real permutation (every track
-/// once) and screenshots of it stay reproducible.
-fn shuffle(items: &mut [Track]) {
-    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
-    for i in (1..items.len()).rev() {
-        seed ^= seed >> 12;
-        seed ^= seed << 25;
-        seed ^= seed >> 27;
-        let draw = seed.wrapping_mul(0x2545_f491_4f6c_dd1d);
-        items.swap(i, (draw % (i as u64 + 1)) as usize);
-    }
-}
+/// One fixed seed for the whole fake, so a screenshot of a shuffled queue is the same
+/// every run. The real player seeds from its clock (`playback::queue_ops::seed`).
+const SEED: u64 = 0x9e37_79b9_7f4a_7c15;

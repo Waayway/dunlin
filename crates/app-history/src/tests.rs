@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use app_core::{
     AlbumId, ArtistId, BoxFuture, CoreError, ImageId, Play, PlayContext, PlayHistory,
-    PlaybackStatus, Player, PlayerState, Quality, RecentPlays, RepeatMode, TopPeriod, Track,
-    TrackDuration, TrackId,
+    PlaybackStatus, Player, PlayerState, Quality, RecentPlays, RepeatMode, ShuffleMode, TopPeriod,
+    Track, TrackDuration, TrackId,
 };
 
 use crate::store::SqliteHistory;
@@ -386,7 +386,8 @@ impl Player for SnapshotPlayer {
     ok!(remove_from_queue(usize));
     ok!(jump_to(usize));
     ok!(clear_queue_after_current());
-    ok!(set_shuffle(bool));
+    ok!(set_shuffle(ShuffleMode));
+    ok!(reshuffle());
     ok!(set_repeat(RepeatMode));
     ok!(move_in_queue(usize, usize));
     ok!(clear_user_queue());

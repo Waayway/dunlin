@@ -1,8 +1,8 @@
-mod shuffle;
 #[cfg(test)]
 mod tests;
 
-use app_core::{RepeatMode, Track};
+use app_core::{RepeatMode, ShuffleMode, Track};
+use app_queue::{next_seed, shuffle_order, shuffle_order_from};
 
 /// Pure queue/index bookkeeping: the context's play order, which entry is current, the
 /// repeat mode, whether the order is shuffled, and the user queue — tracks added by hand
@@ -16,18 +16,30 @@ use app_core::{RepeatMode, Track};
 /// removed the moment it starts, regardless of `repeat` — and when `current_user_track`
 /// is `Some`, `index` still points at the context track the context will resume from
 /// once the user queue drains.
+///
+/// A shuffled queue is a *cycle*: `tracks` holds one order of the whole context, so
+/// walking it plays every track exactly once before any of them comes round again. The
+/// order itself is `app_queue::shuffle_order` — the index bookkeeping below is all this
+/// file adds to it. `index` doubles as the cycle's progress marker: everything before it
+/// has played, so a reshuffle only ever re-orders what comes after it, and wrapping past
+/// the end starts a fresh cycle in a fresh order.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Queue {
-    /// The context's play order: shuffled while `unshuffled` is `Some`, as loaded
-    /// otherwise. Never includes user-queue tracks.
+    /// The context's play order: shuffled while `shuffle` is on, as loaded otherwise.
+    /// Never includes user-queue tracks.
     tracks: Vec<Track>,
     /// `Some` exactly when `tracks` is non-empty. Always the context track most recently
     /// current — even while a user-queue track is actually playing, this is the point
     /// the context resumes from once the user queue drains.
     index: Option<usize>,
+    shuffle: ShuffleMode,
     /// The order `tracks` had before shuffle was turned on — `Some` exactly while
-    /// shuffle is on, so turning it off restores it.
+    /// `shuffle` is on, so turning it off restores it.
     unshuffled: Option<Vec<Track>>,
+    /// What the current cycle's order was built from. Replaced by a derived seed on every
+    /// new cycle, so a queue wrapping round under `RepeatMode::All` does not replay the
+    /// order it just finished — and so the whole thing stays reproducible in a test.
+    seed: u64,
     repeat: RepeatMode,
     /// Tracks added by hand, FIFO, not yet played. Never shuffled, never repeated.
     user_queue: Vec<Track>,
@@ -52,14 +64,14 @@ impl Queue {
     /// setting (a new album started while shuffle is on is itself shuffled, rather than
     /// silently turning shuffle off). `seed` only matters when shuffle is on.
     pub(crate) fn load(&mut self, tracks: Vec<Track>, start_index: usize, seed: u64) {
-        let was_shuffled = self.unshuffled.is_some();
         self.unshuffled = None;
         self.index = (!tracks.is_empty()).then(|| start_index.min(tracks.len() - 1));
         self.tracks = tracks;
         self.user_queue.clear();
         self.current_user_track = None;
-        if was_shuffled {
-            self.turn_shuffle_on(seed);
+        self.seed = seed;
+        if self.shuffle.is_on() {
+            self.turn_shuffle_on();
         }
     }
 
@@ -105,8 +117,8 @@ impl Queue {
             .or_else(|| self.index.and_then(|i| self.tracks.get(i)))
     }
 
-    pub(crate) fn shuffle(&self) -> bool {
-        self.unshuffled.is_some()
+    pub(crate) fn shuffle(&self) -> ShuffleMode {
+        self.shuffle
     }
 
     pub(crate) fn repeat(&self) -> RepeatMode {
@@ -120,10 +132,21 @@ impl Queue {
     /// The track that plays next, which is also what is worth prefetching for a
     /// gapless boundary: the front of the user queue if it has anything, otherwise
     /// wherever the context would advance to on its own.
+    ///
+    /// `None` at the end of a shuffled cycle: what plays next is whatever the *next*
+    /// cycle's order starts with, and that order is only drawn when the queue actually
+    /// gets there ([`Self::advance`]). Saying "I don't know yet" costs one non-gapless
+    /// boundary per full cycle; answering with this cycle's first track instead would
+    /// have the engine pre-open a track that is then not the one the queue moves to.
     pub(crate) fn peek_next(&self) -> Option<&Track> {
-        self.user_queue
-            .first()
-            .or_else(|| self.tracks.get(self.auto_next_index()?))
+        if !self.user_queue.is_empty() {
+            return self.user_queue.first();
+        }
+        let next = self.auto_next_index()?;
+        if self.wraps_to_a_new_cycle(next) {
+            return None;
+        }
+        self.tracks.get(next)
     }
 
     /// Advances as the end of a track would. A pending user-queue track always goes
@@ -136,7 +159,11 @@ impl Queue {
             return self.current();
         }
         self.current_user_track = None;
-        self.index = Some(self.auto_next_index()?);
+        let next = self.auto_next_index()?;
+        if self.wraps_to_a_new_cycle(next) {
+            self.start_new_cycle();
+        }
+        self.index = Some(next);
         self.current()
     }
 
@@ -149,7 +176,11 @@ impl Queue {
             return self.current();
         }
         self.current_user_track = None;
-        self.index = Some(self.skip_next_index()?);
+        let next = self.skip_next_index()?;
+        if self.wraps_to_a_new_cycle(next) {
+            self.start_new_cycle();
+        }
+        self.index = Some(next);
         self.current()
     }
 
@@ -312,32 +343,88 @@ impl Queue {
         self.current()
     }
 
-    /// Turns shuffle on (the current track moves to the front, the rest is permuted) or
-    /// off (the loaded order comes back, with the index following the current track).
-    /// The user queue is never shuffled.
-    pub(crate) fn set_shuffle(&mut self, enabled: bool, seed: u64) {
-        if enabled == self.unshuffled.is_some() {
+    /// Switches shuffle mode. Turning it on starts a cycle: the current track stays
+    /// playing, at the front of a new order of the whole context. Switching between two
+    /// shuffle modes re-orders only what is still to come, so the cycle carries on and
+    /// nothing already played this cycle comes back early. `ShuffleMode::Off` brings the
+    /// loaded order back, with the index following the current track. The user queue is
+    /// never shuffled.
+    pub(crate) fn set_shuffle(&mut self, mode: ShuffleMode, seed: u64) {
+        if mode == self.shuffle {
             return;
         }
-        if enabled {
-            self.turn_shuffle_on(seed);
-        } else {
-            self.turn_shuffle_off();
+        let was_on = self.shuffle.is_on();
+        self.shuffle = mode;
+        self.seed = seed;
+        match (was_on, mode.is_on()) {
+            (_, false) => self.turn_shuffle_off(),
+            (false, true) => self.turn_shuffle_on(),
+            (true, true) => self.reorder_pending(),
         }
     }
 
-    fn turn_shuffle_on(&mut self, seed: u64) {
+    /// A new order for the tracks still to come in this cycle, keeping the current track
+    /// playing — the "reshuffle" button. A no-op with shuffle off: the loaded order is
+    /// the order, and there is nothing to reshuffle it into.
+    pub(crate) fn reshuffle(&mut self, seed: u64) {
+        if !self.shuffle.is_on() {
+            return;
+        }
+        self.seed = seed;
+        self.reorder_pending();
+    }
+
+    fn turn_shuffle_on(&mut self) {
         self.unshuffled = Some(self.tracks.clone());
-        let Some(current) = self.index else {
+        let Some(current) = self.index.and_then(|index| self.tracks.get(index)) else {
+            self.tracks = shuffle_order(&self.tracks, self.shuffle, self.seed, None);
             return;
         };
-        let current_track = self.tracks.remove(current);
-        shuffle::shuffle(&mut self.tracks, seed);
-        self.tracks.insert(0, current_track);
+        self.tracks =
+            shuffle_order_from(&self.tracks, self.shuffle, self.seed, &current.id.clone());
         self.index = Some(0);
     }
 
+    /// Re-orders the part of the cycle that has not played yet, leaving the current
+    /// track and everything before it exactly where they are.
+    fn reorder_pending(&mut self) {
+        let Some(current) = self.index else {
+            self.tracks = shuffle_order(&self.tracks, self.shuffle, self.seed, None);
+            return;
+        };
+        let after = self
+            .tracks
+            .get(current)
+            .map(|track| track.artist_id.clone());
+        let pending = self.tracks.split_off((current + 1).min(self.tracks.len()));
+        self.tracks.extend(shuffle_order(
+            &pending,
+            self.shuffle,
+            self.seed,
+            after.as_ref(),
+        ));
+    }
+
+    /// The next cycle: the whole context in a new order, starting at its front, kept off
+    /// the artist the cycle that just ended finished on. This is what a shuffled queue
+    /// wrapping round under `RepeatMode::All` does instead of replaying the same order.
+    fn start_new_cycle(&mut self) {
+        let after = self
+            .index
+            .and_then(|index| self.tracks.get(index))
+            .map(|track| track.artist_id.clone());
+        self.seed = next_seed(self.seed);
+        self.tracks = shuffle_order(&self.tracks, self.shuffle, self.seed, after.as_ref());
+    }
+
+    /// Whether moving to `next` means the cycle wrapped round, i.e. a shuffled queue
+    /// owes the listener a fresh order.
+    fn wraps_to_a_new_cycle(&self, next: usize) -> bool {
+        self.shuffle.is_on() && next == 0 && self.index != Some(0)
+    }
+
     fn turn_shuffle_off(&mut self) {
+        self.shuffle = ShuffleMode::Off;
         let Some(unshuffled) = self.unshuffled.take() else {
             return;
         };

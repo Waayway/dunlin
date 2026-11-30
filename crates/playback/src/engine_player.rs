@@ -7,7 +7,7 @@ use std::time::Duration;
 use app_core::{
     BackgroundRuntime, BoxFuture, CoreError, OutputRatePolicy, PlayContext, PlayReporter,
     PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference, RepeatMode,
-    ReplayGainMode, StreamResolver, Track, TrackDuration,
+    ReplayGainMode, ShuffleMode, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::replaygain::ReplayGainSettings;
@@ -356,8 +356,12 @@ impl Player for EnginePlayer {
         Box::pin(async move { self.ops().jump_to(index).await })
     }
 
-    fn set_shuffle(&self, shuffle: bool) -> BoxFuture<'_, Result<(), CoreError>> {
-        Box::pin(async move { self.ops().set_shuffle(shuffle).await })
+    fn set_shuffle(&self, mode: ShuffleMode) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().set_shuffle(mode).await })
+    }
+
+    fn reshuffle(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().reshuffle().await })
     }
 
     fn set_repeat(&self, repeat: RepeatMode) -> BoxFuture<'_, Result<(), CoreError>> {
@@ -1211,16 +1215,27 @@ mod tests {
             String::new(),
         ))
         .unwrap();
-        pollster::block_on(player.set_shuffle(true)).unwrap();
+        pollster::block_on(player.set_shuffle(ShuffleMode::Tracks)).unwrap();
         pollster::block_on(player.set_repeat(RepeatMode::All)).unwrap();
 
         let state = player.state();
-        assert!(state.shuffle);
+        assert_eq!(state.shuffle, ShuffleMode::Tracks);
         assert_eq!(state.repeat, RepeatMode::All);
         assert_eq!(
             state.current_track().map(|t| t.id.as_str().to_string()),
             Some("t1".to_string()),
             "shuffling must leave the playing track in place"
+        );
+
+        // A reshuffle re-orders what is still to come and nothing else: the track
+        // playing keeps playing (the queue's own tests cover the order itself).
+        pollster::block_on(player.reshuffle()).unwrap();
+        let state = player.state();
+        assert_eq!(state.shuffle, ShuffleMode::Tracks);
+        assert_eq!(
+            state.current_track().map(|t| t.id.as_str().to_string()),
+            Some("t1".to_string()),
+            "a reshuffle must not restart the queue on another track"
         );
 
         pollster::block_on(player.load_queue(
@@ -1231,11 +1246,14 @@ mod tests {
         ))
         .unwrap();
         let state = player.state();
-        assert!(state.shuffle, "shuffle must survive loading a new queue");
+        assert!(
+            state.shuffle.is_on(),
+            "shuffle must survive loading a new queue"
+        );
         assert_eq!(state.repeat, RepeatMode::All);
 
-        pollster::block_on(player.set_shuffle(false)).unwrap();
-        assert!(!player.state().shuffle);
+        pollster::block_on(player.set_shuffle(ShuffleMode::Off)).unwrap();
+        assert_eq!(player.state().shuffle, ShuffleMode::Off);
 
         cleanup(&dir);
     }

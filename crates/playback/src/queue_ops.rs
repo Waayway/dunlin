@@ -1,7 +1,8 @@
 use std::sync::mpsc::Sender;
 
 use app_core::{
-    CoreError, PlayReporter, PlayerState, QualityPreference, RepeatMode, StreamResolver, Track,
+    CoreError, PlayReporter, PlayerState, QualityPreference, RepeatMode, ShuffleMode,
+    StreamResolver, Track,
 };
 use audio_engine::engine::Command;
 
@@ -87,9 +88,15 @@ impl Ops<'_> {
         }
     }
 
-    pub(crate) async fn set_shuffle(&self, shuffle: bool) -> Result<(), CoreError> {
+    pub(crate) async fn set_shuffle(&self, mode: ShuffleMode) -> Result<(), CoreError> {
         let seed = seed();
-        self.edit(|queue| queue.set_shuffle(shuffle, seed)).await;
+        self.edit(|queue| queue.set_shuffle(mode, seed)).await;
+        Ok(())
+    }
+
+    pub(crate) async fn reshuffle(&self) -> Result<(), CoreError> {
+        let seed = seed();
+        self.edit(|queue| queue.reshuffle(seed)).await;
         Ok(())
     }
 

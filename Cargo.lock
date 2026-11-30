@@ -296,6 +296,7 @@ dependencies = [
  "app-core",
  "app-history",
  "app-images",
+ "app-queue",
  "futures-channel",
  "image",
  "pollster 0.4.0",
@@ -5943,6 +5944,7 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "app-queue",
  "audio-engine",
  "pollster 0.4.0",
  "tracing",

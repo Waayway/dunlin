@@ -1,7 +1,8 @@
 use std::sync::mpsc::Receiver;
 
 use crate::{
-    BoxFuture, CoreError, PlayContext, Quality, RepeatMode, StreamInfo, Track, TrackDuration,
+    BoxFuture, CoreError, PlayContext, Quality, RepeatMode, ShuffleMode, StreamInfo, Track,
+    TrackDuration,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -46,10 +47,10 @@ pub struct PlayerState {
     pub buffering: bool,
     /// The last transport/resolver/engine error, if any. Dismissible by the UI.
     pub error: Option<String>,
-    /// Whether `queue` is in a shuffled order. The order it was loaded in is kept
-    /// internally, so turning shuffle off restores it (see `Player::set_shuffle`). The
-    /// user queue is never shuffled.
-    pub shuffle: bool,
+    /// Which shuffle `queue` is in, if any. The order it was loaded in is kept
+    /// internally, so going back to `ShuffleMode::Off` restores it (see
+    /// `Player::set_shuffle`). The user queue is never shuffled.
+    pub shuffle: ShuffleMode,
     pub repeat: RepeatMode,
     /// What the queue was started from, as passed to `load_queue`. Carried in the
     /// snapshot so a consumer of `subscribe()` (the local play history) can record it
@@ -93,7 +94,7 @@ impl Default for PlayerState {
             stream: None,
             buffering: false,
             error: None,
-            shuffle: false,
+            shuffle: ShuffleMode::default(),
             repeat: RepeatMode::default(),
             context: PlayContext::default(),
             context_title: None,
@@ -164,9 +165,15 @@ pub trait Player: Send + Sync {
     /// a no-op.
     fn jump_to(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>>;
     /// Shuffles the pending **context** queue (the current track stays put, at the
-    /// front of the new order) or restores the order it was loaded in. The user queue
-    /// is never shuffled.
-    fn set_shuffle(&self, shuffle: bool) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// front of the new order) in `mode`, or restores the order it was loaded in with
+    /// `ShuffleMode::Off`. The user queue is never shuffled. Switching straight from one
+    /// shuffle mode to another keeps the cycle: only the tracks still to come are
+    /// re-ordered, so nothing played since shuffle went on comes round again early.
+    fn set_shuffle(&self, mode: ShuffleMode) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// A new order for the tracks still to come, without restarting the one playing —
+    /// the "reshuffle" the user asks for when the shuffle they got is not to their
+    /// taste. A no-op with shuffle off.
+    fn reshuffle(&self) -> BoxFuture<'_, Result<(), CoreError>>;
     fn set_repeat(&self, repeat: RepeatMode) -> BoxFuture<'_, Result<(), CoreError>>;
 
     /// Empties the user queue, leaving the context queue untouched.
