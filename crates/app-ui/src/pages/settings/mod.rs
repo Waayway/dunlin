@@ -11,6 +11,7 @@ mod about;
 mod appearance;
 mod blocked;
 mod controls;
+mod equalizer;
 mod integrations;
 mod library;
 mod playback;
@@ -42,6 +43,7 @@ impl AppShell {
                     .child(format!("Settings could not be saved: {message}"))
             }))
             .child(self.settings_playback(theme, cx))
+            .child(self.settings_equalizer(theme, cx))
             .child(self.settings_appearance(theme, cx))
             .child(self.settings_storage(theme, cx))
             .child(self.settings_library(theme, cx))

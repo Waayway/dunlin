@@ -87,6 +87,12 @@ pub struct Theme {
     /// ("-59 dB"), right-aligned, so the number changing never shifts the controls
     /// either side of it.
     pub volume_readout_width: Pixels,
+    /// The equalizer's band-name column ("31.5 Hz", "16 kHz"), right-aligned, so the ten
+    /// rows' −/+ pairs line up in one column instead of stepping with the label's width.
+    pub eq_band_label_width: Pixels,
+    /// The equalizer's per-band dB readout ("+12 dB"), centred, so clicking − or + never
+    /// moves the button under the pointer.
+    pub eq_band_value_width: Pixels,
     /// A track row's heart column: fixed so neither the heart nor the quality pill
     /// after it drifts with whichever row happens to render first.
     pub row_favorite_width: Pixels,
@@ -168,6 +174,8 @@ impl Theme {
             volume_slider_width: px(80.0),
             volume_slider_width_narrow: px(40.0),
             volume_readout_width: px(58.0),
+            eq_band_label_width: px(64.0),
+            eq_band_value_width: px(56.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),
@@ -229,6 +237,8 @@ impl Theme {
             volume_slider_width: px(80.0),
             volume_slider_width_narrow: px(40.0),
             volume_readout_width: px(58.0),
+            eq_band_label_width: px(64.0),
+            eq_band_value_width: px(56.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),
