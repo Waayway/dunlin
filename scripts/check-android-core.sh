@@ -37,6 +37,8 @@ SHARED_CRATES=(
     integration-config
     integrations
     app-fakes
+    dunlin-core
+    dunlin-ffi
 )
 
 if ! rustc --print target-libdir --target "$TARGET" >/dev/null 2>&1; then

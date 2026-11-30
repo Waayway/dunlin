@@ -22,11 +22,6 @@ use crate::track_cache::TrackCache;
 pub struct Core {
     pub(crate) services: Services,
     pub(crate) settings: Arc<app_settings::SettingsHub>,
-    #[expect(
-        dead_code,
-        reason = "handed to the platform's integrations when they are wired in (phase 8e); \
-                  held here so Core::new already takes it and the signature does not change"
-    )]
     pub(crate) secrets: Arc<dyn app_core::SecretStore>,
     pub(crate) reporter: Arc<dyn app_core::PlayReporter>,
     pub(crate) cache: TrackCache,
@@ -64,6 +59,14 @@ impl Core {
     /// The current settings document.
     pub fn settings(&self) -> Settings {
         self.settings.current()
+    }
+
+    /// The host's secret store, for whatever needs one. The facade never reads a secret
+    /// itself: it holds the store so the integrations the platform starts (scrobbling,
+    /// phase 8e) get the same one the rest of the app was built with, instead of each
+    /// shell wiring its own.
+    pub fn secret_store(&self) -> Arc<dyn app_core::SecretStore> {
+        self.secrets.clone()
     }
 
     /// The live catalog filter: the block list, the "prefer clean" choice and the AI

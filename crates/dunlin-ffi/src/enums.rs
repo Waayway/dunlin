@@ -1,0 +1,92 @@
+//! The facade's enums, restated for the generator. `#[uniffi::remote]` exports a type
+//! another crate owns: the shape is declared here, the type itself stays
+//! [`dunlin_core::dto`]'s, so there is no conversion and nothing to keep in step beyond
+//! this file.
+
+use dunlin_core::dto::{
+    HomeItem, LoginStatus, PlaySource, PlaybackStatus, Quality, RepeatMode, ShuffleMode, SleepTimer,
+};
+
+#[uniffi::remote(Enum)]
+pub enum Quality {
+    Normal,
+    High,
+    Lossless,
+    HiRes,
+}
+
+#[uniffi::remote(Enum)]
+pub enum ShuffleMode {
+    Off,
+    Tracks,
+    AlbumRuns,
+    ArtistRuns,
+}
+
+#[uniffi::remote(Enum)]
+pub enum RepeatMode {
+    Off,
+    All,
+    One,
+}
+
+#[uniffi::remote(Enum)]
+pub enum PlaybackStatus {
+    Idle,
+    Playing,
+    Paused,
+    Buffering,
+}
+
+#[uniffi::remote(Enum)]
+pub enum SleepTimer {
+    Off,
+    After { minutes: u32 },
+    EndOfTrack,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LoginStatus {
+    LoggedOut,
+    AwaitingBrowser { url: String },
+    AwaitingDeviceCode { url: String, user_code: String },
+    LoggedIn { user: String },
+    Failed { reason: String },
+}
+
+#[uniffi::remote(Enum)]
+pub enum PlaySource {
+    SingleTrack {
+        id: String,
+    },
+    Album {
+        id: String,
+        start_at: Option<String>,
+    },
+    Playlist {
+        id: String,
+        start_at: Option<String>,
+    },
+    ArtistTopTracks {
+        id: String,
+        start_at: Option<String>,
+    },
+    Tracks {
+        ids: Vec<String>,
+        label: String,
+        start_at: Option<String>,
+    },
+}
+
+#[uniffi::remote(Enum)]
+pub enum HomeItem {
+    Album {
+        album: dunlin_core::dto::Album,
+    },
+    Playlist {
+        playlist: dunlin_core::dto::Playlist,
+    },
+    Artist {
+        artist: dunlin_core::dto::Artist,
+    },
+}

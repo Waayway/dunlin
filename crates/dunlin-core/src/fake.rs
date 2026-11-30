@@ -30,7 +30,15 @@ impl Core {
     /// actually decodes) is [`Core::new`] with `audio_engine`'s null sink in the
     /// `sink_factory`, which is a different thing and not what the tests need.
     pub fn fake(seed: u64) -> Self {
-        Self::fake_with_reporter(seed, Arc::new(NoopPlayReporter))
+        Self::fake_parts(seed, Arc::new(NoopPlayReporter), memory_secrets())
+    }
+
+    /// [`Core::fake`] with the host's secret store wired in. The one constructor a
+    /// mobile shell needs before it can log in: everything else about the fake world is
+    /// unchanged, but a token written during the session really goes to the Keystore or
+    /// the Keychain through the FFI's callback (phase 8e).
+    pub fn fake_with_secret_store(seed: u64, secrets: Arc<dyn app_core::SecretStore>) -> Self {
+        Self::fake_parts(seed, Arc::new(NoopPlayReporter), secrets)
     }
 
     /// [`Core::fake`] with the play reporter supplied, so a test can watch the scrobble
@@ -38,6 +46,16 @@ impl Core {
     /// service a fake cannot usefully stand in for, because *being called* is the whole
     /// observable behaviour.
     pub fn fake_with_reporter(seed: u64, reporter: Arc<dyn PlayReporter>) -> Self {
+        Self::fake_parts(seed, reporter, memory_secrets())
+    }
+
+    /// The one place the fake wiring is built; the three public constructors differ only
+    /// in the reporter and the secret store they hand it.
+    fn fake_parts(
+        seed: u64,
+        reporter: Arc<dyn PlayReporter>,
+        secrets: Arc<dyn app_core::SecretStore>,
+    ) -> Self {
         let filter = Arc::new(FilterState::default());
         let services = Services {
             catalog: FilteredCatalog::wrap(Arc::new(FakeCatalog::new()), filter.clone()),
@@ -59,9 +77,15 @@ impl Core {
             // `MemoryStore`, so a fake core touches no settings file: the defaults
             // (AI tracks off, D4) are what it starts from, every time.
             settings: Arc::new(SettingsHub::load(Box::new(MemoryStore::new()))),
-            secrets: Arc::new(app_core::MemorySecretStore::default()),
+            secrets,
             reporter,
         };
         Self::new(config, services)
     }
+}
+
+/// An in-memory secret store: a fake core keeps no secret anywhere a later run (or
+/// another process) could read.
+fn memory_secrets() -> Arc<dyn app_core::SecretStore> {
+    Arc::new(app_core::MemorySecretStore::default())
 }

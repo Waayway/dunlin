@@ -99,3 +99,100 @@ shared crates contains no desktop-only dependency. Compiling is the gate this ph
 Not proven: that any of it **runs** on a device or an emulator. There is no `cdylib`, no JNI entry point and no
 Android runtime test yet — the agent host has no phone, no emulator (no KVM) and no TIDAL account. Linking a
 real `.so`, loading it from Kotlin and playing audio through AAudio are phases 8c, 8d and 9b.
+
+## Phase 8c: the shared library and the bindings
+
+Phase 8a proved the shared crates *compile* for Android. Phase 8c adds the two crates the
+Android app actually talks to and the first thing in this repository that **links**:
+
+| crate | what it is |
+| --- | --- |
+| `dunlin-core` | the headless application facade: a `Core` over the `app-core` service traits, with the app's operations as plain async Rust and `Core::fake(seed)` for a whole app with no network, account or audio device. No `uniffi`, no platform code. |
+| `dunlin-ffi` | the UniFFI surface over it: one `DunlinCore` object, the records and enums `dunlin-core` already speaks (exported with `#[uniffi::remote]`, so there is no second copy), a `PlayerListener` and a `SecretStoreCallback` the foreign side implements, and one `DunlinError`. `crate-type = ["cdylib", "staticlib", "lib"]`. |
+
+Both are in `SHARED_CRATES` in the two guard scripts, so the boundary is checked for them
+like any other shared crate.
+
+### The versions, and why they are pinned together
+
+`uniffi = "=0.33.0"` (the current release; checked on crates.io at build time) and the
+generator is the `uniffi-bindgen` binary **built from `crates/dunlin-ffi` itself**:
+
+```toml
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+```
+
+So the generator's `uniffi` version is by construction the one the library was compiled
+against. A separately installed `uniffi-bindgen` at a different version is the classic
+UniFFI failure (bindings that call scaffolding symbols the library does not export); this
+makes it impossible rather than documented.
+
+### Building the shared library
+
+```sh
+direnv exec . scripts/build-android-libs.sh          # release, stripped (the default)
+direnv exec . scripts/build-android-libs.sh --debug
+```
+
+One `cargo ndk` invocation with `-t arm64-v8a -t armeabi-v7a -t x86_64`, so the dependency
+graph is built once and the three links share it, and `-o target/android-libs` so the
+output is already in the `jniLibs.srcDirs` layout Gradle wants:
+
+```
+target/android-libs/arm64-v8a/libdunlin_ffi.so
+target/android-libs/armeabi-v7a/libdunlin_ffi.so
+target/android-libs/x86_64/libdunlin_ffi.so
+```
+
+`RUSTFLAGS=-C strip=symbols` is set by the script. It strips the symbol *table*, not the
+`#[no_mangle]` scaffolding exports UniFFI needs (those are dynamic symbols), which is what
+takes the release library from tens of megabytes to a few.
+
+### Generating the bindings
+
+```sh
+direnv exec . scripts/gen-bindings.sh
+```
+
+Library mode: the generator reads the UniFFI metadata out of the compiled host cdylib
+(`target/debug/libdunlin_ffi.so`), so there is no `.udl` file to keep in step with the
+Rust and no way to generate bindings for a surface the library does not have. Output —
+**not committed**; regenerate it, never edit it:
+
+```
+target/bindings/kotlin/uniffi/dunlin_ffi/dunlin_ffi.kt
+target/bindings/swift/dunlin_ffi.swift
+target/bindings/swift/dunlin_ffiFFI.h
+target/bindings/swift/dunlin_ffiFFI.modulemap
+```
+
+`ktlint` and `swift-format` are not in the devShell, so the generator prints one warning
+per language and emits unformatted (but valid) code. Add `pkgs.ktlint` to the devShell if
+that ever matters; it changes nothing about what compiles.
+
+The Kotlin side needs `net.java.dev.jna:jna` (with the `@aar` classifier on Android) and
+`org.jetbrains.kotlinx:kotlinx-coroutines-core` at runtime — UniFFI's async support maps
+a Rust `async fn` onto a Kotlin `suspend fun`.
+
+### What `dunlin-ffi` exports
+
+A Kotlin `RustBackend : Backend` is a thin adapter: one `Backend` member per exported
+function, `playerState: Flow<PlayerState>` built from `subscribe(listener)`, and
+`BackendResult` from a `try`/`catch` around `DunlinException` (UniFFI maps a Rust error
+enum onto a Kotlin exception hierarchy, so the *adapter* is where throwing stops — no UI
+code ever sees one). The surface table is in
+`reports/phase-8c.md`.
+
+### What is proven, and what is not
+
+Proven in phase 8c: `dunlin-core` and `dunlin-ffi` `cargo check` for all three ABIs; the
+release `libdunlin_ffi.so` **links** for all three; the Kotlin and Swift bindings generate
+from the built library; and every exported function is called from a Rust test
+(`crates/dunlin-ffi/tests/exports.rs`) through the same object, records, enums, error and
+callback types the bindings use.
+
+Not proven: that any of it runs on a device or an emulator. This host has no phone, no
+emulator (no KVM) and no TIDAL account. Loading the library from Kotlin on a device,
+`MediaSessionService` and audio through AAudio are phases 9a and 9b.

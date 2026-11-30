@@ -39,6 +39,8 @@ SHARED_CRATES=(
     integration-config
     integrations
     app-fakes
+    dunlin-core
+    dunlin-ffi
 )
 
 # Each entry is "<crate name as cargo tree prints it>|<why it may not be shared>".
