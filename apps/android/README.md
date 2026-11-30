@@ -213,10 +213,11 @@ screen change, and the reason this phase exists. The specs are ordinary `tween`s
 `MotionDurationScale` still scales them by the system's animator duration scale: "remove animations"
 in Developer options or an accessibility setting turns them off without any code of ours.
 
-## The Rust core (phase 9e)
+## The Rust core
 
 The app can run on three backends. Which one it builds is `BuildConfig.BACKEND` (the Gradle property
-`-Pdunlin.backend=...`, default `fake`), and in a **debug or staging** build it can be changed at runtime in
+`-Pdunlin.backend=...`; **`staging` and `release` default to `rust`, `debug` to `fake`**), and in a
+debug or staging build it can be changed at runtime in
 **Settings → Developer → Backend**. The switch takes effect the next time Dunlin starts, because the backend
 is built once per process.
 
@@ -253,8 +254,11 @@ the second. Neither output is committed — the bindings are generated from the 
 so there is no second copy of the FFI surface to keep in step, and `target/android-libs` is cargo's output
 directory, pointed at directly by `android.sourceSets.main.jniLibs.srcDirs`.
 
-`debug` and `staging` carry **`arm64-v8a` only**: `libdunlin_ffi.so` is ~4 MiB per ABI on an APK that is
-otherwise ~2 MiB (staging), and every phone involved is arm64. For an emulator, add x86_64 for one build:
+`debug` and `staging` carry **`arm64-v8a` only**: `libdunlin_ffi.so` is ~15 MiB per ABI (it carries TIDAL, rustls, SQLite
+and six decoders) on an APK that is
+otherwise ~2 MiB (staging), and every phone involved is arm64. `buildRustLibs` also *links* only those
+ABIs, so a staging build is one cargo link instead of three; `assembleRelease` links and packages all three.
+For an emulator, add x86_64 for one build:
 
 ```sh
 ./gradlew :app:assembleDebug -Pdunlin.abi.x86_64
@@ -277,100 +281,177 @@ The generated bindings ask for the library by the name `dunlin_ffi`, i.e. `libdu
 
 ## Owner test stages
 
-In this order. Each stage tells you what to look at and what to send back; a stage that fails makes the
-later ones meaningless, so stop at the first failure and send that.
+Seven stages, in this order. Each one says what to look at and what to send back; a stage that fails makes
+the later ones meaningless, so stop at the first failure and send that.
 
-Settings → Developer → **Diagnostics** has a **Copy diagnostics** button. Its text (which backend was asked
-for, which is live, how the library loaded, the core version, the last error, audio-sink counters) is the
-single most useful thing to paste back from any stage.
+The staging APK is built with the **`rust`** backend by default now — the real core against real TIDAL. If
+you want the old fixtures-only builds, Settings → Developer → Backend still offers "Kotlin fake" and "Rust
+core, fake data"; both take effect on the next app start.
+
+Settings → Developer → **Diagnostics** has a **Copy diagnostics** button. It carries the build, which
+backend was asked for and which is live, how the native library loaded, how the core came up (including
+which certificate store HTTPS trusts), the library load result, the sign-in state, the audio-sink counters
+and the last fifty core errors. It contains **no token, no email, no track title and no id** — the account
+appears only as a four-character hash. It is the single most useful thing to paste back from any stage.
 
 ```sh
-# The three logcat tags this app writes, all at once:
-adb logcat -s DunlinCore DunlinCar DunlinAudio
+# Every tag this app writes, all at once:
+adb logcat -s DunlinCore DunlinAudio DunlinCar DunlinStrict AndroidRuntime
 # Everything from the app, when the tags are not enough:
 adb logcat --pid=$(adb shell pidof -s com.vanwaaij.dunlin.staging)
 ```
 
-### Stage A — `rustfake`: the UI works through the FFI
+### Stage A — install and open
 
-This is the one that proves the native library loads on *your* phone.
+```sh
+adb install -r apps/android/app/build/outputs/apk/staging/app-staging.apk
+adb shell monkey -p com.vanwaaij.dunlin.staging -c android.intent.category.LAUNCHER 1
+```
 
-1. Install the staging build and open **Settings → Developer → Backend → "Rust core, fake data"**.
-2. Force-stop Dunlin (swipe it away, or `adb shell am force-stop com.vanwaaij.dunlin.staging`) and reopen it.
-3. Look at **Settings → Developer → Diagnostics**: `backend live: rustfake` and
-   `library load: libdunlin_ffi.so loaded, fake(seed=...)`.
+Open **Settings → Developer → Diagnostics** and read four lines:
 
-Look for: Home fills with shelves (one of them mixes albums, playlists and artist avatars — that is the Rust
-shelf shape, and it is new); an album opens and lists tracks; search finds something; pressing play advances
-the position and the mini player follows; the queue screen lists what is coming.
+| line | what it should say |
+| --- | --- |
+| `backend asked` / `backend live` | both `rust` |
+| `native lib` | `libdunlin_ffi.so loaded, …` — never `FAILED` |
+| `core` | `real core, Keystore secrets, settings persisted, history open, covers cached, TLS roots bundled (112)` |
+| `library load` | `not attempted: signed out` before stage B, `loaded: N favourite tracks, …` after it |
 
-Send back: the copied diagnostics, and whether anything was *empty* that should not have been.
+Send back: the copied diagnostics. If `native lib` says `FAILED`, that line names the exception and is the
+whole answer to "which ABI or symbol is missing" — send it and stop here.
 
-If Diagnostics says `library load: FAILED`, send that line — it names the exception, and that is the whole
-answer to "which ABI/library/symbol is missing".
+There is also **Settings → Developer → Diagnostics** on the Kotlin fake and on `rustfake`, and switching to
+`rustfake` is still the quickest way to tell "the native library is broken" from "TIDAL is broken": it is the
+real FFI over fake data, with no network and no account.
 
-### Stage B — `rust`: sign in with the device code
+### Stage B — sign in with the device code
 
-The screen itself can be reviewed *before* this stage, on the Kotlin fake: Settings → Developer →
-Fake sign-in, above. Do that first — it is the only way to see the expiry, failure and offline states,
-and it costs no account.
+The screen itself can be reviewed *before* this stage without an account: Settings → Developer →
+Fake sign-in (above) scripts the expiry, failure and offline states.
 
-Then switch the backend to **"Rust core, real TIDAL"**, force-stop the app and reopen it. Note that
-stage B needs phase 9e's step 6 (the real wiring constructor), which is not built yet: until it is,
-`BackendChoice.Rust` falls back to the Kotlin fake and Diagnostics says so, so a sign-in against TIDAL
-cannot be run from this build.
+1. **Device code.** Tap **Sign in with TIDAL**. A code appears with a countdown, and **Open the sign-in
+   page** should open a TIDAL page in a browser tab on top of Dunlin.
+2. Enter the code there, then come back to Dunlin **without tapping anything**: within one poll interval
+   (5 s) the screen should become the shell by itself.
+3. **Cancel and back.** Start it again and tap Cancel — the polling stops and the choices come back. Start
+   it again and press back instead: the same. Press back on the choices themselves: the app should *close*,
+   not show a half-drawn Home.
+4. **Rotation.** With a code on screen, turn the phone: the same code, the same countdown continuing, no
+   second code.
+5. **Font size.** Display → Font size at the largest setting: the code screen should still be readable and
+   reachable by scrolling, nothing cut off.
+6. **TalkBack**, if you are willing: the code read out character by character, the countdown as a sentence.
+7. **Hi-res sign-in.** Sign out (Settings → Account), then the second route: **Hi-res sign-in (paste a
+   link)**, sign in on the page that opens, copy the address the browser ends on, paste it back.
+8. **Sign out.** Settings → Account → Sign out → confirm: back on the sign-in screen, and Settings →
+   Android Auto and car then says "Nothing to resume: sign in".
 
-1. **Device code.** Tap **Sign in with TIDAL**. A six-character code appears with a countdown, and
-   **Open the sign-in page** should open a TIDAL page in a browser tab on top of Dunlin.
-2. Enter the code there. Come back to Dunlin **without** tapping anything: within one poll interval
-   (5 s) the screen should become the shell on its own.
-3. **Cancel and back.** Start it again, then tap Cancel — the polling must stop and the choices come
-   back. Start it again and press back instead: the same. Press back on the choices themselves: the app
-   should *close*, not show a half-drawn Home.
-4. **Rotation.** With a code on screen, turn the phone. The same code, the same countdown continuing
-   from where it was, and no second code.
-5. **Font size.** Settings → Display → Font size at the largest setting, then look at the code screen:
-   everything should still be readable and reachable by scrolling, with nothing cut off.
-6. **TalkBack**, if you are willing: the code should be read out character by character
-   ("D, U, N, L, one, N"), not as a word, and the countdown as a sentence.
-7. **Hi-res sign-in.** Sign out (Settings → Account), then take the second route: tap **Hi-res sign-in
-   (paste a link)**, sign in on the page that opens, copy the address the browser ends on and paste it
-   back with the **Paste** button.
-8. **Sign out.** Settings → Account → Sign out → confirm. You should land back on the sign-in screen,
-   and Settings → Android Auto and car should then say "Nothing to resume: sign in".
+Send back: at which of those eight points something looked wrong and what it looked like instead; whether
+the browser opened on a TIDAL page; and the diagnostics after you are back in the app.
 
-Send back: at which of those eight points something looked wrong, and what it looked like instead;
-whether the browser opened on a TIDAL page or on something else; and Diagnostics after you come back to
-the app.
+If the sign-in screen shows a red **"Dunlin's player did not start"** card, the core failed to build and
+the message on the card is the reason — send it. **Use demo data** on that card switches to the Kotlin fake
+for the next app start, so the phone is still usable while the cause is being fixed.
 
-### Stage C — browse and search real TIDAL
+### Stage C — browse real TIDAL
 
-Home, Collection (favourites, albums, artists, playlists), an album page, an artist page, a playlist, search.
+Home, Search, Collection (favourites, albums, artists, playlists), an album page, an artist page, a playlist.
 
-Look for: covers appearing; the quality pill matching what you expect from your subscription; playlists with
-no "By …" line where TIDAL has no creator name (that is correct, not a bug); the Search screen's playlist
-section being empty (the core's search does not return playlists yet).
+Look for: covers appearing; the quality pill matching your subscription; playlists with no "By …" line where
+TIDAL has no creator name (correct, not a bug); the Search screen's playlist section being empty (the core's
+search does not return playlists yet); `library load: loaded: …` in Diagnostics.
 
-Send back: anything that is empty, slow or wrong, with the screen's name.
+Send back: anything empty, slow or wrong, with the screen's name.
 
 ### Stage D — play a track and hear it
 
 Press play on a track you know.
 
-Look for: sound; the position and the seek bar advancing together; seek landing where you dropped it; pause
-and resume; next and previous; the quality pill on Now Playing; the notification and the lock-screen controls
-showing the right track, artist and artwork, and their buttons working.
+Look for: **sound**; the position and the seek bar advancing together; a seek landing where you dropped it;
+pause and resume; next and previous; the quality pill on Now Playing; the notification and the lock-screen
+controls showing the right track, artist and artwork, with working buttons; music ducking (not stopping) for
+a navigation prompt; music pausing when you unplug headphones.
 
 Send back: whether there was sound at all, any gap or stutter at a track change, and the `audio sink` line
-from Diagnostics (sample rate, channels, opens, underruns).
+from Diagnostics — it reads like
+`48000 Hz, 2 ch, float, buffer 170 ms, latency 120 ms, 1 open(s), 812 write(s), 37 short, 0 underrun(s)`.
+`16-bit` instead of `float` means your output refused float PCM (it still works; worth knowing). Underruns
+climbing while you listen is the number that explains a stutter.
 
-### Stage E — the car, with real audio
+### Stage E — ten minutes in the background
 
-The phase-9d checklist below, repeated on the `rust` backend: play for a minute, close the app, connect
-Android Auto, and see whether it starts on its own **and makes sound**.
+Start something playing, press home, leave the phone alone for ten minutes (lock it), then come back.
 
-Send back: Settings → Android Auto and car → **"Why did/didn't it start?"** (the last 20 decisions with their
-reasons), plus `adb logcat -s DunlinCar DunlinAudio` from around the moment of connecting.
+Look for: the music still playing (or still paused with the same track, if you paused it); the queue intact;
+the position where it should be; the notification still correct.
+
+A paused, *empty* session is different: the service stops itself ten minutes after playback ends with
+nothing queued, which is deliberate. A paused session with a queue is never stopped — that is what the car
+resumes from.
+
+Send back: whether the queue survived, and whether anything in `adb logcat -s DunlinStrict` appeared while
+the app was working (StrictMode logs disk and network on the main thread; it never crashes the app).
+
+### Stage F — kill the app, then the car
+
+1. Play for a minute, then swipe Dunlin away from recents (this must **not** stop the music, and the
+   listening state is written at that moment).
+2. `adb shell am force-stop com.vanwaaij.dunlin.staging` to be sure the process is gone.
+3. Connect Android Auto and run the car checklist above.
+
+Look for: the car showing the last track with a play button *before* anything is playing; pressing play
+starting where you left off, **with sound**.
+
+Send back: Settings → Android Auto and car → **"Why did/didn't it start?"** (the last twenty decisions with
+their reasons), plus `adb logcat -s DunlinCar DunlinAudio` from around the moment of connecting.
+
+### Stage G — what to send when something fails
+
+Always: **Copy diagnostics**, plus
+`adb logcat -s DunlinCore DunlinAudio DunlinCar DunlinStrict AndroidRuntime`.
+
+The failures to expect first, and how to recognise each:
+
+| what you see | what it probably is | the line that proves it |
+| --- | --- | --- |
+| the app opens, then the sign-in screen with a red card | the core did not build | `core: FAILED: …` in diagnostics; the card shows the same text |
+| Diagnostics says `native lib: FAILED: … UnsatisfiedLinkError` | the native library is missing or the wrong ABI | that line, and `adb shell run-as … ls lib/` |
+| sign-in fails immediately, before the code appears | HTTPS: the bundled certificate roots did not accept TIDAL's chain | `DunlinCore` lines mentioning certificate / unknown issuer; `core:` shows `TLS roots bundled (112)` |
+| sign-in works, then everything is empty | the token expired or was refused (401) | the `recent core errors` block in diagnostics |
+| a track will not play, with a message | region, AI-blocked or unavailable — the core's own sentence is shown | the snackbar text, and the same text in `recent core errors` |
+| playback starts but there is no sound | the `AudioTrack` refused the format, or focus was lost | the `audio sink` line: `0 open(s)` means the sink was never opened; a `last error` there names the refusal |
+| the sound stutters | underruns | `underrun(s)` in the `audio sink` line climbing while you listen |
+| the app freezes for a moment when something loads | work on the main thread | `adb logcat -s DunlinStrict` during the freeze |
+
+
+The debug APK is unsigned-for-release but signed with the Android debug key, so it installs by sideloading.
+Enable **Developer options → USB debugging** on the phone, plug it in over USB and accept the
+"Allow USB debugging" prompt that appears on the phone's screen.
+
+```sh
+cd apps/android
+nix develop .
+
+# 1. The phone must appear as "device" (not "unauthorized" and not "offline").
+adb devices -l
+
+# 2. Build and install (-r replaces an older Dunlin without removing its data).
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+# 3. Start it without touching the phone.
+adb shell am start -n com.vanwaaij.dunlin/com.vanwaaij.dunlin.MainActivity
+
+# Useful afterwards:
+adb logcat --pid=$(adb shell pidof -s com.vanwaaij.dunlin)   # app log only
+adb uninstall com.vanwaaij.dunlin
+```
+
+What to expect: the app opens on Home with a fake catalogue of invented artists and albums. Playback is
+simulated on the `fake` and `rustfake` backends — the position ticks and the mini player animates, but no
+sound is produced: there is no audio sink on those two. "Allow AI-generated tracks" in Settings is off by
+default; turning it on makes the
+AI-tagged fixture tracks playable and brings them back into the Home shelves.
 
 ## Install and run on a phone
 
