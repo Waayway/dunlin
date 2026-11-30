@@ -1,8 +1,8 @@
 use std::sync::mpsc::Receiver;
 
 use crate::{
-    BoxFuture, CoreError, PlayContext, Quality, RepeatMode, ShuffleMode, StreamInfo, Track,
-    TrackDuration,
+    BoxFuture, CoreError, PlayContext, PlaybackSpeed, Quality, RepeatMode, ShuffleMode, StreamInfo,
+    Track, TrackDuration,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -39,6 +39,17 @@ pub struct PlayerState {
     /// [`crate::volume::position_to_gain`] on the way in. MPRIS's `Volume` property is
     /// this same linear number by spec, so that boundary passes it through unchanged.
     pub volume: f32,
+    /// How fast playback is running (`1.0` = the recording's own tempo, pitch rising and
+    /// falling with it). Live playback state rather than a persisted setting: every
+    /// launch starts at [`PlaybackSpeed::NORMAL`], because a 1.5x left on by yesterday's
+    /// long mix would silently re-pitch today's first album with nothing on screen to
+    /// explain it (the same reasoning keeps the sleep timer unpersisted).
+    ///
+    /// [`PlayerState::position`], [`Track::duration`] and everything derived from them
+    /// stay in **track time**, so the seek bar, the scrobble thresholds and the play
+    /// history do not move when the speed does. Wall-clock consumers divide by this:
+    /// [`PlaybackSpeed::as_f32`].
+    pub speed: PlaybackSpeed,
     pub quality: Quality,
     /// The real format of what is currently playing (from the engine's decode), not the
     /// catalog's nominal `Track::quality` — `None` until the engine reports it.
@@ -90,6 +101,7 @@ impl Default for PlayerState {
             status: PlaybackStatus::default(),
             position: TrackDuration::ZERO,
             volume: 1.0,
+            speed: PlaybackSpeed::NORMAL,
             quality: Quality::Lossless,
             stream: None,
             buffering: false,
@@ -143,6 +155,10 @@ pub trait Player: Send + Sync {
     /// applies — not a slider position. See [`PlayerState::volume`] and
     /// [`crate::volume`]: the curve lives in the UI, the trait stays linear.
     fn set_volume(&self, volume: f32) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Changes the playback speed, audibly and immediately — mid-track, with the pitch
+    /// following it. Transport rather than a setting (see [`PlayerState::speed`]): it is
+    /// not persisted, and the player bar's own menu is what sets it.
+    fn set_speed(&self, speed: PlaybackSpeed) -> BoxFuture<'_, Result<(), CoreError>>;
 
     /// Inserts `tracks` at the **front** of the user queue, so they play right after
     /// the current track and ahead of anything already in it — a second "Play next"

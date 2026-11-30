@@ -212,6 +212,15 @@ impl Player for FakePlayer {
         })
     }
 
+    fn set_speed(&self, speed: app_core::PlaybackSpeed) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            // Visible in the state, like the real player's — the fake has no engine to
+            // play anything faster, so the state *is* the whole effect.
+            self.mutate(|state| state.speed = speed);
+            Ok(())
+        })
+    }
+
     fn enqueue_next(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             self.edit(|edit| {

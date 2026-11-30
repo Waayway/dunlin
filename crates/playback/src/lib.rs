@@ -16,6 +16,7 @@ mod quality_cell;
 mod queue;
 mod queue_ops;
 mod source_factory;
+mod speed_cell;
 mod state_hub;
 
 pub use devices::CpalDevices;

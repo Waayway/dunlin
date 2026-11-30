@@ -4,8 +4,8 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, PlayReporter, PlaybackStatus,
-    StreamInfo, StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, PlayReporter, PlaybackSpeed,
+    PlaybackStatus, StreamInfo, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 
@@ -26,6 +26,10 @@ pub(crate) struct Deps {
     /// Read on every position tick: a crossfade has to be prefetched earlier than a
     /// gapless boundary does. See [`crate::crossfade_cell::CrossfadeCell`].
     pub(crate) crossfade: Arc<crate::crossfade_cell::CrossfadeCell>,
+    /// Read on every position tick too, and for the same reason: the prefetch's lead
+    /// times are wall-clock while the position is track time. See
+    /// [`crate::speed_cell::SpeedCell`].
+    pub(crate) speed: Arc<crate::speed_cell::SpeedCell>,
     /// Read on every resolve (what a previous play measured) and written when the engine
     /// reports a measurement, which is the only place in the app that writes it.
     pub(crate) loudness: Arc<dyn LoudnessCache>,
@@ -63,7 +67,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
             let candidate = hub.mutate(|inner| {
                 credit_listen_time(inner, position);
                 inner.state.position = position;
-                prefetch_candidate(inner, deps.crossfade.get())
+                prefetch_candidate(inner, deps.crossfade.get(), deps.speed.get())
             });
             if let Some(next_track) = candidate {
                 spawn(
@@ -192,7 +196,11 @@ fn credit_listen_time(inner: &mut Inner, position: TrackDuration) {
     inner.last_credit_position = Some(position);
 }
 
-fn prefetch_candidate(inner: &mut Inner, crossfade: CrossfadeSecs) -> Option<Track> {
+fn prefetch_candidate(
+    inner: &mut Inner,
+    crossfade: CrossfadeSecs,
+    speed: PlaybackSpeed,
+) -> Option<Track> {
     if inner.expecting_gapless_continue {
         return None;
     }
@@ -205,6 +213,7 @@ fn prefetch_candidate(inner: &mut Inner, crossfade: CrossfadeSecs) -> Option<Tra
         inner.state.position.as_std(),
         current.duration.as_std(),
         crossfade,
+        speed,
     ) {
         return None;
     }

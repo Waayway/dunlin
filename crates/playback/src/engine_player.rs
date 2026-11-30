@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use app_core::{
     BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessCache,
-    LoudnessTarget, OutputRatePolicy, PlayContext, PlayReporter, PlaybackStatus, Player,
-    PlayerSettings, PlayerState, QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode,
-    StreamResolver, Track, TrackDuration,
+    LoudnessTarget, OutputRatePolicy, PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus,
+    Player, PlayerSettings, PlayerState, QualityPreference, RepeatMode, ReplayGainMode,
+    ShuffleMode, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::loudness::LevelingSettings;
@@ -21,6 +21,7 @@ use crate::events;
 use crate::load::resolve_and_load;
 use crate::quality_cell::QualityCell;
 use crate::queue_ops::{self, Ops};
+use crate::speed_cell::SpeedCell;
 use crate::state_hub::StateHub;
 
 /// A seek past this many seconds into the current track makes `previous()` restart it
@@ -52,6 +53,9 @@ pub struct EnginePlayer {
     /// Shared with the event thread, which has to prefetch early enough for the engine to
     /// have something to fade into.
     crossfade: Arc<CrossfadeCell>,
+    /// Shared with the event thread for the same reason: a sped-up track reaches its end
+    /// in less wall-clock time, so the prefetch has to start earlier in track time.
+    speed: Arc<SpeedCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -110,12 +114,15 @@ impl EnginePlayer {
         // Off until the settings are applied (`PlayerSettings::set_crossfade`), which is
         // also what the engine itself starts at: a fresh install is gapless.
         let crossfade = Arc::new(CrossfadeCell::default());
+        // Normal speed at every launch, deliberately: see `app_core::PlayerState::speed`.
+        let speed = Arc::new(SpeedCell::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
             background,
             preference: preference.clone(),
             crossfade: crossfade.clone(),
+            speed: speed.clone(),
             loudness: loudness.clone(),
         };
 
@@ -135,6 +142,7 @@ impl EnginePlayer {
             preference,
             loudness,
             crossfade,
+            speed,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -354,6 +362,17 @@ impl Player for EnginePlayer {
             let clamped = volume.clamp(0.0, 1.0);
             self.hub.mutate(|inner| inner.state.volume = clamped);
             self.send(Command::SetVolume(clamped))
+        })
+    }
+
+    fn set_speed(&self, speed: PlaybackSpeed) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            // Three readers, all needed: the state (which is what the player bar's
+            // readout and the MPRIS `Rate` property come from), the event thread's
+            // prefetch cell, and the engine itself.
+            self.hub.mutate(|inner| inner.state.speed = speed);
+            self.speed.set(speed);
+            self.send(Command::SetSpeed(speed.as_f32()))
         })
     }
 
@@ -821,6 +840,81 @@ mod tests {
         ] {
             assert!(player.set_equalizer(equalizer).is_ok(), "{equalizer:?}");
         }
+    }
+
+    /// Both readers of the speed, plus the state the UI and MPRIS see: the cell the
+    /// prefetch reads and the `PlayerState` the player bar renders from.
+    #[test]
+    fn setting_the_speed_reaches_the_prefetch_cell_and_the_player_state() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        assert_eq!(
+            player.speed.get(),
+            app_core::PlaybackSpeed::NORMAL,
+            "every launch starts at normal speed"
+        );
+        assert_eq!(player.state().speed, app_core::PlaybackSpeed::NORMAL);
+
+        for speed in app_core::PlaybackSpeed::PRESETS {
+            pollster::block_on(player.set_speed(speed)).unwrap();
+            assert_eq!(player.speed.get(), speed, "{}", speed.label());
+            assert_eq!(player.state().speed, speed, "{}", speed.label());
+        }
+    }
+
+    /// The whole path, through a real engine: a track played at 2x reaches the end of the
+    /// queue in roughly half the wall-clock time, while the position it reports on the way
+    /// is the track's own.
+    #[test]
+    fn a_track_played_at_double_speed_finishes_in_half_the_time() {
+        let dir = fixture_dir("speed-double");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 4.0, 440.0);
+
+        let mut elapsed = Vec::new();
+        for speed in [
+            app_core::PlaybackSpeed::NORMAL,
+            app_core::PlaybackSpeed::MAX,
+        ] {
+            let sink = PacedSink::default();
+            let player = player_with(
+                move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+                FixtureResolver::default().with_fixture("t1", &path),
+            );
+            pollster::block_on(player.set_speed(speed)).unwrap();
+            let started = Instant::now();
+            pollster::block_on(player.load_queue(
+                vec![track("t1", 4)],
+                0,
+                PlayContext::None,
+                String::new(),
+            ))
+            .unwrap();
+            let state = wait_until(&player, Duration::from_secs(15), |s| {
+                s.status == PlaybackStatus::Stopped && s.position.as_secs() > 0
+            });
+            elapsed.push(started.elapsed());
+            assert_eq!(
+                state.speed, speed,
+                "the speed stays visible in the state while it plays"
+            );
+            assert!(
+                state.position.as_secs() >= 3,
+                "at {} the position should have reached the track's own 4 s, got {:?}",
+                speed.label(),
+                state.position
+            );
+        }
+
+        let (normal, double) = (elapsed[0], elapsed[1]);
+        assert!(
+            double < normal.mul_f32(0.75),
+            "2x should take appreciably less wall-clock time: {double:?} vs {normal:?}"
+        );
+
+        cleanup(&dir);
     }
 
     #[test]
