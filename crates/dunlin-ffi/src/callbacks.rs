@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use dunlin_core::dto::PlayerSnapshot;
 use dunlin_core::Subscription;
+use dunlin_core::dto::PlayerSnapshot;
 
 /// Where player snapshots go. Kotlin turns one of these into a
 /// `MutableStateFlow`/`callbackFlow`, Swift into an `AsyncStream`.
@@ -48,7 +48,9 @@ pub(crate) struct ForeignListener {
 }
 
 impl ForeignListener {
-    pub(crate) fn new(listener: Arc<dyn PlayerListener>) -> Arc<dyn dunlin_core::PlayerListener> {
+    /// Named `wrap` rather than `new` for the same reason as `ForeignSecretStore::wrap`:
+    /// it returns the trait object the facade takes, not a `Self`.
+    pub(crate) fn wrap(listener: Arc<dyn PlayerListener>) -> Arc<dyn dunlin_core::PlayerListener> {
         Arc::new(Self { listener })
     }
 }

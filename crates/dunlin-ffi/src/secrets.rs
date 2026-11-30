@@ -28,7 +28,9 @@ pub struct ForeignSecretStore {
 }
 
 impl ForeignSecretStore {
-    pub fn new(callback: Arc<dyn SecretStoreCallback>) -> Arc<dyn SecretStore> {
+    /// Named `wrap` rather than `new` because it hands back the *trait object* the core
+    /// holds, not a `Self`: there is no reason for anything to name this type.
+    pub fn wrap(callback: Arc<dyn SecretStoreCallback>) -> Arc<dyn SecretStore> {
         Arc::new(Self { callback })
     }
 }

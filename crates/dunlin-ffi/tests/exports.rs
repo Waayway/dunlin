@@ -10,10 +10,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use dunlin_ffi::{DunlinCore, DunlinError, PlayerListener, SecretStoreCallback};
 use dunlin_core::dto::{
     LoginStatus, PlaySource, PlaybackStatus, PlayerSnapshot, RepeatMode, ShuffleMode, SleepTimer,
 };
+use dunlin_ffi::{DunlinCore, DunlinError, PlayerListener, SecretStoreCallback};
 
 const SEED: u64 = 1_700_000_000;
 const ALBUM: &str = "album-amber-static";
@@ -70,7 +70,10 @@ async fn every_exported_catalogue_call_answers() {
     let home = core.home().await.expect("home");
     assert!(!home.shelves.is_empty());
 
-    let results = core.search(AI_TRACK_TITLE.to_string()).await.expect("search");
+    let results = core
+        .search(AI_TRACK_TITLE.to_string())
+        .await
+        .expect("search");
     assert_eq!(results.query, AI_TRACK_TITLE);
     assert!(results.tracks.iter().any(|track| track.ai));
 
@@ -126,7 +129,9 @@ async fn every_exported_transport_call_answers() {
         .await
         .expect("enqueue");
     let entry = core.player_state().user_queue[0].entry_id.clone();
-    core.remove_from_queue(entry).await.expect("remove_from_queue");
+    core.remove_from_queue(entry)
+        .await
+        .expect("remove_from_queue");
 
     for mode in [
         ShuffleMode::Tracks,
@@ -140,13 +145,17 @@ async fn every_exported_transport_call_answers() {
         core.set_repeat(mode).await.expect("set_repeat");
     }
 
-    core.set_volume_position(0.4).await.expect("set_volume_position");
+    core.set_volume_position(0.4)
+        .await
+        .expect("set_volume_position");
     assert!((core.player_state().volume_position - 0.4).abs() < 1e-3);
 
     for timer in SleepTimer::PRESETS {
         core.set_sleep_timer(timer).await.expect("set_sleep_timer");
     }
-    core.set_sleep_timer(SleepTimer::Off).await.expect("cancels");
+    core.set_sleep_timer(SleepTimer::Off)
+        .await
+        .expect("cancels");
 
     // `tick` is what a shell without a subscription drives the core with.
     assert_eq!(core.tick().status, core.player_state().status);
@@ -168,7 +177,9 @@ async fn every_exported_login_and_settings_call_answers() {
     assert!(matches!(core.login_status(), LoginStatus::LoggedIn { .. }));
 
     assert!(!core.allow_ai_tracks(), "off out of the box (D4)");
-    core.set_allow_ai_tracks(true).await.expect("set_allow_ai_tracks");
+    core.set_allow_ai_tracks(true)
+        .await
+        .expect("set_allow_ai_tracks");
     assert!(core.allow_ai_tracks());
 }
 
@@ -242,8 +253,8 @@ async fn an_ai_track_is_refused_with_a_typed_error_that_names_it() {
 #[tokio::test]
 async fn the_secret_store_callback_is_adapted_to_the_cores_own_trait() {
     let keystore = Arc::new(MemoryKeystore::default());
-    let core = DunlinCore::fake_with_secret_store(SEED, keystore.clone())
-        .expect("the fake core starts");
+    let core =
+        DunlinCore::fake_with_secret_store(SEED, keystore.clone()).expect("the fake core starts");
 
     // The core works the same way with a foreign store behind it.
     assert!(!core.home().await.expect("home").shelves.is_empty());
@@ -253,14 +264,18 @@ async fn the_secret_store_callback_is_adapted_to_the_cores_own_trait() {
         .set("integrations.listenbrainz".to_string(), "token".to_string())
         .expect("set");
     assert_eq!(
-        keystore.get("integrations.listenbrainz".to_string()).expect("get"),
+        keystore
+            .get("integrations.listenbrainz".to_string())
+            .expect("get"),
         Some("token".to_string())
     );
     keystore
         .delete("integrations.listenbrainz".to_string())
         .expect("delete");
     assert_eq!(
-        keystore.get("integrations.listenbrainz".to_string()).expect("get"),
+        keystore
+            .get("integrations.listenbrainz".to_string())
+            .expect("get"),
         None
     );
 }

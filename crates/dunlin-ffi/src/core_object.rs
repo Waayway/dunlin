@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
+use dunlin_core::Core;
 use dunlin_core::dto::{
     AlbumDetail, ArtistDetail, HistoryEntry, HomeFeed, Library, LoginStatus, Lyrics, PlaySource,
     PlayerSnapshot, PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
-use dunlin_core::Core;
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
 use crate::error::DunlinError;
@@ -49,7 +49,7 @@ impl DunlinCore {
         seed: u64,
         secrets: Arc<dyn SecretStoreCallback>,
     ) -> Result<Arc<Self>, DunlinError> {
-        let store = ForeignSecretStore::new(secrets);
+        let store = ForeignSecretStore::wrap(secrets);
         Ok(Arc::new(Self {
             core: Arc::new(Core::fake_with_secret_store(seed, store)),
             runtime: CoreRuntime::new()?,
@@ -82,7 +82,9 @@ impl DunlinCore {
 
     pub async fn playlist(&self, id: String) -> Result<PlaylistDetail, DunlinError> {
         let core = self.core.clone();
-        self.runtime.run(async move { core.playlist(id).await }).await
+        self.runtime
+            .run(async move { core.playlist(id).await })
+            .await
     }
 
     pub async fn library(&self) -> Result<Library, DunlinError> {
@@ -124,7 +126,7 @@ impl DunlinCore {
         &self,
         listener: Arc<dyn PlayerListener>,
     ) -> Result<Arc<SubscriptionHandle>, DunlinError> {
-        Core::subscribe(self.core.clone(), ForeignListener::new(listener))
+        Core::subscribe(self.core.clone(), ForeignListener::wrap(listener))
             .map(SubscriptionHandle::new)
             .map_err(|error| DunlinError::Other {
                 message: format!("could not start the player subscription: {error}"),
@@ -133,7 +135,9 @@ impl DunlinCore {
 
     pub async fn play(&self, source: PlaySource) -> Result<(), DunlinError> {
         let core = self.core.clone();
-        self.runtime.run(async move { core.play(source).await }).await
+        self.runtime
+            .run(async move { core.play(source).await })
+            .await
     }
 
     pub async fn resume(&self) -> Result<(), DunlinError> {
@@ -222,7 +226,9 @@ impl DunlinCore {
 
     pub async fn start_login(&self) -> Result<(), DunlinError> {
         let core = self.core.clone();
-        self.runtime.run(async move { core.start_login().await }).await
+        self.runtime
+            .run(async move { core.start_login().await })
+            .await
     }
 
     pub async fn start_device_login(&self) -> Result<(), DunlinError> {
