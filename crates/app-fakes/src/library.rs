@@ -8,6 +8,7 @@ use app_core::{
 use crate::data::{
     build_albums, build_artists, build_many_playlists, build_playlists, build_tracks,
 };
+use crate::favorite_script::FavoriteScript;
 use crate::sim::Sim;
 
 /// `DUNLIN_FAKE_MANY_PLAYLISTS` (any value): swaps the usual 5 fixture playlists for 30
@@ -73,6 +74,11 @@ pub struct FakeLibrary {
     edits: Mutex<Vec<(PlaylistId, i64)>>,
     deleted: Mutex<Vec<PlaylistId>>,
     sim: Sim,
+    /// What the favorite calls in particular should do (`FavoriteScript`), on top of
+    /// `sim`, which applies to every call this library has.
+    script: FavoriteScript,
+    /// How many scripted id-load failures are still owed.
+    load_failures_left: Mutex<u32>,
 }
 
 impl Default for FakeLibrary {
@@ -87,6 +93,12 @@ impl FakeLibrary {
     }
 
     pub fn with_sim(sim: Sim) -> Self {
+        Self::with_sim_and_script(sim, FavoriteScript::default())
+    }
+
+    /// The favorites' own failure/slow-load modes, for `--fake-favorite-error` and for
+    /// `app-ui`'s unit tests of the heart.
+    pub fn with_sim_and_script(sim: Sim, script: FavoriteScript) -> Self {
         let starter_tracks = [
             "track-amber-static-03",
             "track-nocturne-engines-01",
@@ -109,6 +121,32 @@ impl FakeLibrary {
             edits: Mutex::new(Vec::new()),
             deleted: Mutex::new(Vec::new()),
             sim,
+            load_failures_left: Mutex::new(script.load_failures),
+            script,
+        }
+    }
+
+    /// The scripted delay and failure for one favorite id-list call. Counts down, so
+    /// `load_failures: 2` means the third try is the one that lands.
+    async fn script_load(&self) -> Result<(), CoreError> {
+        if let Some(delay) = self.script.load_delay {
+            crate::sim::sleep(delay).await;
+        }
+        let mut left = lock(&self.load_failures_left);
+        if *left > 0 {
+            *left -= 1;
+            return Err(CoreError::Unavailable(
+                "simulated favorites load failure".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The scripted refusal for one favorite add/remove (`--fake-favorite-error`).
+    fn script_write(&self) -> Result<(), CoreError> {
+        match &self.script.write_error {
+            Some(message) => Err(CoreError::Other(message.clone())),
+            None => Ok(()),
         }
     }
 
@@ -138,6 +176,7 @@ impl Library for FakeLibrary {
     fn favorite_tracks(&self) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
         let sim = self.sim;
         Box::pin(async move {
+            self.script_load().await?;
             sim.check().await?;
             let favorites = self.favorite_track_ids.snapshot();
             Ok(build_tracks()
@@ -150,6 +189,7 @@ impl Library for FakeLibrary {
     fn favorite_albums(&self) -> BoxFuture<'_, Result<Vec<Album>, CoreError>> {
         let sim = self.sim;
         Box::pin(async move {
+            self.script_load().await?;
             sim.check().await?;
             let favorites = self.favorite_album_ids.snapshot();
             Ok(build_albums()
@@ -162,6 +202,7 @@ impl Library for FakeLibrary {
     fn favorite_artists(&self) -> BoxFuture<'_, Result<Vec<Artist>, CoreError>> {
         let sim = self.sim;
         Box::pin(async move {
+            self.script_load().await?;
             sim.check().await?;
             let favorites = self.favorite_artist_ids.snapshot();
             Ok(build_artists()
@@ -174,6 +215,7 @@ impl Library for FakeLibrary {
     fn playlists(&self) -> BoxFuture<'_, Result<Vec<Playlist>, CoreError>> {
         let sim = self.sim;
         Box::pin(async move {
+            self.script_load().await?;
             sim.check().await?;
             let favorites = self.favorite_playlist_ids.snapshot();
             Ok(self
@@ -188,6 +230,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_track_ids.add(id);
             Ok(())
         })
@@ -197,6 +240,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_track_ids.remove(&id);
             Ok(())
         })
@@ -206,6 +250,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_album_ids.add(id);
             Ok(())
         })
@@ -215,6 +260,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_album_ids.remove(&id);
             Ok(())
         })
@@ -224,6 +270,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_artist_ids.add(id);
             Ok(())
         })
@@ -233,6 +280,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_artist_ids.remove(&id);
             Ok(())
         })
@@ -242,6 +290,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_playlist_ids.add(id);
             Ok(())
         })
@@ -251,6 +300,7 @@ impl Library for FakeLibrary {
         let sim = self.sim;
         Box::pin(async move {
             sim.check().await?;
+            self.script_write()?;
             self.favorite_playlist_ids.remove(&id);
             Ok(())
         })

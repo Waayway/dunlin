@@ -290,6 +290,222 @@ impl AppShell {
 }
 
 #[cfg(test)]
+mod shell_tests {
+    use std::sync::Arc;
+
+    use app_core::Library;
+    use app_fakes::{FakeLibrary, FavoriteScript, Sim};
+    use app_settings::{MemoryStore, SettingsHub};
+    use gpui::AppContext as _;
+    use gpui::base::Root;
+    use gpui::component::WindowExt as _;
+    use gpui::{Entity, TestAppContext, WindowAppearance};
+
+    use super::*;
+
+    /// A fixture track that starts out *not* favorited (`FakeLibrary`'s starter set holds
+    /// three others), so a first click is an add.
+    const TRACK: &str = "track-amber-static-01";
+
+    fn shell(cx: &mut TestAppContext, library: Arc<dyn Library>) -> Entity<AppShell> {
+        // The shell's text inputs read the palette as they are built, so the global has to
+        // be there before the window is — the same order `crates/dunlin` opens it in.
+        cx.update(|cx| {
+            // `gpui::init` is the kit's own setup (its theme registry, which the text
+            // inputs read); `crates/dunlin/src/main.rs` calls the same pair in this order.
+            gpui::init(cx);
+            crate::theme::set_theme(cx, crate::theme::Theme::dark());
+        });
+        let mut services = app_fakes::services();
+        services.library = library;
+        let settings = Arc::new(SettingsHub::load(Box::new(MemoryStore::new())));
+        let mut built = None;
+        // The shell lives *inside* the kit's `Root`, exactly as `gpui_kit::open_window`
+        // builds it in `crates/dunlin`: that is what owns the notification layer the
+        // toasts are pushed to, so a test window without it cannot show one.
+        cx.add_window_view(|window, cx| {
+            let shell = cx.new(|cx| {
+                AppShell::new(
+                    services,
+                    settings,
+                    WindowAppearance::Dark,
+                    None,
+                    None,
+                    window,
+                    cx,
+                )
+            });
+            built = Some(shell.clone());
+            Root::new(shell, window, cx)
+        });
+        built.expect("the shell entity")
+    }
+
+    fn track() -> TrackId {
+        TrackId::new(TRACK)
+    }
+
+    /// How many toasts the kit's notification layer is holding. The queue in
+    /// `AppShell::toasts` is empty by the time a test can read it — the window draws
+    /// during `run_until_parked`, and that draw is what hands the queue to the kit — so
+    /// this is where "the user was told" is actually observable. The exact wording is
+    /// pinned by `favorite_message`'s own tests.
+    fn toasts_shown(cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| {
+            let handle = cx.windows().first().copied().expect("a window");
+            handle
+                .update(cx, |_, window, cx| window.notifications(cx).len())
+                .expect("the window is open")
+        })
+    }
+
+    fn clear_toasts(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let handle = cx.windows().first().copied().expect("a window");
+            handle
+                .update(cx, |_, window, cx| window.clear_notifications(cx))
+                .expect("the window is open");
+        });
+    }
+
+    #[gpui::test]
+    async fn a_successful_like_keeps_the_heart_filled_and_says_nothing(cx: &mut TestAppContext) {
+        let shell = shell(cx, Arc::new(FakeLibrary::new()));
+        shell.update(cx, |shell, cx| shell.ensure_favorites_loaded(cx));
+        cx.run_until_parked();
+
+        shell.update(cx, |shell, cx| {
+            shell.toggle_favorite_track(track(), "Amber Static", cx);
+            // The heart flips before the call comes back.
+            assert!(shell.is_favorite_track(&track()));
+        });
+        cx.run_until_parked();
+
+        shell.read_with(cx, |shell, _| {
+            assert!(shell.is_favorite_track(&track()));
+            // The confirmed change lives in the cache now, not in the pending set.
+            assert!(shell.pending_favorites.is_empty());
+            assert!(
+                matches!(&shell.favorite_ids, Loadable::Ready(ids) if ids.tracks.contains(&track()))
+            );
+        });
+        assert_eq!(toasts_shown(cx), 0, "nothing to tell the user");
+    }
+
+    #[gpui::test]
+    async fn a_refused_like_rolls_the_heart_back_and_names_the_reason(cx: &mut TestAppContext) {
+        let library = Arc::new(FakeLibrary::with_sim_and_script(
+            Sim::default(),
+            FavoriteScript::write_error("HTTP 403 Forbidden: {\"userMessage\":\"nope\"}"),
+        ));
+        let shell = shell(cx, library);
+        shell.update(cx, |shell, cx| shell.ensure_favorites_loaded(cx));
+        cx.run_until_parked();
+
+        shell.update(cx, |shell, cx| {
+            shell.toggle_favorite_track(track(), "Amber Static", cx);
+            assert!(shell.is_favorite_track(&track()));
+        });
+        cx.run_until_parked();
+
+        shell.read_with(cx, |shell, _| {
+            assert!(!shell.is_favorite_track(&track()), "the heart rolled back");
+            assert!(shell.pending_favorites.is_empty());
+        });
+        assert_eq!(toasts_shown(cx), 1, "the refusal was shown, not swallowed");
+    }
+
+    #[gpui::test]
+    async fn a_click_while_the_id_set_is_still_loading_is_not_a_silent_no_op(
+        cx: &mut TestAppContext,
+    ) {
+        let shell = shell(cx, Arc::new(FakeLibrary::new()));
+        shell.update(cx, |shell, cx| {
+            // What a click lands in before the first load has come back.
+            shell.favorite_ids = Loadable::Loading;
+            shell.toggle_favorite_track(track(), "Amber Static", cx);
+            assert!(
+                shell.is_favorite_track(&track()),
+                "the heart flips even without a Ready cache"
+            );
+        });
+        cx.run_until_parked();
+
+        shell.read_with(cx, |shell, _| {
+            // The successful call triggered a reload, and the reloaded set — the fake
+            // library's own, now holding the added track — is what the heart shows.
+            assert!(
+                matches!(&shell.favorite_ids, Loadable::Ready(ids) if ids.tracks.contains(&track()))
+            );
+            assert!(shell.is_favorite_track(&track()));
+        });
+        assert_eq!(toasts_shown(cx), 0, "nothing to tell the user");
+    }
+
+    #[gpui::test]
+    async fn a_failed_id_load_is_retried_and_the_third_try_lands(cx: &mut TestAppContext) {
+        let library = Arc::new(FakeLibrary::with_sim_and_script(
+            Sim::default(),
+            FavoriteScript::load_failures(2),
+        ));
+        let shell = shell(cx, library);
+        shell.update(cx, |shell, cx| shell.ensure_favorites_loaded(cx));
+        cx.run_until_parked();
+
+        shell.read_with(cx, |shell, _| {
+            assert!(matches!(shell.favorite_ids, Loadable::Failed { .. }));
+        });
+        assert_eq!(
+            toasts_shown(cx),
+            0,
+            "a retry is coming, so nothing is said yet"
+        );
+
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(1_500));
+        cx.run_until_parked();
+
+        shell.read_with(cx, |shell, _| {
+            assert!(matches!(shell.favorite_ids, Loadable::Ready(_)));
+        });
+        assert_eq!(toasts_shown(cx), 0, "a retry that lands says nothing");
+    }
+
+    #[gpui::test]
+    async fn an_id_load_that_keeps_failing_says_so_once_and_retries_on_the_collection_page(
+        cx: &mut TestAppContext,
+    ) {
+        let library = Arc::new(FakeLibrary::with_sim_and_script(
+            Sim::default(),
+            FavoriteScript::load_failures(u32::MAX),
+        ));
+        let shell = shell(cx, library);
+        shell.update(cx, |shell, cx| shell.ensure_favorites_loaded(cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(1_500));
+        cx.run_until_parked();
+
+        assert_eq!(toasts_shown(cx), 1, "one toast for one failed load");
+
+        // Opening the Collection page asks again: a fourth load, and a second toast.
+        clear_toasts(cx);
+        shell.update(cx, |shell, cx| {
+            shell.navigate(crate::nav::NavAction::GoCollection, cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(1_500));
+        cx.run_until_parked();
+
+        assert_eq!(toasts_shown(cx), 1, "the page retry said so again");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
