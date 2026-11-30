@@ -48,6 +48,8 @@ fun SettingsScreen(
     onLoginScenarioChange: (LoginScenario) -> Unit = {},
     diagnostics: Diagnostics = Diagnostics.of(BackendChoice.DEFAULT, BackendChoice.DEFAULT),
     onCopyDiagnostics: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
     onShowFrameStatsChange: (Boolean) -> Unit = {},
 ) {
     Column(
@@ -187,7 +189,12 @@ fun SettingsScreen(
                 }
             }
 
-            DiagnosticsCard(diagnostics = diagnostics, onCopy = onCopyDiagnostics)
+            DiagnosticsCard(
+                diagnostics = diagnostics,
+                onCopy = onCopyDiagnostics,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onOpenBatterySettings = onOpenBatterySettings,
+            )
         }
     }
 }
@@ -198,7 +205,12 @@ fun SettingsScreen(
  * off the owner's phone.
  */
 @Composable
-private fun DiagnosticsCard(diagnostics: Diagnostics, onCopy: () -> Unit) {
+private fun DiagnosticsCard(
+    diagnostics: Diagnostics,
+    onCopy: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+) {
     Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
     Text(
         text = diagnostics.asText().trimEnd(),
@@ -206,6 +218,18 @@ private fun DiagnosticsCard(diagnostics: Diagnostics, onCopy: () -> Unit) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(onClick = onCopy) { Text("Copy diagnostics") }
+    OutlinedButton(onClick = onOpenNotificationSettings) { Text("Open notification settings") }
+    // The system's battery-optimisation LIST, never a request-to-be-exempt dialog; see
+    // `notify/SystemSettingsLinks`. Shown here and nowhere else: most phones need no
+    // exemption, and an app that asks for one unprompted is an app that nags.
+    Text(
+        text = "If music stops when the screen has been off for a while, some phones are " +
+            "freezing Dunlin in the background. The battery line above says whether this " +
+            "phone exempts it; the button opens the system list where that can be changed.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(onClick = onOpenBatterySettings) { Text("Open battery settings") }
 }
 
 @Composable

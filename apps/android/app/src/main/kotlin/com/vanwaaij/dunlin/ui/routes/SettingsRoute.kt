@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.notify.SystemSettingsLinks
 import com.vanwaaij.dunlin.perf.PerfTools
 import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
 import com.vanwaaij.dunlin.ui.login.LoginUiState
@@ -38,7 +39,8 @@ fun SettingsRoute(
     )
     val settings by viewModel.state.collectAsStateWithLifecycle()
     val loginState by login.state.collectAsStateWithLifecycle()
-    val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val context = LocalContext.current
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     SettingsScreen(
         settings = settings,
         contentPadding = contentPadding,
@@ -57,5 +59,7 @@ fun SettingsRoute(
             val text = container.diagnosticsNow().asText()
             clipboard.setPrimaryClip(ClipData.newPlainText("Dunlin diagnostics", text))
         },
+        onOpenNotificationSettings = { SystemSettingsLinks.openNotificationSettings(context) },
+        onOpenBatterySettings = { SystemSettingsLinks.openBatterySettings(context) },
     )
 }

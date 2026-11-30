@@ -160,6 +160,9 @@ private fun SignedInShell(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthClass = WidthClass.of(maxWidth)
         CompositionLocalProvider(LocalSnackbar provides snackbar) {
+            // The first play is where the notification permission is asked for, and this is
+            // where the app already knows playback started.
+            NotificationPermissionGate(settings = container.settings, isPlaying = transport.isPlaying)
             Row(Modifier.fillMaxSize()) {
                 if (!widthClass.usesBottomBar && !fullscreen) {
                     NavRail(
