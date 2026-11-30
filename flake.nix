@@ -33,6 +33,19 @@
       # clang wrapper per API level and the linker must agree with the Gradle build.
       androidApi = 26;
 
+      # Cross `rust-std` for the macOS and Windows desktops, so `cargo check --target` can
+      # type-check the OS-independent crates for them from this Linux host
+      # (`scripts/check-desktop-targets.sh`). Checking only: there is no Apple SDK and no
+      # MSVC here, so nothing links and `app-ui`/`dunlin` are out of reach either way. The
+      # `dunlin` package below uses a separate `minimal` toolchain and is unaffected.
+      # `windows-gnu` rather than `windows-msvc` because its standard library needs no
+      # Microsoft import libraries to unpack.
+      desktopTargets = [
+        "aarch64-apple-darwin"
+        "x86_64-apple-darwin"
+        "x86_64-pc-windows-gnu"
+      ];
+
       rust = pkgs.rust-bin.stable.latest.default.override {
         extensions = [
           "rust-src"
@@ -40,7 +53,7 @@
           "clippy"
           "rustfmt"
         ];
-        targets = androidTargets;
+        targets = androidTargets ++ desktopTargets;
       };
 
       # The Android SDK is unfree and its licences must be accepted in the nix config.
