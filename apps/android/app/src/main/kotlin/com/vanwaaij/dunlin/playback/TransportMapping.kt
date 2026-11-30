@@ -33,7 +33,7 @@ object TransportMapping {
     fun shuffleFrom(enabled: Boolean, current: ShuffleMode): ShuffleMode = when {
         !enabled -> ShuffleMode.Off
         current != ShuffleMode.Off -> current
-        else -> ShuffleMode.On
+        else -> ShuffleMode.Tracks
     }
 
     /** `STATE_IDLE` only when there is genuinely nothing loaded. */

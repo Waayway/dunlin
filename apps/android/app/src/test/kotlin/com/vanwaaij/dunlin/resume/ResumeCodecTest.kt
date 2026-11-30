@@ -27,7 +27,7 @@ class ResumeCodecTest {
             queue = queue,
             currentIndex = 0,
             positionMs = 61_234,
-            shuffle = ShuffleMode.KeepAlbumRuns,
+            shuffle = ShuffleMode.AlbumRuns,
             repeat = RepeatMode.All,
             lastPlayedAtEpochMs = 1_764_500_000_000,
             context = ResumeContext(ResumeContextKind.Album, "al-1", "Blue Hour"),
@@ -82,7 +82,7 @@ class ResumeCodecTest {
         assertNotNull(session)
         assertEquals(1, session?.currentIndex)
         assertEquals(42_000L, session?.positionMs)
-        assertEquals(ShuffleMode.On, session?.shuffle)
+        assertEquals(ShuffleMode.Tracks, session?.shuffle)
         assertEquals(RepeatMode.One, session?.repeat)
         assertEquals(ResumeContextKind.Playlist, session?.context?.kind)
         assertEquals("pl-7", session?.context?.id)

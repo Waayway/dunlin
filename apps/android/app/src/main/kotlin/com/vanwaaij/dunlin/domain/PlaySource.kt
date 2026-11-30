@@ -17,5 +17,5 @@ sealed interface PlaySource {
 
     /** An explicit list, used by search results and the history page. */
     @Immutable
-    data class Tracks(val tracks: List<TrackId>, val label: String, val startAt: TrackId? = null) : PlaySource
+    data class Tracks(val ids: List<TrackId>, val label: String, val startAt: TrackId? = null) : PlaySource
 }

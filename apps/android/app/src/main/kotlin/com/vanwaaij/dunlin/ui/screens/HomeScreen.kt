@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Shelf
-import com.vanwaaij.dunlin.ui.components.AlbumCard
+import com.vanwaaij.dunlin.ui.components.ShelfCard
 import com.vanwaaij.dunlin.ui.components.ResultContent
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
@@ -27,6 +27,8 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
 fun HomeScreen(
     state: BackendResult<HomeFeed>,
     onAlbumClick: (String) -> Unit,
+    onPlaylistClick: (String) -> Unit,
+    onArtistClick: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
@@ -35,24 +37,34 @@ fun HomeScreen(
         result = state,
         onRetry = onRetry,
         modifier = modifier,
-        isEmpty = { feed -> feed.shelves.all { it.albums.isEmpty() } },
+        isEmpty = { feed -> feed.shelves.all { it.items.isEmpty() } },
         emptyTitle = "Nothing to show yet",
         emptyBody = "Dunlin builds Home from what you play. With AI tracks off, shelves made only of " +
             "AI-tagged releases are left out.",
     ) { feed ->
         // Remembered: the filter allocated a new list on every recomposition, and a new
         // list instance is also a new (unequal) argument for the lazy list below.
-        val shelves = remember(feed) { feed.shelves.filter { it.albums.isNotEmpty() } }
+        val shelves = remember(feed) { feed.shelves.filter { it.items.isNotEmpty() } }
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = contentPadding) {
             items(items = shelves, key = { it.id }, contentType = { "shelf" }) { shelf ->
-                ShelfRow(shelf = shelf, onAlbumClick = onAlbumClick)
+                ShelfRow(
+                    shelf = shelf,
+                    onAlbumClick = onAlbumClick,
+                    onPlaylistClick = onPlaylistClick,
+                    onArtistClick = onArtistClick,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ShelfRow(shelf: Shelf, onAlbumClick: (String) -> Unit) {
+private fun ShelfRow(
+    shelf: Shelf,
+    onAlbumClick: (String) -> Unit,
+    onPlaylistClick: (String) -> Unit,
+    onArtistClick: (String) -> Unit,
+) {
     Column(Modifier.padding(vertical = Dimens.gapSmall)) {
         Text(
             text = shelf.title,
@@ -60,8 +72,13 @@ private fun ShelfRow(shelf: Shelf, onAlbumClick: (String) -> Unit) {
             modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
         )
         LazyRow(contentPadding = PaddingValues(horizontal = Dimens.gap)) {
-            items(items = shelf.albums, key = { it.id.value }, contentType = { "album" }) { album ->
-                AlbumCard(album = album, onClick = { onAlbumClick(album.id.value) })
+            items(items = shelf.items, key = { it.key }, contentType = { it::class }) { item ->
+                ShelfCard(
+                    item = item,
+                    onAlbumClick = onAlbumClick,
+                    onPlaylistClick = onPlaylistClick,
+                    onArtistClick = onArtistClick,
+                )
             }
         }
     }

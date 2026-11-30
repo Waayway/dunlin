@@ -14,11 +14,23 @@ data class PlayerState(
     val status: PlaybackStatus = PlaybackStatus.Idle,
     val current: Track? = null,
     val positionMs: Long = 0,
+    /**
+     * The *transport's* duration, which is the right one for a stream: the core sends it
+     * as a field (`PlayerSnapshot.duration_ms`) rather than letting a shell read it off
+     * the track's catalogue metadata, which can disagree with what is actually playing.
+     */
+    val durationMs: Long = 0,
     val shuffle: ShuffleMode = ShuffleMode.Off,
     val repeat: RepeatMode = RepeatMode.Off,
     /** 0..1; the desktop calls this the volume position because the curve is not linear. */
     val volumePosition: Float = 0.7f,
     val sleepTimer: SleepTimer = SleepTimer.Off,
+    /**
+     * Seconds left on the armed timer. The core owns the clock, so the countdown label
+     * reads this instead of subtracting an "armed at" time in the UI;
+     * [SleepTimerCountdown] stays in use for the fake backend, which has no core clock.
+     */
+    val sleepRemainingSecs: Long? = null,
     /** User-queued items, played before the context continues. */
     val userQueue: List<QueueItem> = emptyList(),
     /** The rest of the album/playlist/radio that is playing. */
@@ -30,7 +42,11 @@ data class PlayerState(
      * (`resume.ResumeSnapshot`). Null when nothing was ever played in this session.
      */
     val contextSource: PlaySource? = null,
+    /**
+     * A transport, resolver or engine failure that happened *between* calls, so there is
+     * no `BackendResult` to carry it. The player bar shows it; it is not a failed call.
+     */
+    val error: String? = null,
 ) {
-    val durationMs: Long get() = current?.durationMs ?: 0
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing
 }

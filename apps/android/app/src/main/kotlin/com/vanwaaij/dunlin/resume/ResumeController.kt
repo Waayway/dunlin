@@ -104,7 +104,7 @@ class ResumeController(
                     startIndex = 0,
                     positionMs = 0,
                     shuffle = if (target == ResumeTarget.ShuffleFavorites) {
-                        ShuffleMode.On
+                        ShuffleMode.Tracks
                     } else {
                         stored?.shuffle ?: ShuffleMode.Off
                     },
@@ -204,7 +204,7 @@ class ResumeController(
         val head = remaining.firstOrNull() ?: return
         backend.play(
             PlaySource.Tracks(
-                tracks = remaining.map { TrackId(it.trackId) },
+                ids = remaining.map { TrackId(it.trackId) },
                 label = session.context.label,
                 startAt = TrackId(head.trackId),
             ),
@@ -225,8 +225,8 @@ class ResumeController(
     private suspend fun playShuffledFavorites() {
         val favorites = favorites()
         if (favorites.isEmpty()) return
-        backend.setShuffle(ShuffleMode.On)
-        backend.play(PlaySource.Tracks(tracks = favorites, label = "Favourites"))
+        backend.setShuffle(ShuffleMode.Tracks)
+        backend.play(PlaySource.Tracks(ids = favorites, label = "Favourites"))
     }
 
     private suspend fun applyModes(session: ResumeSession) {

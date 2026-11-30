@@ -12,7 +12,7 @@ class TrackSortingTest {
         album: String = "Al",
         duration: Long = 1_000,
         added: Long? = 10,
-        release: Long = 100,
+        release: Int = 100,
         popularity: Int = 50,
         number: Int = 1,
     ) = Track(
@@ -26,8 +26,8 @@ class TrackSortingTest {
         quality = Quality.Lossless,
         trackNumber = number,
         popularity = popularity,
-        addedAtEpochDay = added,
-        releaseEpochDay = release,
+        addedAtEpochSecond = added,
+        releaseYear = release,
     )
 
     private val tracks = listOf(

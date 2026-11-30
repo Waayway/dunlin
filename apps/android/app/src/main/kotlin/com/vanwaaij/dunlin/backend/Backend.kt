@@ -7,6 +7,7 @@ import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Library
+import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
@@ -86,8 +87,44 @@ interface Backend {
 
     suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit>
 
+    // ---- session ----
+
+    /**
+     * Where the sign-in is, right now. Synchronous because the backend already holds it
+     * and the shell needs it to decide its first screen; the login screen re-reads it
+     * after every step rather than subscribing, because the steps are user-driven.
+     */
+    fun loginStatus(): LoginStatus
+
+    /**
+     * Loads a stored session from the platform's secret store. Local only — no network —
+     * so it is safe to call before the first frame. Call it once on start, then decide
+     * between the catalogue and the login screen.
+     */
+    suspend fun restoreSession(): BackendResult<Unit>
+
+    /** Device-code sign-in, the primary flow: moves to [LoginStatus.AwaitingDeviceCode]. */
+    suspend fun startDeviceLogin(): BackendResult<Unit>
+
+    /** One poll of the device-code flow. Still awaiting is not a failure. */
+    suspend fun pollDeviceLogin(): BackendResult<Unit>
+
+    /** PKCE sign-in (hi-res): moves to [LoginStatus.AwaitingBrowser]. */
+    suspend fun startLogin(): BackendResult<Unit>
+
+    /** Finishes [startLogin] with the URL the browser redirect landed on. */
+    suspend fun finishLogin(redirectUrl: String): BackendResult<Unit>
+
+    suspend fun logout(): BackendResult<Unit>
+
     // ---- settings that change what the backend returns ----
 
     /** Decision D4. Changing it re-filters home, radio and playable lists immediately. */
     suspend fun setAllowAiTracks(allow: Boolean): BackendResult<Unit>
+
+    /**
+     * The backend's own answer for the D4 switch, so the Settings toggle cannot disagree
+     * with what the backend is actually doing.
+     */
+    fun allowAiTracks(): Boolean
 }

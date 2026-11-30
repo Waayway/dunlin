@@ -100,10 +100,10 @@ class ResumeRecorderTest {
         val subject = recorder(backend, store, this)
         backend.play(PlaySource.Album(AlbumId("al1")))
         subject.observe(backend.playerState.first())
-        backend.setShuffle(ShuffleMode.On)
+        backend.setShuffle(ShuffleMode.Tracks)
         subject.observe(backend.playerState.first())
         assertEquals(2, store.sessionWrites)
-        assertEquals(ShuffleMode.On, store.session?.shuffle)
+        assertEquals(ShuffleMode.Tracks, store.session?.shuffle)
     }
 
     @Test

@@ -56,7 +56,7 @@ object MediaItems {
             mediaId = MediaIds.encode(MediaNode.Playlist(playlist.id.value)),
             title = playlist.title,
             subtitle = playlist.creatorName,
-            artworkUri = playlist.coverUrl ?: playlist.mosaicCoverUrls.firstOrNull(),
+            artworkUri = playlist.coverUrl,
             mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
             playable = true,
         )

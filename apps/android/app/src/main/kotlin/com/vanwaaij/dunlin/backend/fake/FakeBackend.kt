@@ -4,13 +4,16 @@ import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.AiContext
 import com.vanwaaij.dunlin.domain.AiFilter
+import com.vanwaaij.dunlin.domain.Album
 import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
+import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.Library
+import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.LyricsLine
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -69,10 +72,28 @@ class FakeBackend(
         }
         HomeFeed(
             shelves = listOf(
-                Shelf("recent", "Recently played", shown.take(SHELF_SIZE)),
-                Shelf("for-you", "Made for you", shown.drop(2).take(SHELF_SIZE), isRecommendation = true),
-                Shelf("radio", "Dunlin radio", shown.reversed().take(SHELF_SIZE), isRecommendation = true),
-                Shelf("new", "New releases", shown.sortedByDescending { it.year }.take(SHELF_SIZE)),
+                Shelf("recent", "Recently played", shown.take(SHELF_SIZE).asHomeItems()),
+                Shelf(
+                    "for-you",
+                    "Made for you",
+                    shown.drop(2).take(SHELF_SIZE).asHomeItems(),
+                    isRecommendation = true,
+                ),
+                // A mixed shelf, because a real TIDAL shelf is: it is what exercises the
+                // three card shapes in `ShelfCard`.
+                Shelf(
+                    "radio",
+                    "Dunlin radio",
+                    shown.reversed().take(SHELF_SIZE - 2).asHomeItems() +
+                        catalogue.playlists.map { HomeItem.PlaylistItem(it) } +
+                        catalogue.artists.take(2).map { HomeItem.ArtistItem(it) },
+                    isRecommendation = true,
+                ),
+                Shelf(
+                    "new",
+                    "New releases",
+                    shown.sortedByDescending { it.year ?: 0 }.take(SHELF_SIZE).asHomeItems(),
+                ),
             ),
         )
     }
@@ -242,6 +263,29 @@ class FakeBackend(
         BackendResult.Ok(Unit)
     }
 
+    override fun allowAiTracks(): Boolean = allowAi
+
+    // ---- session ----
+    //
+    // The fake is always signed in: it has no tokens and nothing to sign in to, and the
+    // owner must be able to walk the whole app with `-Pdunlin.backend=fake`. The login
+    // screen is reachable through the Rust backends, which do have a real session.
+
+    override fun loginStatus(): LoginStatus = LoginStatus.LoggedIn(FAKE_USER)
+
+    override suspend fun restoreSession(): BackendResult<Unit> = BackendResult.Ok(Unit)
+
+    override suspend fun startDeviceLogin(): BackendResult<Unit> = BackendResult.Ok(Unit)
+
+    override suspend fun pollDeviceLogin(): BackendResult<Unit> = BackendResult.Ok(Unit)
+
+    override suspend fun startLogin(): BackendResult<Unit> = BackendResult.Ok(Unit)
+
+    override suspend fun finishLogin(redirectUrl: String): BackendResult<Unit> = BackendResult.Ok(Unit)
+
+    override suspend fun logout(): BackendResult<Unit> =
+        BackendResult.Failed("The fake backend has no session to sign out of")
+
     // ---- the simulated clock ----
 
     /**
@@ -260,6 +304,9 @@ class FakeBackend(
     private fun Track.withFavoriteOverride(): Track =
         favorites[id.value]?.let { copy(isFavorite = it) } ?: this
 
+    private fun List<Album>.asHomeItems(): List<HomeItem> =
+        map { HomeItem.AlbumItem(it) }
+
     private inline fun <T> guard(call: Call, body: () -> T): BackendResult<T> =
         if (call in failing) BackendResult.Failed(failureMessage(call)) else BackendResult.Ok(body())
 
@@ -274,6 +321,7 @@ class FakeBackend(
         private const val SEARCH_LIMIT = 25
         private const val LIBRARY_ALBUMS = 8
         private const val NO_LYRICS_EVERY = 4
+        private const val FAKE_USER = "Fake User"
 
         private val LYRIC_LINES = listOf(
             "The tide goes out past the breakwater",

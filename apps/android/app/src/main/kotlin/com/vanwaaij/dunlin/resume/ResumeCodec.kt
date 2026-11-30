@@ -71,7 +71,7 @@ object ResumeCodec {
             when (key) {
                 "index" -> index = value.toIntOrNull() ?: return null
                 "position" -> position = value.toLongOrNull() ?: return null
-                "shuffle" -> shuffle = ShuffleMode.entries.firstOrNull { it.name == value } ?: return null
+                "shuffle" -> shuffle = shuffleOf(value) ?: return null
                 "repeat" -> repeat = RepeatMode.entries.firstOrNull { it.name == value } ?: return null
                 "played" -> played = value.toLongOrNull() ?: return null
                 "context" -> context = decodeContext(value) ?: return null
@@ -94,6 +94,25 @@ object ResumeCodec {
             context = context,
         )
     }
+
+    /**
+     * The shuffle mode by name, old names included.
+     *
+     * Phase 9e renamed the [ShuffleMode] constants to the shared Rust core's
+     * (`On`/`KeepAlbumRuns`/`KeepArtistRuns` became `Tracks`/`AlbumRuns`/`ArtistRuns`),
+     * and this format persists the name. A file written by the install the owner already
+     * has on his phone still holds an old name, so those three are still *read*; nothing
+     * writes them any more. This is why the version did not have to be bumped: the shape
+     * of the file is unchanged and every old payload still parses to the same meaning.
+     */
+    private fun shuffleOf(value: String): ShuffleMode? =
+        ShuffleMode.entries.firstOrNull { it.name == value } ?: LEGACY_SHUFFLE_NAMES[value]
+
+    private val LEGACY_SHUFFLE_NAMES = mapOf(
+        "On" to ShuffleMode.Tracks,
+        "KeepAlbumRuns" to ShuffleMode.AlbumRuns,
+        "KeepArtistRuns" to ShuffleMode.ArtistRuns,
+    )
 
     private fun decodeContext(value: String): ResumeContext? {
         val parts = value.split(SEP)

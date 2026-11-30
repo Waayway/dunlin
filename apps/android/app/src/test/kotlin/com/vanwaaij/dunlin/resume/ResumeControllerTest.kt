@@ -100,11 +100,11 @@ class ResumeControllerTest {
         val backend = FakeBackend()
         val store = MemoryStore()
         storedFromPlaying(backend, store)
-        store.session = store.session?.copy(shuffle = ShuffleMode.KeepAlbumRuns, repeat = RepeatMode.One)
+        store.session = store.session?.copy(shuffle = ShuffleMode.AlbumRuns, repeat = RepeatMode.One)
         val restarted = FakeBackend()
         controller(restarted, store).resume("com.android.bluetooth")
         val state = restarted.playerState.first()
-        assertEquals(ShuffleMode.KeepAlbumRuns, state.shuffle)
+        assertEquals(ShuffleMode.AlbumRuns, state.shuffle)
         assertEquals(RepeatMode.One, state.repeat)
     }
 

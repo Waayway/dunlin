@@ -1,6 +1,8 @@
 package com.vanwaaij.dunlin.backend.fake
 
 import com.vanwaaij.dunlin.backend.BackendResult
+import com.vanwaaij.dunlin.domain.HomeFeed
+import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.SleepTimer
@@ -22,6 +24,14 @@ class FakeBackendTest {
         assertTrue("expected Ok, got $result", result is BackendResult.Ok)
         return (result as BackendResult.Ok).value
     }
+
+    /** The first album on the first shelf, now that a shelf holds mixed [HomeItem]s. */
+    private fun albumId(feed: HomeFeed) = feed.shelves
+        .flatMap { it.items }
+        .filterIsInstance<HomeItem.AlbumItem>()
+        .first()
+        .album
+        .id
 
     @Test
     fun `the same seed gives the same catalogue`() {
@@ -52,11 +62,11 @@ class FakeBackendTest {
     fun `home drops the all-AI album while the filter is on, and brings it back when off`() {
         runTest {
             val filtered = backend(allowAi = false)
-            val shownTitles = ok(filtered.home()).shelves.flatMap { it.albums }.map { it.title }.toSet()
+            val shownTitles = ok(filtered.home()).shelves.flatMap { it.items }.filterIsInstance<HomeItem.AlbumItem>().map { it.album.title }.toSet()
             assertFalse(shownTitles.contains("Synthetic Dawn"))
 
             val allowed = backend(allowAi = true)
-            val allTitles = ok(allowed.home()).shelves.flatMap { it.albums }.map { it.title }.toSet()
+            val allTitles = ok(allowed.home()).shelves.flatMap { it.items }.filterIsInstance<HomeItem.AlbumItem>().map { it.album.title }.toSet()
             assertTrue(allTitles.contains("Synthetic Dawn"))
         }
     }
@@ -88,7 +98,7 @@ class FakeBackendTest {
     fun `play puts the first track on and the rest in the context queue`() {
         runTest {
             val fake = backend()
-            val album = ok(fake.album(ok(fake.home()).shelves.first().albums.first().id))
+            val album = ok(fake.album(albumId(ok(fake.home()))))
             assertTrue(fake.play(PlaySource.Album(album.album.id)) is BackendResult.Ok)
             val state = fake.playerState.first()
             assertEquals(PlaybackStatus.Playing, state.status)
@@ -102,7 +112,7 @@ class FakeBackendTest {
     fun `the simulated clock advances the position and moves to the next track`() {
         runTest {
             val fake = backend()
-            val album = ok(fake.album(ok(fake.home()).shelves.first().albums.first().id))
+            val album = ok(fake.album(albumId(ok(fake.home()))))
             fake.play(PlaySource.Album(album.album.id))
             val first = fake.playerState.first().current
             fake.tick(5_000)
@@ -119,7 +129,7 @@ class FakeBackendTest {
     fun `an armed sleep timer pauses playback when it runs out`() {
         runTest {
             val fake = backend()
-            val album = ok(fake.album(ok(fake.home()).shelves.first().albums.first().id))
+            val album = ok(fake.album(albumId(ok(fake.home()))))
             fake.play(PlaySource.Album(album.album.id))
             fake.setSleepTimer(SleepTimer.After(5))
             fake.tick(4 * 60_000)
@@ -182,7 +192,7 @@ class FakeBackendTest {
             val library = ok(fake.library())
             val detail = ok(fake.playlist(library.playlists.first().id))
             assertEquals(60, detail.tracks.size)
-            assertTrue(detail.tracks.all { it.addedAtEpochDay != null })
+            assertTrue(detail.tracks.all { it.addedAtEpochSecond != null })
         }
     }
 
@@ -191,7 +201,7 @@ class FakeBackendTest {
         runTest {
             val library = ok(backend().library())
             val coverless = library.playlists.first { it.coverUrl == null }
-            assertTrue(coverless.mosaicCoverUrls.size >= 2)
+            assertEquals(null, coverless.coverUrl)
         }
     }
 }

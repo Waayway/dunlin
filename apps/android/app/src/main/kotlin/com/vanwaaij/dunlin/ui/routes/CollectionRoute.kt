@@ -58,7 +58,7 @@ fun CollectionRoute(
         events = TrackListEvents(
             onPlayAll = { player.play(PlaySource.Tracks(favoriteIds, "Favorites")) },
             onShuffleAll = {
-                player.setShuffle(ShuffleMode.On)
+                player.setShuffle(ShuffleMode.Tracks)
                 player.play(PlaySource.Tracks(favoriteIds, "Favorites"))
             },
             onPlayTrack = { player.play(PlaySource.Tracks(favoriteIds, "Favorites", startAt = it.id)) },

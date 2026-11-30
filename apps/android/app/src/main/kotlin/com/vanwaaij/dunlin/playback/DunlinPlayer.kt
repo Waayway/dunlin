@@ -203,7 +203,7 @@ class DunlinPlayer(
         }
         backend.play(
             PlaySource.Tracks(
-                tracks = queue.drop(mediaItemIndex).map { TrackId(it) },
+                ids = queue.drop(mediaItemIndex).map { TrackId(it) },
                 label = snapshot.contextLabel,
                 startAt = TrackId(target),
             ),
@@ -221,7 +221,7 @@ class DunlinPlayer(
         val ids = mediaItems.mapNotNull { trackIdOf(it) }
         if (ids.isEmpty()) return null
         val startAt = ids.getOrNull(startIndex) ?: ids.first()
-        return PlaySource.Tracks(tracks = ids, label = "", startAt = startAt)
+        return PlaySource.Tracks(ids = ids, label = "", startAt = startAt)
     }
 
     private fun trackIdOf(item: MediaItem): TrackId? =

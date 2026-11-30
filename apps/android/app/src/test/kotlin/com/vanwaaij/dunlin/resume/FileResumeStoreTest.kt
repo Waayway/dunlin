@@ -33,7 +33,7 @@ class FileResumeStoreTest {
         ),
         currentIndex = 0,
         positionMs = position,
-        shuffle = ShuffleMode.On,
+        shuffle = ShuffleMode.Tracks,
         repeat = RepeatMode.All,
         lastPlayedAtEpochMs = playedAt,
         context = ResumeContext(ResumeContextKind.Album, "al-1", "Album"),

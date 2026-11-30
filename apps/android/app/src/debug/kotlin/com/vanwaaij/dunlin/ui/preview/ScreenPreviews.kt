@@ -6,6 +6,7 @@ import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.backend.fake.FixtureCatalogue
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.domain.HomeFeed
+import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.QueueItem
@@ -55,6 +56,9 @@ private fun previewPlayerState() = PlayerState(
     },
 )
 
+private fun previewShelf() =
+    Shelf("recent", "Recently played", catalogue.albums.take(6).map(HomeItem::AlbumItem))
+
 private val previewTransport = TransportState.of(previewPlayerState())
 private val previewQueue = QueueState.of(previewPlayerState())
 private val previewPosition = PlaybackPosition.of(previewPlayerState())
@@ -65,9 +69,11 @@ private fun HomeDarkPreview() {
     DunlinTheme(ThemeChoice.Dark) {
         HomeScreen(
             state = BackendResult.Ok(
-                HomeFeed(listOf(Shelf("recent", "Recently played", catalogue.albums.take(6)))),
+                HomeFeed(listOf(previewShelf())),
             ),
             onAlbumClick = {},
+            onPlaylistClick = {},
+            onArtistClick = {},
             onRetry = {},
         )
     }
@@ -79,9 +85,11 @@ private fun HomeLightPreview() {
     DunlinTheme(ThemeChoice.Light) {
         HomeScreen(
             state = BackendResult.Ok(
-                HomeFeed(listOf(Shelf("recent", "Recently played", catalogue.albums.take(6)))),
+                HomeFeed(listOf(previewShelf())),
             ),
             onAlbumClick = {},
+            onPlaylistClick = {},
+            onArtistClick = {},
             onRetry = {},
         )
     }
@@ -161,6 +169,12 @@ private fun SettingsPreview() {
 @Composable
 private fun StatesPreview() {
     DunlinTheme(ThemeChoice.Dark) {
-        HomeScreen(state = BackendResult.Failed("No connection"), onAlbumClick = {}, onRetry = {})
+        HomeScreen(
+            state = BackendResult.Failed("No connection"),
+            onAlbumClick = {},
+            onPlaylistClick = {},
+            onArtistClick = {},
+            onRetry = {},
+        )
     }
 }

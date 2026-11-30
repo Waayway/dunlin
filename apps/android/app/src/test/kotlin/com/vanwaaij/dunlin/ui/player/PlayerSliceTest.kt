@@ -157,6 +157,9 @@ class PlayerSliceTest {
             status = PlaybackStatus.Playing,
             current = track,
             positionMs = 12_345,
+            // `durationMs` is the transport's own field now, not a getter off the track:
+            // the core sends the stream's duration, which can differ from the catalogue's.
+            durationMs = track.durationMs,
             contextLabel = "Low Water",
         )
 

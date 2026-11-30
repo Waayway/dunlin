@@ -48,9 +48,15 @@ fun PlaylistScreen(
                 DetailHeader(
                     coverId = detail.playlist.id.value,
                     title = detail.playlist.title,
-                    subtitle = "${detail.playlist.creatorName} · ${detail.playlist.trackCount} tracks · " +
-                        DurationFormat.coarse(detail.playlist.durationMs) +
-                        " · sorted by ${sort.key.label}",
+                    // The duration is summed from the tracks on this page: the core's
+                    // `Playlist` has no total, and this is the one place that has the
+                    // tracks to add up.
+                    subtitle = listOfNotNull(
+                        detail.playlist.creatorName,
+                        "${detail.playlist.trackCount} tracks",
+                        DurationFormat.coarse(detail.tracks.sumOf { it.durationMs }),
+                        "sorted by ${sort.key.label}",
+                    ).joinToString(" · "),
                     onPlay = events.onPlayAll,
                     onShuffle = events.onShuffleAll,
                     onSort = events.onOpenSort,

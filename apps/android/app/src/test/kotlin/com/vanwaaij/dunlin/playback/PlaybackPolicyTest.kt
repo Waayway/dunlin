@@ -47,16 +47,16 @@ class PlaybackPolicyTest {
 
     @Test
     fun `media3's one shuffle boolean does not destroy a run-keeping mode`() {
-        assertTrue(TransportMapping.shuffleTo(ShuffleMode.KeepAlbumRuns))
+        assertTrue(TransportMapping.shuffleTo(ShuffleMode.AlbumRuns))
         assertFalse(TransportMapping.shuffleTo(ShuffleMode.Off))
         assertEquals(
-            ShuffleMode.KeepAlbumRuns,
-            TransportMapping.shuffleFrom(enabled = true, current = ShuffleMode.KeepAlbumRuns),
+            ShuffleMode.AlbumRuns,
+            TransportMapping.shuffleFrom(enabled = true, current = ShuffleMode.AlbumRuns),
         )
-        assertEquals(ShuffleMode.On, TransportMapping.shuffleFrom(enabled = true, current = ShuffleMode.Off))
+        assertEquals(ShuffleMode.Tracks, TransportMapping.shuffleFrom(enabled = true, current = ShuffleMode.Off))
         assertEquals(
             ShuffleMode.Off,
-            TransportMapping.shuffleFrom(enabled = false, current = ShuffleMode.KeepArtistRuns),
+            TransportMapping.shuffleFrom(enabled = false, current = ShuffleMode.ArtistRuns),
         )
     }
 
