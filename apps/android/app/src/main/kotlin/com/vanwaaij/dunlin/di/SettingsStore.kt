@@ -26,11 +26,14 @@ class SettingsStore(private val prefs: SharedPreferences) {
 
     fun setTheme(theme: ThemeChoice) = write(current.copy(theme = theme))
 
+    fun setShowFrameStats(show: Boolean) = write(current.copy(showFrameStats = show))
+
     private fun write(settings: Settings) {
         prefs.edit()
             .putBoolean(KEY_ALLOW_AI, settings.allowAiTracks)
             .putString(KEY_QUALITY, settings.quality.name)
             .putString(KEY_THEME, settings.theme.name)
+            .putBoolean(KEY_FRAME_STATS, settings.showFrameStats)
             .apply()
         _state.value = settings
     }
@@ -45,6 +48,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             theme = prefs.getString(KEY_THEME, null)
                 ?.let { name -> ThemeChoice.entries.firstOrNull { it.name == name } }
                 ?: defaults.theme,
+            showFrameStats = prefs.getBoolean(KEY_FRAME_STATS, defaults.showFrameStats),
         )
     }
 
@@ -52,5 +56,6 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_ALLOW_AI = "allow_ai_tracks"
         const val KEY_QUALITY = "quality"
         const val KEY_THEME = "theme"
+        const val KEY_FRAME_STATS = "show_frame_stats"
     }
 }

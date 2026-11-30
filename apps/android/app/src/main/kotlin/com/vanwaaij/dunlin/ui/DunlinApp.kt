@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,6 +35,9 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.perf.FrameStatsOverlay
+import com.vanwaaij.dunlin.perf.JankMonitor
+import com.vanwaaij.dunlin.perf.rememberFrameStats
 import com.vanwaaij.dunlin.ui.components.MiniPlayer
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerBar
@@ -43,6 +47,8 @@ import com.vanwaaij.dunlin.ui.nav.Routes
 import com.vanwaaij.dunlin.ui.nav.TopLevelDestination
 import com.vanwaaij.dunlin.ui.nav.WidthClass
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * The shell: navigation (bottom bar on compact width, rail on medium and expanded), the
@@ -63,6 +69,15 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
     val snackbar = remember { SnackbarHostState() }
     var sleepOpen by remember { mutableStateOf(false) }
 
+    // Only the frame-stats switch, narrowed: a theme or quality change must not drag the
+    // whole shell through a recomposition, and neither must the twice-a-second jank line
+    // (which is why `overlayLine` is written here but read only inside the overlay).
+    val frameStats = rememberFrameStats()
+    val overlayLine = remember { mutableStateOf("") }
+    val showFrameStats by remember(container) {
+        container.settings.state.map { it.showFrameStats }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = container.settings.current.showFrameStats)
+
     LaunchedEffect(message) {
         val text = message ?: return@LaunchedEffect
         snackbar.showSnackbar(text)
@@ -81,6 +96,13 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
         onCycleShuffle = player::cycleShuffle,
         onCycleRepeat = player::cycleRepeat,
         onOpenSleepTimer = { sleepOpen = true },
+    )
+
+    JankMonitor(
+        route = route,
+        enabled = showFrameStats,
+        stats = frameStats,
+        overlayLine = overlayLine,
     )
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -147,6 +169,7 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
                 }
             }
         }
+        FrameStatsOverlay(overlayLine, Modifier.align(Alignment.TopEnd))
     }
 
     if (sleepOpen) {

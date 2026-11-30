@@ -16,4 +16,10 @@ data class Settings(
     val allowAiTracks: Boolean = false,
     val quality: Quality = Quality.Lossless,
     val theme: ThemeChoice = ThemeChoice.System,
+    /**
+     * JankStats on, logging to the `DunlinJank` logcat tag and showing the small overlay.
+     * Default OFF, and the switch only appears in a debug or staging build
+     * (`com.vanwaaij.dunlin.perf.PerfTools`): measuring costs a per-frame listener.
+     */
+    val showFrameStats: Boolean = false,
 )

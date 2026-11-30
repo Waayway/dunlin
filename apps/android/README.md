@@ -68,6 +68,62 @@ simulated — the position ticks and the mini player animates, but no sound is p
 engine until phase 8. "Allow AI-generated tracks" in Settings is off by default; turning it on makes the
 AI-tagged fixture tracks playable and brings them back into the Home shelves.
 
+## Measuring smoothness (the phone is the only measuring device)
+
+Nothing about frame times can be measured on the build host: it has no GPU, no device and no emulator. Every
+number below comes from the owner's phone. Two independent sources, in order of trust:
+
+**1. `dumpsys gfxinfo` — the platform's own frame histogram.** It needs no build flag and no switch.
+
+```sh
+# Reset the counters, then USE the app for a while (scroll a long playlist, switch tabs,
+# open an album, open Now Playing), then read them back.
+adb shell dumpsys gfxinfo com.vanwaaij.dunlin reset
+adb shell dumpsys gfxinfo com.vanwaaij.dunlin | sed -n '/Graphics info/,/^$/p'
+
+# The summary block: "Total frames rendered", "Janky frames" (with its percentage) and the
+# 50th/90th/95th/99th percentile frame times. This is the number that matters.
+adb shell dumpsys gfxinfo com.vanwaaij.dunlin | grep -E 'Total frames|Janky frames|percentile|Number of'
+
+# Per-frame detail (the last 120 frames, as CSV) when a percentile needs explaining:
+adb shell dumpsys gfxinfo com.vanwaaij.dunlin framestats
+```
+
+A phone at 120 Hz has an 8.3 ms budget per frame, at 60 Hz 16.7 ms. "Janky frames" counts the frames that
+missed it. Compare runs of the *same* build type: a debug APK is far slower than a staging one (see below).
+
+**2. The in-app JankStats readout** (`androidx.metrics:metrics-performance`), for seeing *which screen* janks.
+Settings → **Developer → Show frame stats** (debug and staging builds only, default off). It logs one line
+every two seconds, and one line per screen as soon as you leave it:
+
+```sh
+adb logcat -s DunlinJank
+# D DunlinJank: playlist/pl-1: 184 frames, 7 janky (3%), worst 24.3 ms
+# D DunlinJank: final now-playing: 96 frames, 0 janky (0%), worst 9.1 ms
+```
+
+The same line appears in a small overlay in the top-right corner while the switch is on. The switch is off by
+default because the listener itself costs time on every frame; leave it off when taking `gfxinfo` numbers.
+
+To judge *speed*, install the **staging** build, not the debug one: see "Build types" below.
+
+### Compose compiler reports
+
+Which composables can skip a recomposition, and which classes the compiler considers unstable:
+
+```sh
+./gradlew :app:assembleDebug -Pdunlin.composeReports
+ls app/build/compose-reports/
+#   app_debug-classes.txt      <- stable / unstable classes, field by field
+#   app_debug-composables.txt  <- restartable, skippable, and which parameters are unstable
+#   app_debug-composables.csv  <- the same as a table
+grep -c 'unstable class' app/build/compose-reports/app_debug-classes.txt
+grep 'restartable scheme' app/build/compose-reports/app_debug-composables.txt | grep -v skippable
+```
+
+An *unstable* parameter makes a composable unable to skip, so it recomposes whenever its parent does. That is
+why the domain data classes carry `@Immutable` and why the player state is collected as narrow slices.
+
 ## Layout
 
 ```

@@ -21,4 +21,6 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setQuality(quality: Quality) = store.setQuality(quality)
 
     fun setTheme(theme: ThemeChoice) = store.setTheme(theme)
+
+    fun setShowFrameStats(show: Boolean) = store.setShowFrameStats(show)
 }

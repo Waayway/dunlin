@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.perf.PerfTools
 import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
 import com.vanwaaij.dunlin.ui.screens.SettingsScreen
 import com.vanwaaij.dunlin.ui.screens.SettingsViewModel
@@ -22,5 +23,7 @@ fun SettingsRoute(container: AppContainer, contentPadding: PaddingValues) {
         onAllowAiChange = viewModel::setAllowAiTracks,
         onQualityChange = viewModel::setQuality,
         onThemeChange = viewModel::setTheme,
+        showFrameStatsSwitch = PerfTools.available,
+        onShowFrameStatsChange = viewModel::setShowFrameStats,
     )
 }

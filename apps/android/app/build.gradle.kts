@@ -70,6 +70,18 @@ android {
     }
 }
 
+// Stability and skippability reports from the Compose compiler. Off by default because the
+// reports add a compiler pass to every module; turn them on for a measuring build:
+//   ./gradlew :app:assembleDebug -Pdunlin.composeReports
+// then read app/build/compose-reports/*-classes.txt (unstable classes) and *-composables.txt
+// (restartable / skippable per composable).
+if (providers.gradleProperty("dunlin.composeReports").isPresent) {
+    composeCompiler {
+        reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
+        metricsDestination.set(layout.buildDirectory.dir("compose-metrics"))
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
@@ -78,8 +90,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.metrics.performance)
 
     implementation(platform(libs.compose.bom))
+    implementation(libs.compose.runtime)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)

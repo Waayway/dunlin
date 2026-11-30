@@ -34,6 +34,9 @@ fun SettingsScreen(
     onThemeChange: (ThemeChoice) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    /** True only in a debug or staging build; see `perf/PerfTools.kt`. */
+    showFrameStatsSwitch: Boolean = false,
+    onShowFrameStatsChange: (Boolean) -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -43,22 +46,17 @@ fun SettingsScreen(
             .padding(Dimens.gutter),
         verticalArrangement = Arrangement.spacedBy(Dimens.gap),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Allow AI-generated tracks", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = if (settings.allowAiTracks) {
-                        "AI-tagged tracks play and appear everywhere."
-                    } else {
-                        AiFilter.BLOCKED_MESSAGE +
-                            ". They stay out of Home and radio, and search still shows them."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = settings.allowAiTracks, onCheckedChange = onAllowAiChange)
-        }
+        SwitchRow(
+            title = "Allow AI-generated tracks",
+            body = if (settings.allowAiTracks) {
+                "AI-tagged tracks play and appear everywhere."
+            } else {
+                AiFilter.BLOCKED_MESSAGE +
+                    ". They stay out of Home and radio, and search still shows them."
+            },
+            checked = settings.allowAiTracks,
+            onCheckedChange = onAllowAiChange,
+        )
 
         HorizontalDivider()
 
@@ -99,6 +97,41 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        if (showFrameStatsSwitch) {
+            HorizontalDivider()
+
+            Text("Developer", style = MaterialTheme.typography.titleMedium)
+            SwitchRow(
+                title = "Show frame stats",
+                body = "Measures every frame with JankStats and writes the janky-frame " +
+                    "count and the worst frame time per screen to logcat " +
+                    "(adb logcat -s DunlinJank), plus a small overlay. Off by default: the " +
+                    "listener itself costs time on every frame.",
+                checked = settings.showFrameStats,
+                onCheckedChange = onShowFrameStatsChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
