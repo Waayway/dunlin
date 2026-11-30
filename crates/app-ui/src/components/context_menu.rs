@@ -221,6 +221,8 @@ impl AppShell {
                 cx.write_to_clipboard(ClipboardItem::new_string(menu_state::share_link(&target)));
             }
             MenuAction::DeletePlaylist(id) => self.ask_to_delete_playlist(id, cx),
+            MenuAction::BlockArtist(entry) => self.block_artist(entry, cx),
+            MenuAction::BlockTrack(entry) => self.block_track(entry, cx),
         }
         self.close_menu(cx);
     }

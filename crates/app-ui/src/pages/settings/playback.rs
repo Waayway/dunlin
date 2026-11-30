@@ -7,7 +7,7 @@ use crate::app::AppShell;
 use crate::theme::Theme;
 
 use super::controls::{radio_group, radio_row};
-use super::{section, setting_row};
+use super::{section, setting_row, toggle_row};
 
 /// How far one click of the pre-amp's -/+ moves it.
 const PRE_AMP_STEP_DB: f32 = 0.5;
@@ -100,8 +100,36 @@ impl AppShell {
                 radio_group(theme, gain_modes),
             ),
             self.pre_amp_row(theme, &settings, cx),
+            self.keep_awake_row(theme, settings.keep_awake, cx),
         ];
         section(theme, "Playback", rows)
+    }
+
+    /// The keep-awake toggle. Lives in Playback rather than in a section of its own:
+    /// it only ever does anything while something is playing.
+    fn keep_awake_row(
+        &mut self,
+        theme: &Theme,
+        keep_awake: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        setting_row(
+            theme,
+            "Keep the screen awake while playing",
+            Some(
+                "Asks the desktop not to blank the screen or idle-suspend during playback; \
+                 released as soon as you pause."
+                    .into(),
+            ),
+            toggle_row(
+                theme,
+                "keep-awake",
+                keep_awake,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.keep_awake = !keep_awake, cx);
+                }),
+            ),
+        )
     }
 
     /// The device dropdown, filled from `AudioDevices` — a core trait, so this page never

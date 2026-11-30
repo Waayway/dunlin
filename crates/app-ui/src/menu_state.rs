@@ -1,4 +1,4 @@
-use app_core::{AlbumId, ArtistId, Playlist, PlaylistId, Track};
+use app_core::{AlbumId, ArtistId, BlockedArtist, BlockedTrack, Playlist, PlaylistId, Track};
 
 /// What a context menu was opened on. The variants carry the tracks the caller already
 /// has loaded (an album/playlist page knows them, a sidebar row does not), so "Play
@@ -35,6 +35,11 @@ pub enum MenuAction {
     ToggleFavorite,
     CopyShareLink,
     DeletePlaylist(PlaylistId),
+    /// Never show or play this artist again. Carries the name as well as the id, because
+    /// that is what the settings page's "Unblock" row has to show.
+    BlockArtist(BlockedArtist),
+    /// Never show or play this one track again.
+    BlockTrack(BlockedTrack),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +95,43 @@ pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
         MenuAction::ToggleFavorite,
     ));
     items.push(item("Copy share link", MenuAction::CopyShareLink));
+    // The block rows come last, under the favorite and share rows: they are the
+    // destructive-feeling end of the menu, and they are only offered where the target
+    // carries the name the settings page will need to offer an "Unblock" row.
+    match target {
+        MenuTarget::Track(track) => {
+            items.push(item(
+                "Block this track",
+                MenuAction::BlockTrack(BlockedTrack {
+                    id: track.id.clone(),
+                    title: track.title.clone(),
+                    artist_name: track.artist_name.clone(),
+                }),
+            ));
+            items.push(item(
+                &format!("Block {}", track.artist_name),
+                MenuAction::BlockArtist(BlockedArtist {
+                    id: track.artist_id.clone(),
+                    name: track.artist_name.clone(),
+                }),
+            ));
+        }
+        MenuTarget::Album {
+            artist: Some((id, name)),
+            ..
+        } => {
+            items.push(item(
+                &format!("Block {name}"),
+                MenuAction::BlockArtist(BlockedArtist {
+                    id: id.clone(),
+                    name: name.clone(),
+                }),
+            ));
+        }
+        MenuTarget::Album { artist: None, .. }
+        | MenuTarget::Artist { .. }
+        | MenuTarget::Playlist { .. } => {}
+    }
     if let MenuTarget::Playlist { playlist, .. } = target {
         items.push(item(
             "Delete playlist…",
@@ -200,7 +242,62 @@ mod tests {
                 MenuAction::GoToArtist(ArtistId::new("artist-1")),
                 MenuAction::ToggleFavorite,
                 MenuAction::CopyShareLink,
+                MenuAction::BlockTrack(BlockedTrack {
+                    id: TrackId::new("track-1"),
+                    title: "Static Bloom".to_string(),
+                    artist_name: "Nova Fenwick".to_string(),
+                }),
+                MenuAction::BlockArtist(BlockedArtist {
+                    id: ArtistId::new("artist-1"),
+                    name: "Nova Fenwick".to_string(),
+                }),
             ]
+        );
+    }
+
+    #[test]
+    fn the_block_rows_name_the_artist_and_are_offered_for_an_album_too() {
+        let labels: Vec<String> = items(&MenuTarget::Track(track()), false)
+            .into_iter()
+            .map(|item| item.label)
+            .collect();
+        assert!(labels.contains(&"Block this track".to_string()));
+        assert!(
+            labels.contains(&"Block Nova Fenwick".to_string()),
+            "the row has to say who it blocks: {labels:?}"
+        );
+
+        let album = MenuTarget::Album {
+            id: AlbumId::new("album-1"),
+            artist: Some((ArtistId::new("artist-1"), "Nova Fenwick".to_string())),
+            tracks: vec![track()],
+        };
+        assert!(
+            actions(&album, false).contains(&MenuAction::BlockArtist(BlockedArtist {
+                id: ArtistId::new("artist-1"),
+                name: "Nova Fenwick".to_string(),
+            }))
+        );
+        assert!(
+            !actions(&album, false)
+                .iter()
+                .any(|action| matches!(action, MenuAction::BlockTrack(_))),
+            "an album menu blocks the artist, not one of its tracks"
+        );
+    }
+
+    #[test]
+    fn an_album_with_no_artist_name_offers_no_block_row() {
+        let album = MenuTarget::Album {
+            id: AlbumId::new("album-1"),
+            artist: None,
+            tracks: vec![track()],
+        };
+        assert!(
+            !actions(&album, false)
+                .iter()
+                .any(|action| matches!(action, MenuAction::BlockArtist(_))),
+            "a block entry with no name to show would be unreachable in settings"
         );
     }
 
