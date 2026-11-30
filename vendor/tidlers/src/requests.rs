@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use reqwest::{
     Method,
@@ -6,6 +7,33 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
+
+/// The client every [`RequestClient`] in this process uses, once one has been installed
+/// with [`set_http_client`]. Empty by default, which is what keeps the behaviour of a
+/// caller that never installs one identical to an unpatched build.
+static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+/// Installs the `reqwest::Client` this crate's HTTP requests go through.
+///
+/// Call it once, before the first `TidalClient`. Every `RequestClient` built afterwards
+/// clones this client instead of calling `reqwest::Client::new()`, so an application can
+/// decide the things a `reqwest::Client` decides — which root certificates are trusted,
+/// timeouts, proxies, default headers — for the TIDAL API as well as for its own requests.
+///
+/// **The first call wins.** A later call changes nothing and hands its `client` back as
+/// `Err(client)`, so a caller can tell "mine is in use" from "someone else's is" without
+/// a panic and without a silent swap under a client that is already in flight.
+pub fn set_http_client(client: reqwest::Client) -> Result<(), reqwest::Client> {
+    HTTP_CLIENT.set(client)
+}
+
+/// The installed client, or a fresh default one exactly as before.
+fn http_client() -> reqwest::Client {
+    HTTP_CLIENT
+        .get()
+        .cloned()
+        .unwrap_or_else(reqwest::Client::new)
+}
 
 /// HTTP client wrapper for making API requests
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -113,7 +141,7 @@ impl RequestClient {
 
     /// Creates a new RequestClient with the specified base URL
     pub(crate) fn new(base_url: String) -> RequestClient {
-        let client = reqwest::Client::new();
+        let client = http_client();
         RequestClient {
             base_url,
             client,

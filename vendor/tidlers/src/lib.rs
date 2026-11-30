@@ -55,6 +55,7 @@ pub use client::models::responses;
 // Re-export main types for convenience
 pub use client::TidalClient;
 pub use error::TidalError;
+pub use requests::set_http_client;
 pub use session::TidalSession;
 
 // pub fn add(left: u64, right: u64) -> u64 {
