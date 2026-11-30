@@ -7,6 +7,11 @@ import com.vanwaaij.dunlin.backend.rust.CoreErrors
 import com.vanwaaij.dunlin.backend.rust.CoreStatus
 import com.vanwaaij.dunlin.backend.rust.RustDiagnostics
 import com.vanwaaij.dunlin.domain.LoginStatus
+import com.vanwaaij.dunlin.images.ImageCounters
+import com.vanwaaij.dunlin.notify.NotificationAccess
+import com.vanwaaij.dunlin.notify.NotificationPermission
+import com.vanwaaij.dunlin.notify.SystemSettingsLinks
+import com.vanwaaij.dunlin.playback.PlaybackReport
 
 /**
  * What Settings > Diagnostics shows, and what the "Copy diagnostics" button puts on the
@@ -32,6 +37,17 @@ data class Diagnostics(
     val account: String,
     val lastError: String?,
     val audioSink: String,
+    /** The cover loader's counters; see `images/ImageCounters`. */
+    val covers: String = "no covers loaded yet",
+    /** `running / foreground`, `running / background` or `not running`. */
+    val service: String = "not running",
+    val controller: String = "not connected",
+    val notifications: String = "unknown",
+    val cpuLock: String = "not held",
+    val wifiLock: String = "not held",
+    val battery: String = "unknown",
+    /** Why playback last stopped, in the words of `playback/StopReason`. */
+    val lastStop: String? = null,
     val errors: List<String> = emptyList(),
 ) {
     /** One line per fact, then the error log: what gets copied to the clipboard. */
@@ -46,6 +62,14 @@ data class Diagnostics(
         appendLine("library load:  $library")
         appendLine("login:         $loginState $account".trimEnd())
         appendLine("audio sink:    $audioSink")
+        appendLine("covers:        $covers")
+        appendLine("service:       $service")
+        appendLine("controller:    $controller")
+        appendLine("notifications: $notifications")
+        appendLine("wake lock:     $cpuLock")
+        appendLine("wifi lock:     $wifiLock")
+        appendLine("battery:       $battery")
+        appendLine("last stop:     ${lastStop ?: "nothing has stopped yet"}")
         appendLine("last error:    ${lastError ?: "none"}")
         if (errors.isNotEmpty()) {
             appendLine("recent core errors (newest first, max ${CoreErrors.LIMIT}):")
@@ -61,6 +85,8 @@ data class Diagnostics(
             core: CoreStatus = CoreStatus.NotStarted,
             login: LoginStatus = LoginStatus.LoggedOut,
             library: String = "not loaded yet",
+            notifications: NotificationAccess = NotificationAccess.NotAsked,
+            batteryExempt: Boolean = false,
         ): Diagnostics = Diagnostics(
             requested = requested,
             active = active,
@@ -74,6 +100,14 @@ data class Diagnostics(
             account = login.account(),
             lastError = RustDiagnostics.lastError(),
             audioSink = AudioSinkReport.describe(),
+            covers = ImageCounters.describe(),
+            service = PlaybackReport.serviceLine(),
+            controller = PlaybackReport.controller,
+            notifications = NotificationPermission.describe(notifications),
+            cpuLock = PlaybackReport.cpuLock,
+            wifiLock = PlaybackReport.wifiLock,
+            battery = SystemSettingsLinks.describeBattery(batteryExempt),
+            lastStop = PlaybackReport.lastStop,
             errors = CoreErrors.recent(),
         )
 

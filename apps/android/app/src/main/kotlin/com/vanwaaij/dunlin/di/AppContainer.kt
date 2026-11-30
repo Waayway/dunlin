@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Stable
+import androidx.media3.common.util.UnstableApi
+import coil3.ImageLoader
 import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.audio.AndroidPcmOutput
 import com.vanwaaij.dunlin.backend.Backend
@@ -20,7 +22,13 @@ import com.vanwaaij.dunlin.backend.rust.RustCore
 import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.car.LogcatCarLog
 import com.vanwaaij.dunlin.domain.isSignedIn
+import com.vanwaaij.dunlin.images.CoverLoaders
+import com.vanwaaij.dunlin.notify.NotificationAccess
+import com.vanwaaij.dunlin.notify.NotificationAccessReader
+import com.vanwaaij.dunlin.notify.SystemSettingsLinks
 import com.vanwaaij.dunlin.perf.PerfTools
+import com.vanwaaij.dunlin.playback.Media3SessionConnector
+import com.vanwaaij.dunlin.playback.PlaybackLink
 import com.vanwaaij.dunlin.secrets.EncryptedFileSecrets
 import com.vanwaaij.dunlin.secrets.KeystoreCipher
 import java.io.File
@@ -54,6 +62,33 @@ class AppContainer private constructor(
     private val scope: CoroutineScope,
     /** Where the real core is: loading, ready or failed. [CoreStatus.NotStarted] on a fake. */
     val coreStatus: StateFlow<CoreStatus> = MutableStateFlow(CoreStatus.NotStarted),
+    /**
+     * The app's one cover `ImageLoader` (Coil), built by [CoverLoaders]. One per process,
+     * because a second one would mean a second memory cache competing for the same heap and
+     * a second LRU over the same directory.
+     *
+     * Null in `forTesting`: a JVM test and a `@Preview` have no `Context` to build a loader
+     * from, and `LocalCoverLoader` treats null as "draw the placeholder", which is exactly
+     * what those two want.
+     */
+    val covers: ImageLoader? = null,
+    /**
+     * Keeps `PlaybackService` running and a `MediaController` connected while playback is
+     * active — the whole answer to "it stops a few seconds after I switch apps". Null in
+     * `forTesting`, which has no `Context` to start a service with.
+     */
+    val playbackLink: PlaybackLink? = null,
+    /**
+     * The notification-permission state and the battery-optimisation state, read *fresh*
+     * every time Diagnostics is drawn rather than cached: the user can grant, revoke or
+     * exempt in the system settings while the app is running, and a line that remembers a
+     * decision the user has since changed is worse than no line.
+     *
+     * Lambdas and not values for that reason, and lambdas rather than a `Context` field so
+     * that `forTesting` needs neither.
+     */
+    private val notifications: () -> NotificationAccess = { NotificationAccess.NotAsked },
+    private val batteryExempt: () -> Boolean = { false },
 ) {
 
     /**
@@ -68,6 +103,8 @@ class AppContainer private constructor(
         core = coreStatus.value,
         login = backend.loginStatus(),
         library = libraryLoad,
+        notifications = notifications(),
+        batteryExempt = batteryExempt(),
     )
 
     /** What the last `library()` call answered; the one fact Diagnostics cannot read. */
@@ -122,6 +159,8 @@ class AppContainer private constructor(
         scope.launch {
             settings.state.collect { backend.setAllowAiTracks(it.allowAiTracks) }
         }
+        // ...and start watching for the first play, which is what starts the media service.
+        playbackLink?.start()
     }
 
     /**
@@ -237,6 +276,13 @@ class AppContainer private constructor(
                 instance ?: build(application).also { instance = it }
             }
 
+        /**
+         * `@OptIn(UnstableApi)`: the only Media3 surface the container touches is
+         * [Media3SessionConnector], whose `@UnstableApi` comes from `MediaController` and
+         * `SessionToken`. The alternative is marking the whole container unstable, which
+         * would spread the marker across every screen that takes one.
+         */
+        @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
         private fun build(application: Application): AppContainer {
             val settings = SettingsStore(
                 application.getSharedPreferences("dunlin-settings", Context.MODE_PRIVATE),
@@ -261,6 +307,16 @@ class AppContainer private constructor(
                 ),
                 scope = scope,
                 coreStatus = factory.status,
+                covers = CoverLoaders.build(application),
+                playbackLink = PlaybackLink(
+                    connector = Media3SessionConnector(application),
+                    scope = scope,
+                    playerState = backend.playerState,
+                ),
+                notifications = {
+                    NotificationAccessReader.read(application, settings.current.notificationDenied)
+                },
+                batteryExempt = { SystemSettingsLinks.ignoringBatteryOptimisations(application) },
             ).also { if (active == BackendChoice.Rust) it.probeLibrary() }
         }
 

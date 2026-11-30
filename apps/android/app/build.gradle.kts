@@ -256,7 +256,17 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.media3.session)
+    // media3-session depends on media3-datasource at *runtime* scope only, so
+    // DataSourceBitmapLoader is in the APK but not on the compile classpath. This phase
+    // names `BitmapLoader` (images/CoilBitmapLoader.kt) and therefore asks for it.
+    implementation(libs.androidx.media3.datasource)
     implementation(libs.androidx.metrics.performance)
+
+    // Cover art. One ImageLoader per process, built in di/AppContainer; OkHttp is the
+    // network layer and carries images/CoverHostInterceptor (https + resources.tidal.com).
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.okhttp)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.runtime)

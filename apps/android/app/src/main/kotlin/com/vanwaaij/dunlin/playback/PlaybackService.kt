@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.vanwaaij.dunlin.MainActivity
@@ -14,6 +17,7 @@ import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.images.CoilBitmapLoader
 import com.vanwaaij.dunlin.resume.ResumeLogEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +62,8 @@ class PlaybackService : MediaLibraryService() {
     private var androidAutoConnected = false
     private var volumeBeforeDuck: Float? = null
     private var idleStop: Job? = null
+    private var wakeLocks: PlaybackWakeLocks? = null
+    private var renewal: Job? = null
     private lateinit var log: CarLog
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -68,7 +74,10 @@ class PlaybackService : MediaLibraryService() {
                 outputIsAutomotiveBus = environment?.outputIsAutomotiveBus() == true,
             )
             log.log("becoming noisy: ${if (pause) "pausing" else "car output, keeping playing"}")
-            if (pause) player?.pause()
+            if (pause) {
+                PlaybackReport.stopped(StopReason.OutputDisconnected)
+                player?.pause()
+            }
         }
     }
 
@@ -77,6 +86,14 @@ class PlaybackService : MediaLibraryService() {
         val container = AppContainer.from(application)
         val car = container.car
         log = car.log
+        PlaybackReport.service = "running"
+        ServiceLog.info("service: created")
+        setListener(serviceListener)
+        wakeLocks = PlaybackWakeLocks(
+            cpu = AndroidWakeLocks.cpuLock(this),
+            wifi = AndroidWakeLocks.wifiLock(this),
+            log = ServiceLog::info,
+        )
 
         val dunlinPlayer = DunlinPlayer(
             backend = container.backend,
@@ -109,9 +126,31 @@ class PlaybackService : MediaLibraryService() {
             log = log,
         )
 
-        session = MediaLibrarySession.Builder(this, dunlinPlayer, callback)
+        val built = MediaLibrarySession.Builder(this, dunlinPlayer, callback)
             .setSessionActivity(sessionActivity())
+            .apply {
+                // One cache for covers: the notification, the lock screen and the car read
+                // their artwork through the same Coil loader every screen uses, rather than
+                // through Media3's own DataSourceBitmapLoader fetching it a second time.
+                container.covers?.let { loader ->
+                    setBitmapLoader(
+                        CacheBitmapLoader(
+                            CoilBitmapLoader(loader = loader, scope = scope, context = this@PlaybackService),
+                        ),
+                    )
+                }
+            }
             .build()
+        session = built
+
+        // `addSession` ourselves, in onCreate, rather than letting the first connecting
+        // controller do it. It is what makes Media3's MediaNotificationManager build its
+        // own internal controller for the session straight away — and that controller is
+        // what `shouldRunInForeground` reads before calling `startForeground`. Doing it
+        // here is the shortest path from "the service was started" to "the service is
+        // foreground", which is the window `startForegroundService` gives us five seconds
+        // to close.
+        addSession(built)
 
         // The session starts out showing the stored queue, paused. Reading the store is a
         // file read on the IO dispatcher; the player shows IDLE for those few milliseconds.
@@ -122,11 +161,83 @@ class PlaybackService : MediaLibraryService() {
 
         registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
 
-        // Stop the service when it has nothing to do. The player's own state is the only
-        // honest signal, so it is the one we watch.
+        // Stop the service when it has nothing to do, and keep the CPU and the radio awake
+        // while it has. The player's own state is the only honest signal, so it is the one
+        // we watch.
         scope.launch {
-            container.backend.playerState.collect { state -> watchForIdle(state) }
+            container.backend.playerState.collect { state ->
+                watchForIdle(state)
+                watchWakeLocks(state)
+            }
         }
+        renewal = scope.launch {
+            while (true) {
+                delay(PlaybackWakeLocks.RENEW_MS)
+                wakeLocks?.renew()
+            }
+        }
+    }
+
+    /**
+     * The locks follow the same [SessionNeed] the controller link does, so there is one
+     * answer to "is this playing?" in the process and not two that can disagree.
+     *
+     * `onWifi` is re-read on every transition rather than cached: a phone that walks out of
+     * the house swaps Wi-Fi for mobile data mid-track, and a Wi-Fi lock held over mobile
+     * data is a lock held for nothing.
+     */
+    private fun watchWakeLocks(state: PlayerState) {
+        val locks = wakeLocks ?: return
+        val need = ServiceDecisions.needFor(state)
+        if (ServiceDecisions.holdsWakeLocks(need)) {
+            locks.onPlaying(onWifi = AndroidWakeLocks.onWifi(this))
+        } else {
+            locks.onStopped(stopReasonFor(state))
+        }
+        PlaybackReport.cpuLock = locks.describeCpu()
+        PlaybackReport.wifiLock = locks.describeWifi()
+    }
+
+    /**
+     * Media3's own foreground decision, as it is taken. This override exists to *record* it
+     * — `super` does the work — because it is the only honest source for the Diagnostics
+     * line `service: running / foreground`: `MediaNotificationManager` keeps
+     * `startedInForeground` to itself, and guessing from the player's state would report a
+     * foreground service the system may have refused to start.
+     */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        PlaybackReport.startedForeground = startInForegroundRequired
+        ServiceLog.info(
+            "service: notification updated, foreground=$startInForegroundRequired",
+        )
+        super.onUpdateNotification(session, startInForegroundRequired)
+    }
+
+    /**
+     * Android refused the foreground start (API 31+, `ForegroundServiceStartNotAllowed`).
+     *
+     * Media3 catches that exception in `onUpdateNotificationInternal` and reports it to
+     * `MediaSessionService.Listener` — it is not an overridable method on the service, so
+     * this is a listener, registered in [onCreate]. Without it the refusal is a library log
+     * line under Media3's own tag that nobody greps; with it, the one tag the owner is told
+     * to send carries the answer to "why did it go quiet in my pocket".
+     */
+    private val serviceListener = object : Listener {
+        @RequiresApi(Build.VERSION_CODES.S)
+        override fun onForegroundServiceStartNotAllowedException() {
+            PlaybackReport.startedForeground = false
+            ServiceLog.warn(
+                "service: the system refused a foreground start — the notification will " +
+                    "not appear and playback may be frozen in the background",
+            )
+        }
+    }
+
+    /** Why playback is not running, as far as the state can say. */
+    private fun stopReasonFor(state: PlayerState): StopReason = when {
+        state.error != null -> StopReason.CoreError
+        state.current == null -> StopReason.QueueFinished
+        else -> StopReason.UserPaused
     }
 
     /**
@@ -158,6 +269,10 @@ class PlaybackService : MediaLibraryService() {
         idleStop = scope.launch {
             delay(IDLE_STOP_MS)
             log.log("service: idle for ${IDLE_STOP_MS / 60_000} minutes with nothing queued, stopping")
+            PlaybackReport.stopped(
+                StopReason.IdleTimeout,
+                "${IDLE_STOP_MS / 60_000} minutes",
+            )
             stopSelf()
         }
     }
@@ -184,6 +299,15 @@ class PlaybackService : MediaLibraryService() {
         val car = AppContainer.from(application).car
         car.recorder.flush("service destroyed")
         car.environment.current = PlaybackEnvironment.Permissive
+        PlaybackReport.stopped(StopReason.ServiceDestroyed)
+        PlaybackReport.service = "not running"
+        PlaybackReport.startedForeground = false
+        renewal?.cancel()
+        renewal = null
+        wakeLocks?.onDestroy()
+        wakeLocks = null
+        PlaybackReport.cpuLock = "not held"
+        PlaybackReport.wifiLock = "not held"
         unregisterReceiver(noisyReceiver)
         environment?.abandonAudioFocus()
         session?.release()

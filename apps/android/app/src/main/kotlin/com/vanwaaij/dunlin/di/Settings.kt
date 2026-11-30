@@ -43,4 +43,9 @@ data class Settings(
      * [com.vanwaaij.dunlin.resume.ResumePolicy].
      */
     val resume: ResumeSettings = ResumeSettings(),
+    /**
+     * Whether the POST_NOTIFICATIONS dialog was shown and refused. Remembered so the app
+     * never asks twice: see `notify/NotificationPermission`.
+     */
+    val notificationDenied: Boolean = false,
 )

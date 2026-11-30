@@ -50,6 +50,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
 
     fun setResumeFadeSeconds(seconds: Int) = write(current.copy(resume = current.resume.copy(fadeSeconds = seconds)))
 
+    /** Remembers that the notification permission was refused; never un-set by the app. */
+    fun setNotificationDenied(denied: Boolean) = write(current.copy(notificationDenied = denied))
+
     private fun write(settings: Settings) {
         prefs.edit()
             .putBoolean(KEY_ALLOW_AI, settings.allowAiTracks)
@@ -62,6 +65,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putString(KEY_RESUME_PLAYLIST, settings.resume.playlistId)
             .putInt(KEY_RESUME_WINDOW, settings.resume.withinHours)
             .putInt(KEY_RESUME_FADE, settings.resume.fadeSeconds)
+            .putBoolean(KEY_NOTIFICATION_DENIED, settings.notificationDenied)
             .apply()
         _state.value = settings
     }
@@ -93,6 +97,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
                 withinHours = prefs.getInt(KEY_RESUME_WINDOW, defaults.resume.withinHours),
                 fadeSeconds = prefs.getInt(KEY_RESUME_FADE, defaults.resume.fadeSeconds),
             ),
+            notificationDenied = prefs.getBoolean(KEY_NOTIFICATION_DENIED, defaults.notificationDenied),
         )
     }
 
@@ -107,5 +112,6 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_RESUME_PLAYLIST = "resume_playlist_id"
         const val KEY_RESUME_WINDOW = "resume_within_hours"
         const val KEY_RESUME_FADE = "resume_fade_seconds"
+        const val KEY_NOTIFICATION_DENIED = "notification_permission_denied"
     }
 }
