@@ -224,13 +224,14 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         background: bridge,
         resolver,
         images,
-        lyrics: Arc::new(tidal_api::TidalLyrics::new(handle)),
+        lyrics: Arc::new(tidal_api::TidalLyrics::new(handle.clone())),
         history: real_history(),
         player_settings: engine_player,
         devices: Arc::new(playback::CpalDevices),
         // Replaced in `main` once the integrations have started: they need the player,
         // which is built right here.
         integrations: Arc::new(app_core::NoIntegrations),
+        radio: Arc::new(tidal_api::TidalRadio::new(handle)),
         filter,
     }
 }

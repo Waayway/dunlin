@@ -339,6 +339,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-radio"
+version = "0.0.0"
+dependencies = [
+ "app-core",
+]
+
+[[package]]
 name = "app-settings"
 version = "0.0.0"
 dependencies = [
@@ -371,6 +378,7 @@ dependencies = [
  "app-core",
  "app-fakes",
  "app-queue",
+ "app-radio",
  "app-settings",
  "futures-channel",
  "futures-util",

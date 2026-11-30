@@ -48,6 +48,7 @@ mod tests {
         state.set(CatalogFilter {
             blocked: BlockList::new([ArtistId::new("a1")], []),
             prefer_clean: true,
+            ..CatalogFilter::default()
         });
         let current = state.current();
         assert!(current.prefer_clean);

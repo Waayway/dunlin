@@ -32,11 +32,14 @@ use crate::settings::Settings;
 ///   ([`TrackSorts`](crate::TrackSorts)). Nothing was stored before it, so an older
 ///   file gets the empty map from `#[serde(default)]` and every list opens in its own
 ///   order: no `upgrade_5_to_6`, only the version bump.
-/// - **7** — today: `blocked_artists`, `blocked_tracks`, `prefer_clean` and
+/// - **7** — `blocked_artists`, `blocked_tracks`, `prefer_clean` and
 ///   `keep_awake` exist (the block list and the two playback opinions that go with it).
 ///   Again purely additive — an older file gets two empty lists, `prefer_clean: false`
 ///   and `keep_awake: true` from `Default` — so there is no `upgrade_6_to_7`.
-pub const CURRENT_VERSION: u32 = 7;
+/// - **8** — today: `allow_ai_tracks` exists (D4's AI filter). Additive as well, and the
+///   default an older file gets from `Default` (`false`, AI tracks kept out of playback)
+///   is the behaviour the owner asked for, so there is no `upgrade_7_to_8` either.
+pub const CURRENT_VERSION: u32 = 8;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///

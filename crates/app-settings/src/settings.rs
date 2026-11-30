@@ -69,6 +69,11 @@ pub struct Settings {
     pub blocked_tracks: Vec<BlockedTrack>,
     /// Pick the clean edition of a track or album when TIDAL returns both.
     pub prefer_clean: bool,
+    /// May TIDAL's AI-labelled tracks play? Off out of the box (D4 and the owner's
+    /// answer of 2026-11-29): they are kept out of playback — radio stations today —
+    /// while search still lists them with their AI badge, which is the point of the
+    /// decision. Nothing can detect an *untagged* AI track.
+    pub allow_ai_tracks: bool,
     /// Ask the desktop not to blank the screen or suspend while something is playing.
     pub keep_awake: bool,
 
@@ -101,6 +106,7 @@ impl Default for Settings {
             blocked_artists: Vec::new(),
             blocked_tracks: Vec::new(),
             prefer_clean: false,
+            allow_ai_tracks: false,
             keep_awake: true,
             integrations: IntegrationsConfig::default(),
         }
@@ -173,6 +179,7 @@ impl Settings {
                 self.blocked_tracks.iter().map(|entry| entry.id.clone()),
             ),
             prefer_clean: self.prefer_clean,
+            allow_ai: self.allow_ai_tracks,
         }
     }
 
@@ -221,6 +228,10 @@ mod tests {
         assert!(settings.blocked_artists.is_empty());
         assert!(settings.blocked_tracks.is_empty());
         assert!(!settings.prefer_clean, "nothing is hidden out of the box");
+        assert!(
+            !settings.allow_ai_tracks,
+            "the AI filter is on out of the box: AI tracks do not play (D4)"
+        );
         assert!(
             settings.keep_awake,
             "a playing album should not be interrupted by the screen locker"

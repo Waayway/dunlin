@@ -6,6 +6,7 @@ mod library;
 mod lyrics;
 mod mapping;
 mod playback;
+mod radio;
 mod session;
 
 pub use browser_opener::{BrowserOpener, SystemBrowserOpener};
@@ -15,4 +16,5 @@ pub use error::TidalApiError;
 pub use library::TidalLibrary;
 pub use lyrics::TidalLyrics;
 pub use playback::{TidalPlayReporter, TidalStreamResolver};
+pub use radio::TidalRadio;
 pub use session::TidalSession;

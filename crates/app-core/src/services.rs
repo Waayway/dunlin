@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use crate::{
     AudioDevices, BackgroundRuntime, Catalog, FilterState, ImageLoader, IntegrationsControl,
-    Library, LyricsProvider, PlayHistory, Player, PlayerSettings, Session, StreamResolver,
+    Library, LyricsProvider, PlayHistory, Player, PlayerSettings, RadioSource, Session,
+    StreamResolver,
 };
 
 /// Every service the UI needs, as trait objects so `app-ui` never depends on a concrete
@@ -29,6 +30,9 @@ pub struct Services {
     /// The desktop integrations: their status, and the token/authorisation actions the
     /// settings page offers. `NoIntegrations` when none are running.
     pub integrations: Arc<dyn IntegrationsControl>,
+    /// Radio **candidates** (TIDAL's radio/mix endpoints). The seeding and the ranking
+    /// are `app-radio`'s, so this stays a one-method trait.
+    pub radio: Arc<dyn RadioSource>,
     /// The live block list and "prefer clean" choice. The same object `catalog` is
     /// wrapped with (`FilteredCatalog`), so pushing a new filter here changes what every
     /// later catalog call returns — which is how the settings page applies a block

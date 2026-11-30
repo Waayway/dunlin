@@ -1,27 +1,72 @@
 use crate::clean_version::{prefer_clean_albums, prefer_clean_tracks};
 use crate::{Album, Artist, BlockList, HomeItem, HomeSection, Track};
 
-/// What the catalog is allowed to hand to the rest of the app: the block list plus the
-/// "prefer clean album versions" choice.
+/// What the catalog is allowed to hand to the rest of the app: the block list, the
+/// "prefer clean album versions" choice and whether AI-generated tracks may play (D4).
 ///
 /// Pure, cheap to clone and holds no services, so it can be read on any thread and
 /// applied wherever a list of tracks appears — `FilteredCatalog` does it for every
 /// catalog call, and the queue/radio work can apply the same object to candidates that
 /// never came from `Catalog` at all.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// Two levels, deliberately: [`Self::tracks`] is the **list** filter every catalog call
+/// goes through, and [`Self::playable`] adds the AI rule for anything about to be
+/// *played* (radio candidates today). D4 is explicit that search must keep showing AI
+/// tracks — with their badge — so the AI rule cannot live in the list filter.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogFilter {
     pub blocked: BlockList,
     pub prefer_clean: bool,
+    /// May AI-generated tracks (TIDAL's own `track.ai` label) be played? `false` hides
+    /// them from playback — the out-of-the-box choice (D4, owner's answer of
+    /// 2026-11-29).
+    pub allow_ai: bool,
+}
+
+impl Default for CatalogFilter {
+    /// Nothing blocked, both editions kept, AI tracks allowed: the *filter's* neutral
+    /// state, so a caller that builds one by hand (a test, a fake) filters nothing. The
+    /// app's own default comes from `Settings`, where `allow_ai_tracks` starts off.
+    fn default() -> Self {
+        Self {
+            blocked: BlockList::default(),
+            prefer_clean: false,
+            allow_ai: true,
+        }
+    }
 }
 
 impl CatalogFilter {
-    /// True when this filter would change nothing, so a caller can skip the work.
+    /// True when this filter would change no **list**, so a caller can skip the work.
+    /// The AI rule is not part of this: it applies to playback ([`Self::playable`]), not
+    /// to what a page shows.
     pub fn is_pass_through(&self) -> bool {
         self.blocked.is_empty() && !self.prefer_clean
     }
 
     pub fn allows_track(&self, track: &Track) -> bool {
         self.blocked.allows_track(track)
+    }
+
+    /// True when this track may be *played*: not blocked, and not an AI-generated track
+    /// while AI tracks are off.
+    pub fn allows_playing(&self, track: &Track) -> bool {
+        self.allows_track(track) && (self.allow_ai || !track.ai)
+    }
+
+    /// [`Self::tracks`] for tracks about to be played rather than listed: the same
+    /// blocked/clean rules, with AI-generated tracks dropped unless they are allowed.
+    /// What `app-radio` applies to every candidate.
+    pub fn playable(&self, tracks: Vec<Track>) -> Vec<Track> {
+        let kept: Vec<Track> = tracks
+            .into_iter()
+            .filter(|track| self.allows_playing(track))
+            .collect();
+        if self.prefer_clean {
+            prefer_clean_tracks(kept)
+        } else {
+            kept
+        }
     }
 
     /// Blocked tracks out first, then the clean edition chosen among what is left — in
@@ -94,7 +139,7 @@ mod tests {
                 artists.iter().map(|id| ArtistId::new(*id)),
                 tracks.iter().map(|id| TrackId::new(*id)),
             ),
-            prefer_clean: false,
+            ..CatalogFilter::default()
         }
     }
 
@@ -137,6 +182,7 @@ mod tests {
         let filter = CatalogFilter {
             blocked: BlockList::new([], [TrackId::new("t-clean")]),
             prefer_clean: true,
+            ..CatalogFilter::default()
         };
         let kept = filter.tracks(vec![
             track("t-clean", "Sea Fog", "a1", false),
@@ -167,6 +213,48 @@ mod tests {
                 .artists(vec![artist("a2", "Dustbowl Radio")])
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn ai_tracks_are_listed_but_not_playable_while_ai_is_off() {
+        let filter = CatalogFilter {
+            allow_ai: false,
+            ..CatalogFilter::default()
+        };
+        let mut ai = track("t-ai", "Machine Dream", "a1", false);
+        ai.ai = true;
+        let human = track("t2", "Sea Fog", "a1", false);
+        let both = vec![ai.clone(), human.clone()];
+
+        assert_eq!(
+            filter.tracks(both.clone()),
+            both,
+            "a list (search included) still shows the AI track, with its badge"
+        );
+        assert_eq!(
+            filter.playable(both.clone()),
+            vec![human],
+            "playback does not get it"
+        );
+        assert!(!filter.allows_playing(&ai));
+    }
+
+    #[test]
+    fn allowing_ai_makes_ai_tracks_playable_again() {
+        let filter = CatalogFilter::default();
+        let mut ai = track("t-ai", "Machine Dream", "a1", false);
+        ai.ai = true;
+        assert!(filter.allow_ai, "the filter's own default allows them");
+        assert!(filter.allows_playing(&ai));
+        assert_eq!(filter.playable(vec![ai.clone()]), vec![ai]);
+    }
+
+    #[test]
+    fn a_blocked_ai_track_is_unplayable_either_way() {
+        let filter = blocking(&[], &["t-ai"]);
+        let mut ai = track("t-ai", "Machine Dream", "a1", false);
+        ai.ai = true;
+        assert!(filter.playable(vec![ai]).is_empty());
     }
 
     #[test]

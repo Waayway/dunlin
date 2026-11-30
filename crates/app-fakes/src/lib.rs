@@ -9,6 +9,7 @@ mod lyrics;
 mod play_reporter;
 mod player;
 mod player_settings;
+mod radio;
 mod runtime;
 mod session;
 mod sim;
@@ -30,6 +31,7 @@ pub use lyrics::FakeLyrics;
 pub use play_reporter::NoopPlayReporter;
 pub use player::{FakePlayer, PlayerSim};
 pub use player_settings::{AppliedSettings, FakeDevices, FakePlayerSettings};
+pub use radio::FakeRadio;
 pub use runtime::ImmediateRuntime;
 pub use session::FakeSession;
 pub use sim::Sim;
@@ -77,6 +79,7 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         player_settings: Arc::new(FakePlayerSettings::new()),
         devices: Arc::new(FakeDevices::new()),
         integrations: Arc::new(FakeIntegrations::default()),
+        radio: Arc::new(FakeRadio::with_sim(sim)),
         filter,
     }
 }
