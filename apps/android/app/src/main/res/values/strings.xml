@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- English only (decision D8). Dunlin is an unofficial client: no TIDAL name or logo. -->
+    <string name="app_name">Dunlin</string>
+</resources>
