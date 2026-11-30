@@ -7,6 +7,7 @@ import com.vanwaaij.dunlin.backend.valueOrNull
 import com.vanwaaij.dunlin.di.CarDeps
 import com.vanwaaij.dunlin.di.SettingsStore
 import com.vanwaaij.dunlin.domain.Playlist
+import com.vanwaaij.dunlin.domain.isSignedIn
 import com.vanwaaij.dunlin.resume.ResumeChoice
 import com.vanwaaij.dunlin.resume.ResumeLogEntry
 import com.vanwaaij.dunlin.resume.ResumeSession
@@ -25,6 +26,8 @@ data class CarSettingsState(
     val log: List<ResumeLogEntry> = emptyList(),
     /** For the "A playlist I choose" picker. */
     val playlists: List<Playlist> = emptyList(),
+    /** False makes the "Will resume" line say to sign in; nothing can be played without one. */
+    val signedIn: Boolean = true,
 )
 
 /**
@@ -41,7 +44,9 @@ class CarSettingsViewModel(
 
     private val stored = MutableStateFlow<Pair<ResumeSession?, Long>>(null to 0L)
 
-    private val _state = MutableStateFlow(CarSettingsState(resume = store.current.resume))
+    private val _state = MutableStateFlow(
+        CarSettingsState(resume = store.current.resume, signedIn = backend.loginStatus().isSignedIn),
+    )
 
     val state: StateFlow<CarSettingsState> = _state.asStateFlow()
 
@@ -70,6 +75,9 @@ class CarSettingsViewModel(
         viewModelScope.launch {
             val session = car.controller.storedSession()
             stored.value = session to (session?.let { clock() - it.lastPlayedAtEpochMs } ?: 0L)
+            // Re-read on the same pass: a sign-out happens while this screen is in the back
+            // stack, and the line it drives would otherwise still promise a resume.
+            _state.value = _state.value.copy(signedIn = backend.loginStatus().isSignedIn)
         }
     }
 

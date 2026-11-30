@@ -47,6 +47,7 @@ class ResumePolicyTest {
         history: ResumeTrack? = null,
         historyAt: Long = 0,
         hasFavorites: Boolean = true,
+        signedIn: Boolean = true,
     ) = ResumeInputs(
         settings = settings,
         stored = session,
@@ -57,7 +58,38 @@ class ResumePolicyTest {
         history = history,
         historyAtEpochMs = historyAt,
         hasFavorites = hasFavorites,
+        signedIn = signedIn,
     )
+
+    @Test
+    fun `a signed-out app resumes nothing and says to sign in`() {
+        val decision = ResumePolicy.decide(inputs(signedIn = false))
+        assertTrue(decision is ResumeDecision.RestorePaused)
+        val paused = decision as ResumeDecision.RestorePaused
+        // null target: there is nothing to put in front of the user, which is what makes
+        // the explanatory notification appear instead of a dead media session.
+        assertNull(paused.target)
+        assertEquals(ResumePolicy.NOT_SIGNED_IN, paused.reason)
+    }
+
+    @Test
+    fun `being signed out beats a stored session, focus and the window`() {
+        // Rule 0 is first on purpose: with no account there is no stream for any track, so
+        // none of the later rules can make playing the right answer.
+        listOf(
+            inputs(signedIn = false, session = stored(playedAt = now)),
+            inputs(signedIn = false, session = null),
+            inputs(signedIn = false, focus = false),
+            inputs(signedIn = false, inCall = true),
+            inputs(signedIn = false, forPlayback = false),
+            inputs(signedIn = false, session = stored(playedAt = now - 100 * hour)),
+            inputs(signedIn = false, history = track("h1"), historyAt = now, session = null),
+        ).forEach { input ->
+            val decision = ResumePolicy.decide(input)
+            assertEquals(ResumePolicy.NOT_SIGNED_IN, decision.reason)
+            assertTrue(decision is ResumeDecision.RestorePaused)
+        }
+    }
 
     @Test
     fun `resume where I left off plays the stored session`() {

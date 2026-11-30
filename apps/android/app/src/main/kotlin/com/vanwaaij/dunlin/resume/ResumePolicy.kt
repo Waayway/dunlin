@@ -17,6 +17,12 @@ data class ResumeInputs(
     val historyAtEpochMs: Long = 0,
     /** True when the user's favourites list is non-empty, for the shuffle fallback. */
     val hasFavorites: Boolean = true,
+    /**
+     * False while nobody is signed in. Nothing can be resumed without an account — not
+     * even the stored queue, whose stream URLs need a session — so this is checked before
+     * anything else, including before audio focus is asked for.
+     */
+    val signedIn: Boolean = true,
 )
 
 /**
@@ -28,6 +34,7 @@ data class ResumeInputs(
  *
  * | # | condition | decision |
  * |---|---|---|
+ * | 0 | nobody is signed in | RestorePaused(null) — "Nothing to resume: sign in" |
  * | 1 | the request is only for the resumption notification (`forPlayback == false`) | RestorePaused, or Nothing when nothing is stored |
  * | 2 | a phone call is active | RestorePaused |
  * | 3 | audio focus cannot be taken | RestorePaused |
@@ -46,6 +53,10 @@ object ResumePolicy {
     fun decide(inputs: ResumeInputs): ResumeDecision {
         val stored = inputs.stored
         val storedTarget = stored?.let { ResumeTarget.StoredSession(it) }
+
+        // Before everything, including audio focus: a signed-out app has no stream for any
+        // track, so taking focus from whatever is playing would silence the car for nothing.
+        if (!inputs.signedIn) return ResumeDecision.RestorePaused(null, NOT_SIGNED_IN)
 
         if (!inputs.forPlayback) {
             return if (storedTarget == null) {
@@ -177,6 +188,12 @@ object ResumePolicy {
 
     /** The notification text for the "nothing to resume yet" case. */
     const val NOTHING_STORED = "Nothing to resume yet: pick something to play"
+
+    /**
+     * The same, for a signed-out app. Said in the notification, in the resume log and on
+     * the Settings line, so the three places cannot disagree about why the car is silent.
+     */
+    const val NOT_SIGNED_IN = "Nothing to resume: sign in"
 
     private const val HOUR_MS = 3_600_000L
 

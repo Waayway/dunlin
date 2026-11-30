@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.di
 
 import android.content.SharedPreferences
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeChoice
 import com.vanwaaij.dunlin.resume.ResumeSettings
@@ -38,6 +39,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
      */
     fun setBackendChoice(choice: BackendChoice) = write(current.copy(backend = choice))
 
+    /** Debug and staging only; [AppContainer] pushes it into the Kotlin fake immediately. */
+    fun setLoginScenario(scenario: LoginScenario) = write(current.copy(loginScenario = scenario))
+
     fun setResumeChoice(choice: ResumeChoice) = write(current.copy(resume = current.resume.copy(choice = choice)))
 
     fun setResumePlaylistId(id: String) = write(current.copy(resume = current.resume.copy(playlistId = id)))
@@ -53,6 +57,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putString(KEY_THEME, settings.theme.name)
             .putBoolean(KEY_FRAME_STATS, settings.showFrameStats)
             .putString(KEY_BACKEND, settings.backend.id)
+            .putString(KEY_LOGIN_SCENARIO, settings.loginScenario.id)
             .putString(KEY_RESUME_CHOICE, settings.resume.choice.name)
             .putString(KEY_RESUME_PLAYLIST, settings.resume.playlistId)
             .putInt(KEY_RESUME_WINDOW, settings.resume.withinHours)
@@ -77,6 +82,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
                 ?: defaults.theme,
             showFrameStats = prefs.getBoolean(KEY_FRAME_STATS, defaults.showFrameStats),
             backend = BackendChoice.of(prefs.getString(KEY_BACKEND, null) ?: defaults.backend.id),
+            loginScenario = LoginScenario.of(
+                prefs.getString(KEY_LOGIN_SCENARIO, null) ?: defaults.loginScenario.id,
+            ),
             resume = ResumeSettings(
                 choice = prefs.getString(KEY_RESUME_CHOICE, null)
                     ?.let { name -> ResumeChoice.entries.firstOrNull { it.name == name } }
@@ -94,6 +102,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_THEME = "theme"
         const val KEY_FRAME_STATS = "show_frame_stats"
         const val KEY_BACKEND = "backend_choice"
+        const val KEY_LOGIN_SCENARIO = "login_scenario"
         const val KEY_RESUME_CHOICE = "resume_choice"
         const val KEY_RESUME_PLAYLIST = "resume_playlist_id"
         const val KEY_RESUME_WINDOW = "resume_within_hours"

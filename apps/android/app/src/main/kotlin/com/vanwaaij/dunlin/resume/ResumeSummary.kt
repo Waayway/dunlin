@@ -11,7 +11,14 @@ object ResumeSummary {
 
     const val NOTHING = "Nothing stored"
 
-    fun describe(session: ResumeSession?, ageMs: Long): String {
+    /**
+     * [signedIn] comes first and overrides a stored session on purpose: with no account
+     * the queue on disk cannot be played, so saying "Will resume: …" would be a promise
+     * the app cannot keep. The sentence is [ResumePolicy.NOT_SIGNED_IN], the same one the
+     * notification and the resume log use.
+     */
+    fun describe(session: ResumeSession?, ageMs: Long, signedIn: Boolean = true): String {
+        if (!signedIn) return ResumePolicy.NOT_SIGNED_IN
         val track = session?.current ?: return NOTHING
         val at = DurationFormat.clock(session.positionMs)
         return "Will resume: ${track.title} — ${track.artist} at $at, saved ${age(ageMs)} ago"

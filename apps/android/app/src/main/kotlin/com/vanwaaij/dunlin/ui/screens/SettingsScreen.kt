@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Diagnostics
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.domain.AiFilter
@@ -38,9 +39,13 @@ fun SettingsScreen(
     onOpenCarSettings: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    /** Who is signed in, or null; drives Settings > Account. */
+    signedInAs: String? = null,
+    onSignOut: () -> Unit = {},
     /** True only in a debug or staging build; see `perf/PerfTools.kt`. */
     showFrameStatsSwitch: Boolean = false,
     onBackendChange: (BackendChoice) -> Unit = {},
+    onLoginScenarioChange: (LoginScenario) -> Unit = {},
     diagnostics: Diagnostics = Diagnostics.of(BackendChoice.DEFAULT, BackendChoice.DEFAULT),
     onCopyDiagnostics: () -> Unit = {},
     onShowFrameStatsChange: (Boolean) -> Unit = {},
@@ -53,6 +58,10 @@ fun SettingsScreen(
             .padding(Dimens.gutter),
         verticalArrangement = Arrangement.spacedBy(Dimens.gap),
     ) {
+        AccountSection(user = signedInAs, onSignOut = onSignOut)
+
+        HorizontalDivider()
+
         SwitchRow(
             title = "Allow AI-generated tracks",
             body = if (settings.allowAiTracks) {
@@ -146,6 +155,31 @@ fun SettingsScreen(
                     )
                     Text(
                         text = choice.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Dimens.gapSmall),
+                    )
+                }
+            }
+
+            Text("Fake sign-in", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Only the Kotlin fake obeys this. It is how every state of the " +
+                    "sign-in screen can be looked at without a TIDAL account: picking a " +
+                    "scenario resets the fake's session immediately, so the app drops " +
+                    "straight to the login screen and plays the script.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LoginScenario.entries.forEach { scenario ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = settings.loginScenario == scenario,
+                        onClick = { onLoginScenarioChange(scenario) },
+                        label = { Text(scenario.label) },
+                    )
+                    Text(
+                        text = scenario.summary,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = Dimens.gapSmall),

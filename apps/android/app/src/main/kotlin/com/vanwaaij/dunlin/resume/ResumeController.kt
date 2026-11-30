@@ -6,6 +6,7 @@ import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.PlaySource
+import com.vanwaaij.dunlin.domain.isSignedIn
 import com.vanwaaij.dunlin.domain.PlaylistId
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
@@ -117,17 +118,20 @@ class ResumeController(
     private suspend fun decide(requestedBy: String, forPlayback: Boolean): Pair<ResumeDecision, ResumeSession?> {
         val current = settings()
         val stored = store.read()
+        val signedIn = backend.loginStatus().isSignedIn
         val inputs = ResumeInputs(
             settings = current,
             stored = stored,
             nowEpochMs = clock(),
-            // Only ask for focus when a request could actually start audio.
-            canTakeAudioFocus = !forPlayback || environment.requestAudioFocus(),
+            // Only ask for focus when a request could actually start audio — which a
+            // signed-out app never can, so it must not take focus off whatever is playing.
+            canTakeAudioFocus = !forPlayback || (signedIn && environment.requestAudioFocus()),
             inCall = environment.isInCall(),
             forPlayback = forPlayback,
             history = if (stored == null) historyTrack() else null,
             historyAtEpochMs = if (stored == null) historyAt() else 0,
             hasFavorites = if (needsFavorites(current)) favorites().isNotEmpty() else true,
+            signedIn = signedIn,
         )
         val decision = ResumePolicy.decide(inputs)
         resumeLog.record(

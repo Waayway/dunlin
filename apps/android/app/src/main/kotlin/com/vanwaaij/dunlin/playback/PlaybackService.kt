@@ -99,7 +99,7 @@ class PlaybackService : MediaLibraryService() {
             resume = car.controller,
             scope = scope,
             onRestorePaused = { stored -> dunlinPlayer.restore(stored) },
-            onNothingToResume = { ResumeNotification.showNothingToResume(this, log) },
+            onNothingToResume = { reason -> ResumeNotification.showNothingToResume(this, reason, log) },
             onAndroidAutoConnected = { connected -> androidAutoConnected = connected },
             log = log,
         )

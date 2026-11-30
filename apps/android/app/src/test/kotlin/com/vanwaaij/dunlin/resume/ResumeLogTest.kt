@@ -86,6 +86,13 @@ class ResumeLogTest {
             ResumeSummary.describe(session, ageMs = 14 * 60_000),
         )
         assertEquals(ResumeSummary.NOTHING, ResumeSummary.describe(null, 0))
+        // Signed out overrides a stored session: the queue on disk cannot be played
+        // without an account, so promising a resume would be a lie.
+        assertEquals(
+            ResumePolicy.NOT_SIGNED_IN,
+            ResumeSummary.describe(session, ageMs = 14 * 60_000, signedIn = false),
+        )
+        assertEquals(ResumePolicy.NOT_SIGNED_IN, ResumeSummary.describe(null, 0, signedIn = false))
     }
 
     @Test

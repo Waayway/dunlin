@@ -25,7 +25,15 @@ object ResumeNotification {
     private const val CHANNEL_ID = "dunlin-resume"
     private const val NOTIFICATION_ID = 4201
 
-    fun showNothingToResume(context: Context, log: CarLog = CarLog.None) {
+    /**
+     * [text] is the policy's own reason, so "nothing stored yet" and "sign in first" reach
+     * the notification shade as different sentences rather than as one vague one.
+     */
+    fun showNothingToResume(
+        context: Context,
+        text: String = ResumePolicy.NOTHING_STORED,
+        log: CarLog = CarLog.None,
+    ) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Resume", NotificationManager.IMPORTANCE_LOW).apply {
@@ -41,11 +49,11 @@ object ResumeNotification {
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Dunlin")
-            .setContentText(ResumePolicy.NOTHING_STORED)
+            .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
         manager.notify(NOTIFICATION_ID, notification)
-        log.log("notification: ${ResumePolicy.NOTHING_STORED}")
+        log.log("notification: $text")
     }
 }

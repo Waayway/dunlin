@@ -1,19 +1,28 @@
 package com.vanwaaij.dunlin.ui.screens
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.di.SettingsStore
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Settings. The store pushes the change to the backend's AI filter (see
  * [com.vanwaaij.dunlin.di.AppContainer]), so flipping the switch re-filters Home and the
  * queue without the screen knowing about the backend.
  */
-class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
+class SettingsViewModel(
+    private val store: SettingsStore,
+    /** [com.vanwaaij.dunlin.di.AppContainer.applyLoginScenario]; a no-op off the fake. */
+    private val applyLoginScenario: suspend (LoginScenario) -> Unit = {},
+    /** Asks the one session gate to re-read the backend after the scenario changed it. */
+    private val onSessionReset: () -> Unit = {},
+) : ViewModel() {
 
     val state: StateFlow<Settings> = store.state
 
@@ -26,4 +35,17 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setShowFrameStats(show: Boolean) = store.setShowFrameStats(show)
 
     fun setBackend(choice: BackendChoice) = store.setBackendChoice(choice)
+
+    /**
+     * Persist, reset the fake's session, *then* tell the gate — in that order, because the
+     * gate reading the session before it was reset is how the screen would show the old
+     * state and look broken.
+     */
+    fun setLoginScenario(scenario: LoginScenario) {
+        store.setLoginScenario(scenario)
+        viewModelScope.launch {
+            applyLoginScenario(scenario)
+            onSessionReset()
+        }
+    }
 }

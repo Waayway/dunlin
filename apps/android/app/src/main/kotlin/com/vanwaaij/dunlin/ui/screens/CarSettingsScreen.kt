@@ -78,8 +78,8 @@ fun CarSettingsScreen(
         HorizontalDivider()
 
         Text("Will it remember?", style = MaterialTheme.typography.titleMedium)
-        val summary = remember(state.stored, state.storedAgeMs) {
-            ResumeSummary.describe(state.stored, state.storedAgeMs)
+        val summary = remember(state.stored, state.storedAgeMs, state.signedIn) {
+            ResumeSummary.describe(state.stored, state.storedAgeMs, state.signedIn)
         }
         Text(summary, style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall)) {

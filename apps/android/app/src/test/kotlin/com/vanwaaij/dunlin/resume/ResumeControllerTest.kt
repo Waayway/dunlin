@@ -96,6 +96,34 @@ class ResumeControllerTest {
     }
 
     @Test
+    fun `a signed-out app neither plays nor takes audio focus, and does not loop`() = runTest {
+        val backend = FakeBackend()
+        val store = MemoryStore()
+        storedFromPlaying(backend, store)
+
+        // A signed-out app with a stored queue: the car's request must come back as a
+        // restored-paused with the "sign in" reason, not as silence or a crash.
+        val signedOut = FakeBackend()
+        signedOut.logout()
+        val environment = Environment()
+        val outcome = controller(signedOut, store, environment = environment)
+            .resume("com.google.android.projection.gearhead")
+
+        assertEquals(ResumePolicy.NOT_SIGNED_IN, outcome.decision.reason)
+        assertTrue(outcome.decision is ResumeDecision.RestorePaused)
+        assertEquals(0, environment.focusRequests)
+        assertEquals(1, environment.abandons)
+        // Nothing was loaded, so nothing can have started: no queue, no current track.
+        assertEquals(null, signedOut.playerState.first().current)
+
+        // Asked twice, as a car that keeps trying would: the same answer, no state built up.
+        val again = controller(signedOut, store, environment = environment)
+            .resume("com.google.android.projection.gearhead")
+        assertEquals(ResumePolicy.NOT_SIGNED_IN, again.decision.reason)
+        assertEquals(0, environment.focusRequests)
+    }
+
+    @Test
     fun `the stored shuffle and repeat are applied`() = runTest {
         val backend = FakeBackend()
         val store = MemoryStore()

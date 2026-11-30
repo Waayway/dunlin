@@ -36,7 +36,8 @@ class DunlinSessionCallback(
     private val resume: ResumeController,
     private val scope: CoroutineScope,
     private val onRestorePaused: (ResumeSession?) -> Unit,
-    private val onNothingToResume: () -> Unit,
+    /** Takes the policy's reason, so the notification says *why* rather than just "no". */
+    private val onNothingToResume: (String) -> Unit,
     private val onAndroidAutoConnected: (Boolean) -> Unit,
     private val log: CarLog = CarLog.None,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
@@ -169,7 +170,7 @@ class DunlinSessionCallback(
 
             is ResumeDecision.RestorePaused -> {
                 onRestorePaused(plan.stored)
-                if (decision.target == null) onNothingToResume()
+                if (decision.target == null) onNothingToResume(decision.reason)
                 // An empty result is the documented way to say "nothing to start".
                 MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0)
             }

@@ -13,6 +13,8 @@ import androidx.navigation.NavHostController
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.perf.PerfTools
 import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
+import com.vanwaaij.dunlin.ui.login.LoginUiState
+import com.vanwaaij.dunlin.ui.login.LoginViewModel
 import com.vanwaaij.dunlin.ui.nav.Routes
 import com.vanwaaij.dunlin.ui.screens.SettingsScreen
 import com.vanwaaij.dunlin.ui.screens.SettingsViewModel
@@ -20,17 +22,28 @@ import com.vanwaaij.dunlin.ui.screens.SettingsViewModel
 @Composable
 fun SettingsRoute(
     container: AppContainer,
+    /** The shell's session gate: the account row reads and signs out through it. */
+    login: LoginViewModel,
     navController: NavHostController,
     contentPadding: PaddingValues,
 ) {
     val viewModel: SettingsViewModel = viewModel(
-        factory = ContainerViewModelFactory(container) { SettingsViewModel(it.settings) },
+        factory = ContainerViewModelFactory(container) { deps ->
+            SettingsViewModel(
+                store = deps.settings,
+                applyLoginScenario = deps::applyLoginScenario,
+                onSessionReset = login::restore,
+            )
+        },
     )
     val settings by viewModel.state.collectAsStateWithLifecycle()
+    val loginState by login.state.collectAsStateWithLifecycle()
     val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     SettingsScreen(
         settings = settings,
         contentPadding = contentPadding,
+        signedInAs = (loginState as? LoginUiState.LoggedIn)?.user,
+        onSignOut = login::signOut,
         onAllowAiChange = viewModel::setAllowAiTracks,
         onQualityChange = viewModel::setQuality,
         onThemeChange = viewModel::setTheme,
@@ -38,6 +51,7 @@ fun SettingsRoute(
         showFrameStatsSwitch = PerfTools.available,
         onShowFrameStatsChange = viewModel::setShowFrameStats,
         onBackendChange = viewModel::setBackend,
+        onLoginScenarioChange = viewModel::setLoginScenario,
         diagnostics = AppContainer.diagnostics,
         onCopyDiagnostics = {
             val text = AppContainer.diagnostics.asText()

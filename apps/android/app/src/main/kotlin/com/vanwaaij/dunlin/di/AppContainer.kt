@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.backend.fake.FakeBackend
 import com.vanwaaij.dunlin.backend.rust.RustBackend
 import com.vanwaaij.dunlin.backend.rust.RustCalls
@@ -66,6 +67,18 @@ class AppContainer private constructor(
         }
     }
 
+    /**
+     * Settings > Developer > Fake sign-in. Applied here and not by a collector over the
+     * settings flow, because the caller has to know *when* the session has been reset
+     * before it asks the login gate to re-read it — two writers racing over one session is
+     * exactly the bug this phase is meant to remove.
+     *
+     * A no-op on the Rust backends: they have a real session, which this must not touch.
+     */
+    suspend fun applyLoginScenario(scenario: LoginScenario) {
+        (backend as? FakeBackend)?.applyLoginScenario(scenario)
+    }
+
     companion object {
         private const val TICK_MS = 500L
 
@@ -108,7 +121,10 @@ class AppContainer private constructor(
                 BackendChoice.Rust -> null
             }
             return if (core == null) {
-                FakeBackend(allowAiTracks = settings.current.allowAiTracks) to BackendChoice.Fake
+                FakeBackend(
+                    allowAiTracks = settings.current.allowAiTracks,
+                    loginScenario = settings.current.loginScenario,
+                ) to BackendChoice.Fake
             } else {
                 RustBackend(core, scope) to choice
             }
