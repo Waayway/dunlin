@@ -103,7 +103,7 @@ impl AppShell {
     /// have run out — one toast per failed load, not one per attempt.
     fn favorite_load_failed(&mut self, err: &CoreError, attempt: u32, cx: &mut Context<Self>) {
         tracing::warn!(
-            target: "favorites",
+            target: "app_ui::favorites",
             attempt,
             error = %error_chain(err),
             "loading the favorite ids failed"
@@ -249,7 +249,7 @@ impl AppShell {
                     Ok(()) => shell.favorite_toggled(kind, &id, adding, cx),
                     Err(err) => {
                         tracing::warn!(
-                            target: "favorites",
+                            target: "app_ui::favorites",
                             kind = ?kind,
                             adding,
                             error = %error_chain(&err),
