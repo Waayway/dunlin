@@ -197,6 +197,7 @@ case "$page" in
     history-top | settings | settings-bottom | settings-crossfade | settings-crossfade-on | \
     settings-loudness | settings-loudness-on | \
     settings-equalizer | settings-equalizer-rock | \
+    settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict | \
     integrations | text-input)
     fake_login_state="logged-in"
     ;;
@@ -963,6 +964,32 @@ case "$page" in
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
+    ;;
+  settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict)
+    # The Keyboard section (phase 7k): every action with the key that runs it, and the
+    # Change/Clear/Reset buttons. The pointer parks in the right-hand margin between
+    # steps so no row shows a hover state in the shot.
+    #
+    # -recording clicks "Change" on the first row (Play or pause), leaving it reading
+    # "Press the keys…"; -conflict then presses N, which Next already runs, so the
+    # "This shortcut is taken" dialog with its explicit Replace is what the shot shows.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1250 700
+    for _ in $(seq 1 26); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    if [ "$page" != "settings-keyboard" ]; then
+      DISPLAY="$display" xdotool mousemove --sync 1133 437 click 1
+      sleep 1
+      DISPLAY="$display" xdotool mousemove --sync 1250 700
+      sleep 1
+    fi
+    if [ "$page" = "settings-keyboard-conflict" ]; then
+      DISPLAY="$display" xdotool key n
+      sleep 1
+    fi
     ;;
   settings-bottom)
     # The same page scrolled to the sections below the fold (Storage onwards).
