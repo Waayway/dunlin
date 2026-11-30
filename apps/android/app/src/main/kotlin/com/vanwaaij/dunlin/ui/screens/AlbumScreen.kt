@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.ui.screens
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.AlbumDetail
@@ -43,6 +44,14 @@ fun AlbumScreen(
         isEmpty = { it.tracks.isEmpty() },
         emptyTitle = "This album has no tracks",
     ) { detail ->
+        // Remembered: summing sixty durations and building the string ran on every
+        // recomposition of the screen, header included.
+        val subtitle = remember(detail, sort) {
+            "${detail.album.artistName} · ${detail.album.year} · " +
+                "${detail.album.trackCount} tracks · " +
+                DurationFormat.coarse(detail.tracks.sumOf { it.durationMs }) +
+                " · sorted by ${sort.key.label}"
+        }
         TrackList(
             tracks = tracks,
             currentTrackId = currentTrackId,
@@ -55,10 +64,7 @@ fun AlbumScreen(
                 DetailHeader(
                     coverId = detail.album.id.value,
                     title = detail.album.title,
-                    subtitle = "${detail.album.artistName} · ${detail.album.year} · " +
-                        "${detail.album.trackCount} tracks · " +
-                        DurationFormat.coarse(detail.tracks.sumOf { it.durationMs }) +
-                        " · sorted by ${sort.key.label}",
+                    subtitle = subtitle,
                     onPlay = events.onPlayAll,
                     onShuffle = events.onShuffleAll,
                     onSort = events.onOpenSort,

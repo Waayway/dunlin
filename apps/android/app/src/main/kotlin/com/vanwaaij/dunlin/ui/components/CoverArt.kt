@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,6 +26,10 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
  *
  * The tint is derived from the id, so the same album always looks the same and a list stays
  * readable while the real art is missing.
+ *
+ * Both the hash and the gradient are remembered: this composable appears in every list row
+ * and every card, and it used to walk the id string and allocate a `Brush` on every
+ * composition of every one of them.
  */
 @Composable
 fun CoverArt(
@@ -35,16 +40,17 @@ fun CoverArt(
     showInitial: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tint = tintFor(id, scheme.surfaceContainerHighest, scheme.primary)
+    val base = scheme.surfaceContainerHighest
+    val brush = remember(id, base, scheme.primary) {
+        Brush.linearGradient(listOf(tintFor(id, base, scheme.primary), base))
+    }
     Box(
-        modifier = modifier
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(tint, scheme.surfaceContainerHighest))),
+        modifier = modifier.clip(shape).background(brush),
         contentAlignment = Alignment.Center,
     ) {
         if (showInitial) {
             Text(
-                text = title.take(1).uppercase(),
+                text = remember(title) { title.take(1).uppercase() },
                 style = MaterialTheme.typography.titleMedium,
                 color = scheme.onSurfaceVariant,
             )
@@ -64,8 +70,8 @@ fun CoverMosaic(
         CoverArt(id = ids.firstOrNull() ?: title, title = title, modifier = modifier, shape = shape)
         return
     }
-    val four = List(4) { ids[it % ids.size] }
-    val tile = RoundedCornerShape(Dimens.mosaicCorner)
+    val four = remember(ids) { List(4) { ids[it % ids.size] } }
+    val tile = remember { RoundedCornerShape(Dimens.mosaicCorner) }
     Box(modifier = modifier.clip(shape)) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f)) {
