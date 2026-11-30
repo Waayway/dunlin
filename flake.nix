@@ -115,6 +115,13 @@
             ./Cargo.toml
             ./Cargo.lock
             ./crates
+            # `[patch.crates-io] tidlers = { path = "vendor/tidlers" }` resolves relative
+            # to the manifest, so the vendored crate has to be inside the source or the
+            # build cannot find it. `cargoLock.lockFile` needs no hash for it: a path
+            # dependency appears in Cargo.lock with no `source` and no `checksum` (same as
+            # a workspace member), and `importCargoLock` only fetches entries that have
+            # one. See vendor/tidlers/VENDOR.md.
+            ./vendor
           ];
         };
         cargoLock.lockFile = ./Cargo.lock;

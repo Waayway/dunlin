@@ -8546,8 +8546,6 @@ dependencies = [
 [[package]]
 name = "tidlers"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75ebece2130dd0f39534e0faadddbd238d30c04f94af778e2d3473b50f780e2a"
 dependencies = [
  "base64 0.22.1",
  "chrono",

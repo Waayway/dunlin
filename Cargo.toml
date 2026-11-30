@@ -1,6 +1,18 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# `vendor/*` is somebody else's source, kept verbatim (see vendor/tidlers/VENDOR.md).
+# Excluding it is what keeps `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`
+# and `cargo test --workspace` off it: our style rules and our lint level are ours, and a
+# vendored crate's warnings are not a signal we can act on.
+exclude = ["vendor/tidlers"]
+
+# The TIDAL API client, with a process-wide injectable `reqwest::Client` added. Without it
+# every TIDAL API call on Android would go through `reqwest::Client::new()`, whose rustls
+# backend reaches for `rustls-platform-verifier` and panics in an uninitialised process —
+# see vendor/tidlers/VENDOR.md for the patch and how to drop it.
+[patch.crates-io]
+tidlers = { path = "vendor/tidlers" }
 
 [workspace.package]
 version = "0.0.0"
