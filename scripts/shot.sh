@@ -13,6 +13,10 @@
 #   album         clicks the first album card on the Home page.
 #   artist        clicks the first album's artist link on the Home page.
 #   playlist      clicks the first playlist in the sidebar (single-image cover).
+#   playlist-sort-menu  opens the first sidebar playlist, then its sort pill: the sort
+#                 menu with every field that list has data for.
+#   playlist-sorted  as playlist-sort-menu, then picks "Title": the rows A to Z and the
+#                 pill reading "Title up-arrow".
 #   playlist-mosaic  clicks "Commute Static" (no playlist-level cover): a 2x2 mosaic
 #                 of its first four distinct track covers.
 #   playlist-numbers  clicks "Current obsessions" (103 fixture tracks): row numbers up
@@ -131,7 +135,7 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
-    playlist-ai | album-ai | \
+    playlist-ai | album-ai | playlist-sort-menu | playlist-sorted | \
     playing | seeking | player-paused | player-shuffle | player-repeat-one | \
     player-muted | collection | queue | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
@@ -348,6 +352,25 @@ case "$page" in
     ;;
   playlist)
     DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    sleep 1
+    ;;
+  playlist-sort-menu)
+    # The first sidebar playlist, then its sort pill ("Playlist order", to the right of
+    # the name/favorite/menu row): the sort menu open, with every field this list has
+    # data for and a tick on the order it is in now.
+    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
+    sleep 1
+    ;;
+  playlist-sorted)
+    # As playlist-sort-menu, then picks "Title" (the menu's second row): the rows come
+    # back A to Z and the pill reads "Title ↑".
+    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 700 160 click 1
     sleep 1
     ;;
   playlist-mosaic)
