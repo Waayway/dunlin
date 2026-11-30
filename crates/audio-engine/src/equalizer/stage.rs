@@ -1,0 +1,175 @@
+use super::curve::EqCurve;
+use crate::biquad::Biquad;
+
+/// The equalizer as the playback worker holds it: one cascade of peaking sections per
+/// channel, and the headroom this curve needs at this sample rate.
+///
+/// Per channel because a biquad's state is the last two samples it saw: sharing one chain
+/// between left and right would feed each channel the other's history, which is audible
+/// as a collapsed, phase-smeared stereo image. Built from a [`EqCurve`] for one
+/// `(sample_rate, channels)` pair and thrown away when either changes — see
+/// [`Equalizer::fits`].
+pub struct Equalizer {
+    sample_rate: u32,
+    channels: u16,
+    chains: Vec<Vec<Biquad>>,
+    /// The automatic headroom, as a linear multiplier applied before the filters.
+    headroom: f64,
+}
+
+impl Equalizer {
+    pub fn new(curve: &EqCurve, sample_rate: u32, channels: u16) -> Self {
+        let channels = channels.max(1);
+        let sections: Vec<Biquad> = curve
+            .bands()
+            .iter()
+            .filter_map(|band| band.biquad(sample_rate))
+            .collect();
+        // A curve whose every band fell off the top (a 16 kHz band at 32 kHz) is a
+        // bypass, not a 0 dB-headroom stage that still copies every sample through an
+        // `f64`.
+        let headroom = if sections.is_empty() {
+            1.0
+        } else {
+            curve.headroom_scale(sample_rate)
+        };
+        Self {
+            sample_rate,
+            channels,
+            chains: vec![sections; channels as usize],
+            headroom,
+        }
+    }
+
+    /// Whether this stage would leave the samples exactly as they are — the case the
+    /// engine must not spend any arithmetic on, because "flat is bit-identical to bypass"
+    /// is only true if nothing is multiplied at all.
+    pub fn is_bypass(&self) -> bool {
+        self.chains.iter().all(|chain| chain.is_empty())
+    }
+
+    /// Whether this stage was built for the format now arriving. The filters' coefficients
+    /// are derived from the sample rate and there is one chain per channel, so a change in
+    /// either means a new stage rather than a reused one.
+    pub fn fits(&self, sample_rate: u32, channels: u16) -> bool {
+        self.sample_rate == sample_rate && self.channels == channels.max(1)
+    }
+
+    /// The headroom this stage applies, in dB (0 for a curve that only cuts). For the
+    /// engine's tests and for anything that wants to report the gain staging.
+    pub fn headroom_db(&self) -> f64 {
+        20.0 * self.headroom.log10()
+    }
+
+    /// Filters `samples` in place: interleaved frames, this stage's channel count.
+    ///
+    /// The headroom is applied on the way in rather than on the way out. Same result —
+    /// a constant and a linear filter commute — but it keeps the filter state itself at
+    /// the level that will be written out, which is the level a reader of the state would
+    /// expect.
+    pub fn process(&mut self, samples: &mut [f32]) {
+        if self.is_bypass() {
+            return;
+        }
+        let channels = self.channels as usize;
+        for frame in samples.chunks_mut(channels) {
+            for (sample, chain) in frame.iter_mut().zip(self.chains.iter_mut()) {
+                let mut value = *sample as f64 * self.headroom;
+                for section in chain.iter_mut() {
+                    value = section.process(value);
+                }
+                *sample = value as f32;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::band::EqBand;
+    use super::*;
+
+    const RATE: u32 = 48_000;
+    const Q: f32 = 1.41;
+
+    #[test]
+    fn a_flat_curve_is_a_bypass_and_touches_nothing() {
+        let mut stage = Equalizer::new(&EqCurve::flat(), RATE, 2);
+        assert!(stage.is_bypass());
+        assert_eq!(stage.headroom_db(), 0.0);
+        let original: Vec<f32> = (0..64).map(|i| (i as f32 / 64.0) - 0.5).collect();
+        let mut samples = original.clone();
+        stage.process(&mut samples);
+        assert_eq!(samples, original, "a bypass may not change a single bit");
+    }
+
+    /// Every band of the curve above this rate's Nyquist: there is nothing to filter, so
+    /// the stage has to collapse to a bypass rather than apply headroom for a curve that
+    /// cannot be heard.
+    #[test]
+    fn a_curve_that_is_all_above_nyquist_collapses_to_a_bypass() {
+        let curve = EqCurve::new([EqBand::new(16_000.0, 12.0, Q)]);
+        let mut stage = Equalizer::new(&curve, 16_000, 2);
+        assert!(stage.is_bypass());
+        let original = vec![0.9f32, -0.9, 0.5, -0.5];
+        let mut samples = original.clone();
+        stage.process(&mut samples);
+        assert_eq!(samples, original);
+    }
+
+    #[test]
+    fn a_stage_only_fits_the_format_it_was_built_for() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let stage = Equalizer::new(&curve, RATE, 2);
+        assert!(stage.fits(RATE, 2));
+        assert!(!stage.fits(44_100, 2));
+        assert!(!stage.fits(RATE, 1));
+        // A zero channel count is read as mono, the same way the sink and the gain ramp
+        // read it, so it cannot make a stage that fits nothing.
+        assert!(Equalizer::new(&curve, RATE, 0).fits(RATE, 0));
+    }
+
+    /// The two channels of a stereo stage must not share filter state: feeding one channel
+    /// a signal and the other silence has to leave the silent channel silent.
+    #[test]
+    fn the_channels_are_filtered_independently() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 12.0, Q)]);
+        let mut stage = Equalizer::new(&curve, RATE, 2);
+        let mut samples = Vec::new();
+        for index in 0..RATE as usize / 10 {
+            let phase = std::f32::consts::TAU * 1_000.0 * index as f32 / RATE as f32;
+            samples.push(phase.sin() * 0.5);
+            samples.push(0.0);
+        }
+        stage.process(&mut samples);
+        let right_energy: f32 = samples.iter().skip(1).step_by(2).map(|s| s.abs()).sum();
+        assert_eq!(
+            right_energy, 0.0,
+            "the silent channel picked up the other one"
+        );
+        assert!(samples.iter().step_by(2).any(|s| s.abs() > 0.1));
+    }
+
+    #[test]
+    fn the_headroom_is_the_curves_peak_plus_the_margin() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let stage = Equalizer::new(&curve, RATE, 2);
+        let expected = -(6.0 + super::super::curve::HEADROOM_MARGIN_DB);
+        assert!(
+            (stage.headroom_db() - expected).abs() < 0.1,
+            "headroom was {} dB, wanted about {expected}",
+            stage.headroom_db()
+        );
+    }
+
+    /// A buffer whose length is not a whole number of frames (a decoder can hand one over
+    /// at the end of a stream) must not panic or shift the channels.
+    #[test]
+    fn a_partial_frame_is_handled_rather_than_panicking() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let mut stage = Equalizer::new(&curve, RATE, 2);
+        let mut samples = vec![0.25f32; 5];
+        stage.process(&mut samples);
+        assert!(samples.iter().all(|sample| sample.is_finite()));
+    }
+}

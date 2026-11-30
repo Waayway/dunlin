@@ -6,7 +6,6 @@
 //! samples it is already decoding and applies the scale [`track_scale`] returns, exactly
 //! as it already does for [`crate::replaygain`].
 
-mod biquad;
 mod k_weighting;
 mod leveling;
 mod measurement;

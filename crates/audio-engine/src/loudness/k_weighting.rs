@@ -1,4 +1,4 @@
-use super::biquad::Biquad;
+use crate::biquad::Biquad;
 
 /// The K-weighting pre-filter of ITU-R BS.1770-4: a high-shelf ("stage 1", roughly
 /// +4 dB above 2 kHz, standing in for the head's acoustic response) followed by a

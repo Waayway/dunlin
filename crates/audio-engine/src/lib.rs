@@ -3,12 +3,14 @@
 //! top of this crate's `Engine`.
 
 pub mod engine;
+pub mod equalizer;
 pub mod error;
 pub mod loudness;
 pub mod replaygain;
 pub mod sink;
 pub mod source;
 
+mod biquad;
 mod decoder;
 mod resampler;
 

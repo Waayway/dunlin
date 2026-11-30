@@ -1,11 +1,17 @@
 /// One direct-form-I biquad section, `y = b0·x + b1·x₁ + b2·x₂ − a1·y₁ − a2·y₂`.
 ///
+/// The crate's one filter section: the loudness meter's K-weighting pair
+/// ([`crate::loudness`]) and the equalizer's ten peaking bands
+/// ([`crate::equalizer`]) are both built out of it, so there is one place where a
+/// coefficient convention (normalised by `a0`, feedback subtracted) is written down.
+///
 /// `f64` throughout: the K-weighting high-pass has poles close to the unit circle at
 /// 44.1 kHz and up (`a2 ≈ 0.99`), where `f32` state rings audibly in the accumulated
 /// mean square over a whole track — and a loudness measurement is only worth storing if
-/// it is reproducible to a fraction of a dB.
+/// it is reproducible to a fraction of a dB. The equalizer's 31.5 Hz band is in the same
+/// position for the same reason, one octave lower still.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Biquad {
+pub(crate) struct Biquad {
     b0: f64,
     b1: f64,
     b2: f64,
@@ -19,7 +25,7 @@ pub(super) struct Biquad {
 
 impl Biquad {
     /// Coefficients already normalised by `a0`.
-    pub(super) fn new(b0: f64, b1: f64, b2: f64, a1: f64, a2: f64) -> Self {
+    pub(crate) fn new(b0: f64, b1: f64, b2: f64, a1: f64, a2: f64) -> Self {
         Self {
             b0,
             b1,
@@ -36,11 +42,11 @@ impl Biquad {
     /// `[b0, b1, b2, a1, a2]`, for the tests that compare a derived filter against a
     /// published coefficient table.
     #[cfg(test)]
-    pub(super) fn coefficients(&self) -> [f64; 5] {
+    pub(crate) fn coefficients(&self) -> [f64; 5] {
         [self.b0, self.b1, self.b2, self.a1, self.a2]
     }
 
-    pub(super) fn process(&mut self, x: f64) -> f64 {
+    pub(crate) fn process(&mut self, x: f64) -> f64 {
         let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
             - self.a1 * self.y1
             - self.a2 * self.y2;
