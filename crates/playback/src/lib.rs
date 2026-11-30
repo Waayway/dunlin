@@ -8,6 +8,7 @@ mod crossfade_cell;
 mod dash_fixture;
 mod devices;
 mod engine_player;
+mod equalizer_curve;
 mod events;
 mod load;
 mod prefetch;

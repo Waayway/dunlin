@@ -1,8 +1,8 @@
 use std::sync::Mutex;
 
 use app_core::{
-    AudioDevices, CoreError, CrossfadeSecs, LoudnessTarget, OutputRatePolicy, PlayerSettings,
-    QualityPreference, ReplayGainMode,
+    AudioDevices, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputRatePolicy,
+    PlayerSettings, QualityPreference, ReplayGainMode,
 };
 
 /// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
@@ -17,6 +17,9 @@ pub struct AppliedSettings {
     /// Whether leveling is on, and the target it aims at — kept even while it is off, so
     /// a test can see that moving the target reached the player.
     pub loudness_leveling: (bool, LoudnessTarget),
+    /// The whole equalizer, preset and drawn curve both, so a test can see that clicking
+    /// a preset reached the player and not only the settings file.
+    pub equalizer: EqualizerSettings,
 }
 
 impl Default for AppliedSettings {
@@ -28,6 +31,7 @@ impl Default for AppliedSettings {
             replay_gain: (ReplayGainMode::default(), 0.0),
             crossfade: CrossfadeSecs::OFF,
             loudness_leveling: (false, LoudnessTarget::DEFAULT),
+            equalizer: EqualizerSettings::FLAT,
         }
     }
 }
@@ -82,6 +86,11 @@ impl PlayerSettings for FakePlayerSettings {
         target: LoudnessTarget,
     ) -> Result<(), CoreError> {
         self.lock().loudness_leveling = (enabled, target);
+        Ok(())
+    }
+
+    fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError> {
+        self.lock().equalizer = equalizer;
         Ok(())
     }
 
@@ -149,6 +158,8 @@ mod tests {
         settings
             .set_loudness_leveling(true, LoudnessTarget::new(-18))
             .unwrap();
+        let equalizer = EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Rock);
+        settings.set_equalizer(equalizer).unwrap();
 
         assert_eq!(
             settings.applied(),
@@ -159,6 +170,7 @@ mod tests {
                 replay_gain: (ReplayGainMode::Album, -3.0),
                 crossfade: CrossfadeSecs::new(6),
                 loudness_leveling: (true, LoudnessTarget::new(-18)),
+                equalizer,
             }
         );
     }

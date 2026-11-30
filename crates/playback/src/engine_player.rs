@@ -5,10 +5,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, LoudnessCache, LoudnessTarget,
-    OutputRatePolicy, PlayContext, PlayReporter, PlaybackStatus, Player, PlayerSettings,
-    PlayerState, QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track,
-    TrackDuration,
+    BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessCache,
+    LoudnessTarget, OutputRatePolicy, PlayContext, PlayReporter, PlaybackStatus, Player,
+    PlayerSettings, PlayerState, QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode,
+    StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::loudness::LevelingSettings;
@@ -16,6 +16,7 @@ use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 
 use crate::crossfade_cell::CrossfadeCell;
+use crate::equalizer_curve::to_engine_curve;
 use crate::events;
 use crate::load::resolve_and_load;
 use crate::quality_cell::QualityCell;
@@ -454,6 +455,13 @@ impl PlayerSettings for EnginePlayer {
         }))
     }
 
+    fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError> {
+        // Resolved to ten gains here rather than on the playback thread: the preset is a
+        // settings-page concept, and the engine only ever needs to know which filters to
+        // run. No cell to keep in step — nothing but the engine reads the curve.
+        self.send(Command::SetEqualizer(to_engine_curve(&equalizer)))
+    }
+
     fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError> {
         // Two readers, both needed: the engine (which does the overlap) and the event
         // thread's prefetch (which has to hand the engine the next track before the
@@ -793,6 +801,26 @@ mod tests {
 
         player.set_crossfade(CrossfadeSecs::OFF).unwrap();
         assert_eq!(player.crossfade.get(), CrossfadeSecs::OFF);
+    }
+
+    /// The equalizer has no cell to keep in step — the engine is its only reader — so what
+    /// there is to prove here is that the setter reaches a live engine without erroring,
+    /// at every shape of curve the settings page can hand it. What the engine then *does*
+    /// with the curve is `audio_engine::engine::tests::equalizer`'s business.
+    #[test]
+    fn setting_the_equalizer_reaches_a_running_engine() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        for equalizer in [
+            app_core::EqualizerSettings::FLAT,
+            app_core::EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Rock),
+            app_core::EqualizerSettings::FLAT.stepped(0, 6),
+            app_core::EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Flat),
+        ] {
+            assert!(player.set_equalizer(equalizer).is_ok(), "{equalizer:?}");
+        }
     }
 
     #[test]

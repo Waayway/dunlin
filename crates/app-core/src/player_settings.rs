@@ -1,5 +1,6 @@
 use crate::{
-    CoreError, CrossfadeSecs, LoudnessTarget, OutputRatePolicy, QualityPreference, ReplayGainMode,
+    CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputRatePolicy,
+    QualityPreference, ReplayGainMode,
 };
 
 /// The settings a running player applies live, split out of [`crate::Player`] so the
@@ -32,6 +33,16 @@ pub trait PlayerSettings: Send + Sync {
     /// [`PlayerSettings::set_replay_gain`].
     fn set_loudness_leveling(&self, enabled: bool, target: LoudnessTarget)
     -> Result<(), CoreError>;
+
+    /// The ten-band equalizer, applied to everything the engine plays (TIDAL streams
+    /// today, local files when there are any) after normalisation and before the volume
+    /// slider — see the gain-staging comment on `audio_engine`'s playback worker.
+    ///
+    /// Unlike the three setters above this one applies *immediately*, mid-track: the
+    /// equalizer is a stage on the output rather than a per-track multiplier fixed when
+    /// the track was loaded, which is what makes the settings page audible while you drag
+    /// a band. A flat curve bypasses the stage entirely.
+    fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError>;
 
     /// How long the next track overlaps the one playing.
     /// [`CrossfadeSecs::OFF`] keeps every boundary gapless. Applies from the next track

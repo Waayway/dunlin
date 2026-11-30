@@ -103,7 +103,11 @@ mod tests {
     fn stepping_moves_one_band_and_stops_at_both_ends() {
         let one_up = EqBandGains::FLAT.stepped(5, 1);
         assert_eq!(one_up.gain_db(5), 1.0);
-        assert_eq!(one_up.gain_db(4), 0.0, "its neighbours stay where they were");
+        assert_eq!(
+            one_up.gain_db(4),
+            0.0,
+            "its neighbours stay where they were"
+        );
         assert!(!one_up.is_flat());
 
         let mut loud = EqBandGains::FLAT;

@@ -59,6 +59,10 @@ mod tests {
         assert_eq!(labels[1], "63 Hz");
         assert_eq!(labels[5], "1 kHz");
         assert_eq!(labels[9], "16 kHz");
-        assert_eq!(eq_band_label(99), "0 Hz", "an impossible index must not panic");
+        assert_eq!(
+            eq_band_label(99),
+            "0 Hz",
+            "an impossible index must not panic"
+        );
     }
 }
