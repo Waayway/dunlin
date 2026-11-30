@@ -1,3 +1,4 @@
+use app_catalog::TrackListKind;
 use app_core::{PlayContext, PlaylistDetail, PlaylistId};
 use gpui::{
     AnyElement, Context, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*,
@@ -55,7 +56,12 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tracks = detail.tracks.clone();
+        // The rows are rendered in the order this list was last sorted into (remembered
+        // per playlist id in settings); `TrackRowOptions::play_from` is handed the same
+        // sorted vector, so playing row 3 plays what row 3 shows and the queue follows
+        // the order on screen.
+        let list = TrackListKind::Playlist.list_id(detail.playlist.id.as_str());
+        let tracks = self.sorted_rows(&list, detail.tracks.clone());
         tracing::debug!(target: "app_ui::render", page = "playlist", rows = tracks.len());
         let theme = *theme;
         let sizes = track_list::item_heights(
@@ -126,6 +132,12 @@ impl AppShell {
             &format!("playlist-{}", detail.playlist.id),
             cx,
         );
+        let sort = self.sort_button(
+            theme,
+            TrackListKind::Playlist,
+            TrackListKind::Playlist.list_id(detail.playlist.id.as_str()),
+            cx,
+        );
 
         div()
             .h(header_slot_height(theme))
@@ -156,7 +168,8 @@ impl AppShell {
                                             .child(detail.playlist.name.clone()),
                                     )
                                     .child(favorite)
-                                    .child(menu),
+                                    .child(menu)
+                                    .child(sort),
                             )
                             .when_some(detail.playlist.creator.clone(), |column, creator| {
                                 column.child(

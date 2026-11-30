@@ -175,6 +175,8 @@ impl AppShell {
             MenuTarget::Album { id, .. } => self.is_favorite_album(id),
             MenuTarget::Artist { id } => self.is_favorite_artist(id),
             MenuTarget::Playlist { playlist, .. } => self.is_favorite_playlist(&playlist.id),
+            // A sort menu has no favorite row to label.
+            MenuTarget::TrackSort { .. } => false,
         }
     }
 
@@ -216,11 +218,19 @@ impl AppShell {
                 MenuTarget::Playlist { playlist, .. } => {
                     self.toggle_favorite_playlist(playlist.id.clone(), cx)
                 }
+                MenuTarget::TrackSort { .. } => {}
             },
             MenuAction::CopyShareLink => {
-                cx.write_to_clipboard(ClipboardItem::new_string(menu_state::share_link(&target)));
+                if let Some(link) = menu_state::share_link(&target) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(link));
+                }
             }
             MenuAction::DeletePlaylist(id) => self.ask_to_delete_playlist(id, cx),
+            MenuAction::SetSort(sort) => {
+                if let MenuTarget::TrackSort { list, .. } = &target {
+                    self.set_track_sort(list.clone(), sort, cx);
+                }
+            }
         }
         self.close_menu(cx);
     }

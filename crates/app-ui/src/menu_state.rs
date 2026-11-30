@@ -1,3 +1,4 @@
+use app_catalog::{TrackListId, TrackListKind, TrackSort};
 use app_core::{AlbumId, ArtistId, Playlist, PlaylistId, Track};
 
 /// What a context menu was opened on. The variants carry the tracks the caller already
@@ -19,6 +20,14 @@ pub enum MenuTarget {
         playlist: Playlist,
         tracks: Vec<Track>,
     },
+    /// Not a thing to act on but a list to reorder: the sort menu above a track list
+    /// (`sort_action.rs`). It reuses this menu so there is one popup, one anchoring rule
+    /// and one backdrop in the app rather than a second, nearly identical one.
+    TrackSort {
+        list: TrackListId,
+        kind: TrackListKind,
+        current: TrackSort,
+    },
 }
 
 /// What picking a menu row does.
@@ -35,6 +44,8 @@ pub enum MenuAction {
     ToggleFavorite,
     CopyShareLink,
     DeletePlaylist(PlaylistId),
+    /// Sorts the list the menu was opened for, and remembers the choice for it.
+    SetSort(TrackSort),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +65,9 @@ fn item(label: &str, action: MenuAction) -> MenuItem {
 /// this exact id (see `components/favorites.rs`), so one menu row covers both adding
 /// and removing.
 pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
+    if let MenuTarget::TrackSort { kind, current, .. } = target {
+        return sort_items(*kind, *current);
+    }
     let mut items = Vec::new();
     if !tracks_of(target).is_empty() {
         items.push(item("Play next", MenuAction::PlayNext));
@@ -79,7 +93,8 @@ pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
         MenuTarget::Artist { id } => {
             items.push(item("Go to artist", MenuAction::GoToArtist(id.clone())));
         }
-        MenuTarget::Playlist { .. } => {}
+        // Returned above: a sort menu's rows are `sort_items`', not these.
+        MenuTarget::Playlist { .. } | MenuTarget::TrackSort { .. } => {}
     }
     items.push(item(
         if is_favorite {
@@ -99,25 +114,55 @@ pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
     items
 }
 
+/// The sort menu's rows: the list's own order first, then one row per field the list
+/// offers. The active row carries the direction (an arrow for a field, a tick for the
+/// list's own order) and picking it again flips it — [`TrackSort::toggled`] is what
+/// decides that, so the rule is the same here and anywhere else a sort is picked.
+fn sort_items(kind: TrackListKind, current: TrackSort) -> Vec<MenuItem> {
+    let mut items = Vec::with_capacity(kind.fields().len() + 1);
+    items.push(MenuItem {
+        label: if current.is_none() {
+            format!("{} ✓", kind.own_order_label())
+        } else {
+            kind.own_order_label().to_string()
+        },
+        action: MenuAction::SetSort(TrackSort::NONE),
+    });
+    for field in kind.fields() {
+        let label = kind.field_label(*field);
+        items.push(MenuItem {
+            label: if current.field == Some(*field) {
+                format!("{label} {}", current.direction.arrow())
+            } else {
+                label.to_string()
+            },
+            action: MenuAction::SetSort(current.toggled(*field)),
+        });
+    }
+    items
+}
+
 /// The tracks a queue/playlist action on `target` would act on.
 pub fn tracks_of(target: &MenuTarget) -> Vec<Track> {
     match target {
         MenuTarget::Track(track) => vec![track.clone()],
         MenuTarget::Album { tracks, .. } | MenuTarget::Playlist { tracks, .. } => tracks.clone(),
-        MenuTarget::Artist { .. } => Vec::new(),
+        MenuTarget::Artist { .. } | MenuTarget::TrackSort { .. } => Vec::new(),
     }
 }
 
 /// The public tidal.com link for `target` — plain text for the clipboard, the same
-/// `/browse/<kind>/<id>` shape the web player uses.
-pub fn share_link(target: &MenuTarget) -> String {
+/// `/browse/<kind>/<id>` shape the web player uses. `None` for a sort menu: an ordering
+/// is not a thing with a URL, and that menu has no share row to reach this.
+pub fn share_link(target: &MenuTarget) -> Option<String> {
     let (kind, id) = match target {
         MenuTarget::Track(track) => ("track", track.id.as_str().to_string()),
         MenuTarget::Album { id, .. } => ("album", id.as_str().to_string()),
         MenuTarget::Artist { id } => ("artist", id.as_str().to_string()),
         MenuTarget::Playlist { playlist, .. } => ("playlist", playlist.id.as_str().to_string()),
+        MenuTarget::TrackSort { .. } => return None,
     };
-    format!("https://tidal.com/browse/{kind}/{id}")
+    Some(format!("https://tidal.com/browse/{kind}/{id}"))
 }
 
 /// A short name for the menu's heading, so it is obvious what it will act on.
@@ -130,6 +175,7 @@ pub fn title(target: &MenuTarget) -> String {
             .unwrap_or_else(|| id.as_str().to_string()),
         MenuTarget::Artist { id } => id.as_str().to_string(),
         MenuTarget::Playlist { playlist, .. } => playlist.name.clone(),
+        MenuTarget::TrackSort { .. } => "Sort by".to_string(),
     }
 }
 
@@ -141,18 +187,22 @@ pub fn is_ai(target: &MenuTarget) -> bool {
     match target {
         MenuTarget::Track(track) => track.ai,
         MenuTarget::Album { tracks, .. } => tracks.first().is_some_and(|track| track.ai),
-        MenuTarget::Artist { .. } | MenuTarget::Playlist { .. } => false,
+        MenuTarget::Artist { .. } | MenuTarget::Playlist { .. } | MenuTarget::TrackSort { .. } => {
+            false
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use app_catalog::{SortDirection, SortField};
     use app_core::{Quality, TrackDuration, TrackId};
 
     use super::*;
 
     fn track() -> Track {
         Track {
+            meta: Default::default(),
             id: TrackId::new("track-1"),
             title: "Static Bloom".to_string(),
             artist_id: ArtistId::new("artist-1"),
@@ -273,30 +323,123 @@ mod tests {
     #[test]
     fn share_links_use_the_browse_url_for_every_kind() {
         assert_eq!(
-            share_link(&MenuTarget::Track(track())),
-            "https://tidal.com/browse/track/track-1"
+            share_link(&MenuTarget::Track(track())).as_deref(),
+            Some("https://tidal.com/browse/track/track-1")
         );
         assert_eq!(
             share_link(&MenuTarget::Album {
                 id: AlbumId::new("album-1"),
                 artist: None,
                 tracks: Vec::new(),
-            }),
-            "https://tidal.com/browse/album/album-1"
+            })
+            .as_deref(),
+            Some("https://tidal.com/browse/album/album-1")
         );
         assert_eq!(
             share_link(&MenuTarget::Artist {
                 id: ArtistId::new("artist-1")
-            }),
-            "https://tidal.com/browse/artist/artist-1"
+            })
+            .as_deref(),
+            Some("https://tidal.com/browse/artist/artist-1")
         );
         assert_eq!(
             share_link(&MenuTarget::Playlist {
                 playlist: playlist(),
                 tracks: Vec::new(),
-            }),
-            "https://tidal.com/browse/playlist/playlist-1"
+            })
+            .as_deref(),
+            Some("https://tidal.com/browse/playlist/playlist-1")
         );
+    }
+
+    fn sort_target(kind: TrackListKind, current: TrackSort) -> MenuTarget {
+        MenuTarget::TrackSort {
+            list: kind.list_id("abc"),
+            kind,
+            current,
+        }
+    }
+
+    #[test]
+    fn a_sort_menu_offers_the_lists_own_order_and_every_field_it_has_data_for() {
+        let target = sort_target(TrackListKind::Album, TrackSort::NONE);
+        let labels: Vec<String> = items(&target, false)
+            .into_iter()
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(
+            labels,
+            vec![
+                "Album order ✓".to_string(),
+                "Title".to_string(),
+                "Artist".to_string(),
+                "Duration".to_string(),
+                "Popularity".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_sort_menu_has_none_of_the_queue_favorite_or_share_rows() {
+        let actions = actions(
+            &sort_target(TrackListKind::Favorites, TrackSort::NONE),
+            true,
+        );
+        assert!(!actions.contains(&MenuAction::PlayNext));
+        assert!(!actions.contains(&MenuAction::AddToQueue));
+        assert!(!actions.contains(&MenuAction::ToggleFavorite));
+        assert!(!actions.contains(&MenuAction::CopyShareLink));
+        assert!(
+            actions
+                .iter()
+                .all(|action| matches!(action, MenuAction::SetSort(_)))
+        );
+        assert_eq!(
+            share_link(&sort_target(TrackListKind::Favorites, TrackSort::NONE)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_active_field_shows_its_direction_and_picking_it_again_flips_it() {
+        let current = TrackSort::by(SortField::Title);
+        let rows = items(&sort_target(TrackListKind::Playlist, current), false);
+        let title_row = rows
+            .iter()
+            .find(|row| row.label.starts_with("Title"))
+            .expect("no Title row");
+        assert_eq!(title_row.label, "Title ↑");
+        assert_eq!(
+            title_row.action,
+            MenuAction::SetSort(TrackSort {
+                field: Some(SortField::Title),
+                direction: SortDirection::Descending,
+            })
+        );
+        let other = rows
+            .iter()
+            .find(|row| row.label == "Duration")
+            .expect("no Duration row");
+        assert_eq!(
+            other.action,
+            MenuAction::SetSort(TrackSort::by(SortField::Duration)),
+            "picking another field starts from that field's own direction"
+        );
+        assert_eq!(
+            rows[0].label, "Playlist order",
+            "the tick moves to whatever is active"
+        );
+    }
+
+    #[test]
+    fn the_history_sort_menu_names_its_date_after_what_it_is() {
+        let labels: Vec<String> =
+            items(&sort_target(TrackListKind::History, TrackSort::NONE), false)
+                .into_iter()
+                .map(|item| item.label)
+                .collect();
+        assert!(labels.contains(&"Date played".to_string()));
+        assert!(!labels.contains(&"Date added".to_string()));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use app_catalog::TrackListKind;
 use app_core::AlbumDetail;
 use gpui::{
     AnyElement, Context, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*,
@@ -52,7 +53,11 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tracks = detail.tracks.clone();
+        // Rendered in the order this album was last sorted into (remembered per album id
+        // in settings), and `play_from` gets the same sorted vector so the queue follows
+        // what is on screen.
+        let list = TrackListKind::Album.list_id(detail.album.id.as_str());
+        let tracks = self.sorted_rows(&list, detail.tracks.clone());
         tracing::debug!(target: "app_ui::render", page = "album", rows = tracks.len());
         // The disc-number prefix ("1-3") only earns its place once the album actually
         // has more than one disc; a single-disc album just shows the track number.
@@ -132,6 +137,12 @@ impl AppShell {
             &format!("album-{}", detail.album.id),
             cx,
         );
+        let sort = self.sort_button(
+            theme,
+            TrackListKind::Album,
+            TrackListKind::Album.list_id(detail.album.id.as_str()),
+            cx,
+        );
 
         div()
             .h(header_slot_height(theme))
@@ -171,7 +182,8 @@ impl AppShell {
                                         ))
                                     })
                                     .child(favorite)
-                                    .child(menu),
+                                    .child(menu)
+                                    .child(sort),
                             )
                             .child(artist)
                             .child(div().text_color(theme.text_muted).child(
