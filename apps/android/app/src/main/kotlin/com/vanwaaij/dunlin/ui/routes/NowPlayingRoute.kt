@@ -27,21 +27,20 @@ fun NowPlayingRoute(
     val viewModel: NowPlayingViewModel = viewModel(
         factory = ContainerViewModelFactory(container) { NowPlayingViewModel(it.backend) },
     )
-    val state by player.state.collectAsStateWithLifecycle()
+    val transport by player.transport.collectAsStateWithLifecycle()
+    val queue by player.queue.collectAsStateWithLifecycle()
+    // Collected without being read here, so the tick lands in the seek bar and the lyrics
+    // pane instead of in this route.
+    val position = player.position.collectAsStateWithLifecycle()
+    val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     var sleepOpen by remember { mutableStateOf(false) }
 
     // Follow the current track: the lyrics request is keyed on it, so skipping reloads them.
-    LaunchedEffect(state.current?.id) { viewModel.loadLyrics(state.current?.id) }
+    LaunchedEffect(currentTrackId) { viewModel.loadLyrics(currentTrackId) }
 
-    NowPlayingScreen(
-        state = state,
-        lyrics = lyrics,
-        widthClass = widthClass,
-        onRetryLyrics = viewModel::retry,
-        onPlayQueueItem = { player.play(PlaySource.SingleTrack(it.track.id)) },
-        onRemoveQueueItem = { player.removeFromQueue(it.entryId) },
-        actions = PlayerActions(
+    val actions = remember(player) {
+        PlayerActions(
             onPlayPause = player::playPause,
             onNext = player::next,
             onPrevious = player::previous,
@@ -49,12 +48,24 @@ fun NowPlayingRoute(
             onCycleShuffle = player::cycleShuffle,
             onCycleRepeat = player::cycleRepeat,
             onOpenSleepTimer = { sleepOpen = true },
-        ),
+        )
+    }
+
+    NowPlayingScreen(
+        transport = transport,
+        position = { position.value },
+        queue = queue,
+        lyrics = lyrics,
+        widthClass = widthClass,
+        onRetryLyrics = viewModel::retry,
+        onPlayQueueItem = { player.play(PlaySource.SingleTrack(it.track.id)) },
+        onRemoveQueueItem = { player.removeFromQueue(it.entryId) },
+        actions = actions,
     )
 
     if (sleepOpen) {
         SleepTimerSheet(
-            current = state.sleepTimer,
+            current = transport.sleepTimer,
             countdown = null,
             onSelect = {
                 player.setSleepTimer(it)

@@ -35,7 +35,7 @@ fun TrackList(
         if (header != null) {
             item(key = "header") { header() }
         }
-        items(items = tracks, key = { it.id.value }) { track ->
+        items(items = tracks, key = { it.id.value }, contentType = { "track" }) { track ->
             val blocked = AiFilter.isBlocked(track, allowAi)
             TrackRow(
                 track = track,

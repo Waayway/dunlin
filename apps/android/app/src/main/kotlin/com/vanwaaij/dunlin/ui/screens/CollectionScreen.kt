@@ -70,7 +70,7 @@ fun CollectionScreen(
                     contentPadding = PaddingValues(horizontal = Dimens.gutter),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall),
                 ) {
-                    items(items = CollectionTab.entries, key = { it.name }) { entry ->
+                    items(items = CollectionTab.entries, key = { it.name }, contentType = { "tab" }) { entry ->
                         FilterChip(
                             selected = entry == tab,
                             onClick = { tab = entry },
@@ -89,7 +89,7 @@ fun CollectionScreen(
                             Text("Sorted by ${sort.key.label}")
                         }
                     }
-                    items(items = favorites, key = { it.id.value }) { track ->
+                    items(items = favorites, key = { it.id.value }, contentType = { "track" }) { track ->
                         val blocked = AiFilter.isBlocked(track, allowAi)
                         TrackRow(
                             track = track,
@@ -106,15 +106,15 @@ fun CollectionScreen(
                     }
                 }
 
-                CollectionTab.Albums -> items(items = library.albums, key = { it.id.value }) { album ->
+                CollectionTab.Albums -> items(items = library.albums, key = { it.id.value }, contentType = { "album" }) { album ->
                     AlbumCard(album = album, onClick = { onAlbumClick(album.id.value) })
                 }
 
-                CollectionTab.Artists -> items(items = library.artists, key = { it.id.value }) { artist ->
+                CollectionTab.Artists -> items(items = library.artists, key = { it.id.value }, contentType = { "artist" }) { artist ->
                     ArtistRow(artist = artist, onClick = { onArtistClick(artist.id.value) })
                 }
 
-                CollectionTab.Playlists -> items(items = library.playlists, key = { it.id.value }) { playlist ->
+                CollectionTab.Playlists -> items(items = library.playlists, key = { it.id.value }, contentType = { "playlist" }) { playlist ->
                     PlaylistRow(playlist = playlist, onClick = { onPlaylistClick(playlist.id.value) })
                 }
             }

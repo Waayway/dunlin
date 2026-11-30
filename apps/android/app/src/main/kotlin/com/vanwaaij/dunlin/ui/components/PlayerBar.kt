@@ -15,32 +15,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.ui.player.PlaybackPosition
+import com.vanwaaij.dunlin.ui.player.TransportState
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /**
  * The medium/expanded-width player bar, laid out like the desktop one: the timeline on the
  * top row across the full width, the track and the transport controls on the row below.
+ *
+ * [position] is passed straight through to [Timeline], which is the only composable that
+ * reads it.
  */
 @Composable
 fun PlayerBar(
-    state: PlayerState,
+    transport: TransportState,
+    position: () -> PlaybackPosition,
     actions: PlayerActions,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val track = state.current ?: return
+    val track = transport.current ?: return
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = Dimens.gapTiny,
     ) {
         Column(Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall)) {
-            Timeline(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                onSeek = actions.onSeek,
-            )
+            Timeline(position = position, onSeek = actions.onSeek)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     modifier = Modifier.weight(1f).clickable(onClick = onOpen),
@@ -68,7 +69,7 @@ fun PlayerBar(
                         )
                     }
                 }
-                PlayerControls(state = state, actions = actions)
+                PlayerControls(transport = transport, actions = actions)
                 Box(Modifier.weight(1f))
             }
         }

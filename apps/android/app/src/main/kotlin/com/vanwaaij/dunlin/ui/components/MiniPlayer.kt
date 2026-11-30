@@ -22,29 +22,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.ui.player.TransportState
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /**
  * The compact-width player: one row above the bottom navigation, with the progress line
  * along its top edge. Tapping it opens Now Playing.
+ *
+ * Takes the narrow [TransportState] and a [progress] lambda rather than the whole player
+ * snapshot: it sits in the shell's `bottomBar`, so recomposing it on every position tick
+ * recomposed the bottom bar with it.
  */
 @Composable
 fun MiniPlayer(
-    state: PlayerState,
+    transport: TransportState,
+    progress: () -> Float,
     onOpen: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val track = state.current ?: return
+    val track = transport.current ?: return
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = Dimens.gapTiny,
     ) {
         Column {
-            TimelineBar(positionMs = state.positionMs, durationMs = state.durationMs)
+            TimelineBar(fraction = progress)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -76,8 +81,8 @@ fun MiniPlayer(
                 }
                 IconButton(onClick = onPlayPause) {
                     Icon(
-                        imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        imageVector = if (transport.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (transport.isPlaying) "Pause" else "Play",
                     )
                 }
                 IconButton(onClick = onNext) {

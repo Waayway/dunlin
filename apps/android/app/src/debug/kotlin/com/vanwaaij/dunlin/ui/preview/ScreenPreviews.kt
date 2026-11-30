@@ -18,6 +18,9 @@ import com.vanwaaij.dunlin.ui.screens.HistoryScreen
 import com.vanwaaij.dunlin.ui.screens.HomeScreen
 import com.vanwaaij.dunlin.ui.screens.QueueScreen
 import com.vanwaaij.dunlin.ui.screens.SettingsScreen
+import com.vanwaaij.dunlin.ui.player.PlaybackPosition
+import com.vanwaaij.dunlin.ui.player.QueueState
+import com.vanwaaij.dunlin.ui.player.TransportState
 import com.vanwaaij.dunlin.ui.screens.TrackListEvents
 import com.vanwaaij.dunlin.ui.theme.DunlinTheme
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
@@ -51,6 +54,10 @@ private fun previewPlayerState() = PlayerState(
         QueueItem(entryId = "ctx-$index", track = track)
     },
 )
+
+private val previewTransport = TransportState.of(previewPlayerState())
+private val previewQueue = QueueState.of(previewPlayerState())
+private val previewPosition = PlaybackPosition.of(previewPlayerState())
 
 @Preview(name = "Home dark", showBackground = true)
 @Composable
@@ -97,7 +104,13 @@ private fun BlockedTrackRowPreview() {
 @Composable
 private fun MiniPlayerPreview() {
     DunlinTheme(ThemeChoice.Dark) {
-        MiniPlayer(state = previewPlayerState(), onOpen = {}, onPlayPause = {}, onNext = {})
+        MiniPlayer(
+            transport = previewTransport,
+            progress = { previewPosition.fraction },
+            onOpen = {},
+            onPlayPause = {},
+            onNext = {},
+        )
     }
 }
 
@@ -106,7 +119,7 @@ private fun MiniPlayerPreview() {
 private fun QueuePreview() {
     DunlinTheme(ThemeChoice.Dark) {
         QueueScreen(
-            state = previewPlayerState(),
+            queue = previewQueue,
             onPlayNow = {},
             onRemove = {},
             onToggleFavorite = {},

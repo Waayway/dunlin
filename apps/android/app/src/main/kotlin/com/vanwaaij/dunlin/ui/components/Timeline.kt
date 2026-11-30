@@ -1,9 +1,7 @@
 package com.vanwaaij.dunlin.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -16,26 +14,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import com.vanwaaij.dunlin.domain.DurationFormat
+import com.vanwaaij.dunlin.ui.player.PlaybackPosition
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /**
  * The seek bar with elapsed and remaining time, the top row of the desktop-style player
  * bar. While the thumb is held it shows the dragged position, not the backend's, so the
  * handle does not fight the position ticks.
+ *
+ * [position] is a lambda, not a value: this composable is the only place the playback
+ * position is read, so a tick invalidates the seek bar and the two labels and nothing above
+ * them. Hand it `{ positionState.value }` from a `collectAsStateWithLifecycle` that the
+ * caller never reads itself.
  */
 @Composable
 fun Timeline(
-    positionMs: Long,
-    durationMs: Long,
+    position: () -> PlaybackPosition,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     showTimes: Boolean = true,
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
-    val fraction = if (durationMs <= 0) 0f else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-    val shown = if (dragging) dragFraction else fraction
+    val current = position()
+    val durationMs = current.durationMs
+    val shown = if (dragging) dragFraction else current.fraction
 
     Row(modifier = modifier.fillMaxWidth()) {
         if (showTimes) {
@@ -68,22 +74,24 @@ fun Timeline(
     }
 }
 
-/** The thin, non-interactive progress line the mini player draws along its bottom edge. */
+/**
+ * The thin, non-interactive progress line the mini player draws along its top edge.
+ *
+ * [fraction] is read inside `drawBehind`, so a tick invalidates the *draw* phase only: no
+ * recomposition, no re-layout, and no state read at all in the mini player around it.
+ */
 @Composable
-fun TimelineBar(positionMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
-    val fraction = if (durationMs <= 0) 0f else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-    Box(
+fun TimelineBar(fraction: () -> Float, modifier: Modifier = Modifier) {
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val progressColor = MaterialTheme.colorScheme.primary
+    Spacer(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.timelineHeight)
             .clip(MaterialTheme.shapes.extraSmall)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(fraction)
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.primary),
-        )
-    }
+            .drawBehind {
+                drawRect(trackColor)
+                drawRect(progressColor, size = Size(size.width * fraction(), size.height))
+            },
+    )
 }

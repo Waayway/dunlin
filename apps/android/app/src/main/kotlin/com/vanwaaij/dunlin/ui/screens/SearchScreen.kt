@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.AiFilter
@@ -71,10 +72,14 @@ fun SearchScreen(
                 null
             },
         ) { results ->
+            // Hoisted out of the lazy list's lambda and remembered: it walks every result,
+            // and the note it decides on only changes when the results or the setting do.
+            val anyBlocked = remember(results, allowAi) {
+                results.tracks.any { AiFilter.isBlocked(it, allowAi) }
+            }
             LazyColumn(contentPadding = contentPadding) {
                 if (results.tracks.isNotEmpty()) {
                     sectionHeader("Tracks")
-                    val anyBlocked = results.tracks.any { AiFilter.isBlocked(it, allowAi) }
                     if (anyBlocked) {
                         item(key = "ai-note") {
                             Text(
@@ -88,7 +93,7 @@ fun SearchScreen(
                             )
                         }
                     }
-                    items(items = results.tracks, key = { "t-${it.id.value}" }) { track ->
+                    items(items = results.tracks, key = { "t-${it.id.value}" }, contentType = { "track" }) { track ->
                         val blocked = AiFilter.isBlocked(track, allowAi)
                         TrackRow(
                             track = track,
@@ -103,19 +108,19 @@ fun SearchScreen(
                 }
                 if (results.albums.isNotEmpty()) {
                     sectionHeader("Albums")
-                    items(items = results.albums, key = { "al-${it.id.value}" }) { album ->
+                    items(items = results.albums, key = { "al-${it.id.value}" }, contentType = { "album" }) { album ->
                         AlbumCard(album = album, onClick = { events.onAlbumClick(album.id.value) })
                     }
                 }
                 if (results.artists.isNotEmpty()) {
                     sectionHeader("Artists")
-                    items(items = results.artists, key = { "ar-${it.id.value}" }) { artist ->
+                    items(items = results.artists, key = { "ar-${it.id.value}" }, contentType = { "artist" }) { artist ->
                         ArtistRow(artist = artist, onClick = { events.onArtistClick(artist.id.value) })
                     }
                 }
                 if (results.playlists.isNotEmpty()) {
                     sectionHeader("Playlists")
-                    items(items = results.playlists, key = { "pl-${it.id.value}" }) { playlist ->
+                    items(items = results.playlists, key = { "pl-${it.id.value}" }, contentType = { "playlist" }) { playlist ->
                         PlaylistRow(
                             playlist = playlist,
                             onClick = { events.onPlaylistClick(playlist.id.value) },

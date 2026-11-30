@@ -19,9 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
+import com.vanwaaij.dunlin.domain.SleepTimer
+import com.vanwaaij.dunlin.ui.player.TransportState
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /** The transport callbacks a player surface needs. One object, so every surface agrees. */
@@ -41,7 +42,7 @@ data class PlayerActions(
  */
 @Composable
 fun PlayerControls(
-    state: PlayerState,
+    transport: TransportState,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
     showSecondary: Boolean = true,
@@ -56,8 +57,8 @@ fun PlayerControls(
             IconButton(onClick = actions.onCycleShuffle) {
                 Icon(
                     imageVector = Icons.Filled.Shuffle,
-                    contentDescription = "Shuffle: ${state.shuffle.label}",
-                    tint = if (state.shuffle == ShuffleMode.Off) scheme.onSurfaceVariant else scheme.primary,
+                    contentDescription = "Shuffle: ${transport.shuffle.label}",
+                    tint = if (transport.shuffle == ShuffleMode.Off) scheme.onSurfaceVariant else scheme.primary,
                 )
             }
         }
@@ -66,8 +67,8 @@ fun PlayerControls(
         }
         FilledIconButton(onClick = actions.onPlayPause, modifier = Modifier.size(Dimens.playButton)) {
             Icon(
-                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                imageVector = if (transport.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (transport.isPlaying) "Pause" else "Play",
             )
         }
         IconButton(onClick = actions.onNext) {
@@ -76,16 +77,16 @@ fun PlayerControls(
         if (showSecondary) {
             IconButton(onClick = actions.onCycleRepeat) {
                 Icon(
-                    imageVector = if (state.repeat == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                    contentDescription = "Repeat: ${state.repeat.label}",
-                    tint = if (state.repeat == RepeatMode.Off) scheme.onSurfaceVariant else scheme.primary,
+                    imageVector = if (transport.repeat == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    contentDescription = "Repeat: ${transport.repeat.label}",
+                    tint = if (transport.repeat == RepeatMode.Off) scheme.onSurfaceVariant else scheme.primary,
                 )
             }
             IconButton(onClick = actions.onOpenSleepTimer) {
                 Icon(
                     imageVector = Icons.Filled.Bedtime,
                     contentDescription = "Sleep timer",
-                    tint = if (state.sleepTimer == com.vanwaaij.dunlin.domain.SleepTimer.Off) {
+                    tint = if (transport.sleepTimer == SleepTimer.Off) {
                         scheme.onSurfaceVariant
                     } else {
                         scheme.primary

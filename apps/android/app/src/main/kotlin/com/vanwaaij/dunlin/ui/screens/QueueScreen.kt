@@ -18,7 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.ui.player.QueueState
 import com.vanwaaij.dunlin.domain.QueueItem
 import com.vanwaaij.dunlin.ui.components.TrackRow
 import com.vanwaaij.dunlin.ui.theme.Dimens
@@ -26,18 +26,21 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
 /**
  * The queue, in the desktop's three sections: what is playing now, what the user queued
  * next, and the rest of the context (album, playlist or radio) that follows it.
+ *
+ * Takes [QueueState], not the whole player snapshot: the queue has nothing to say about the
+ * playback position, and a 60-row list must not re-measure itself twice a second.
  */
 @Composable
 fun QueueScreen(
-    state: PlayerState,
+    queue: QueueState,
     onPlayNow: (QueueItem) -> Unit,
     onRemove: (QueueItem) -> Unit,
     onToggleFavorite: (QueueItem) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
-    val current = state.current
-    if (current == null && state.userQueue.isEmpty() && state.contextQueue.isEmpty()) {
+    val current = queue.current
+    if (queue.isEmpty) {
         Column(
             modifier = modifier.fillMaxSize().padding(Dimens.gapLarge),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -67,15 +70,15 @@ fun QueueScreen(
                 )
             }
         }
-        if (state.userQueue.isNotEmpty()) {
+        if (queue.userQueue.isNotEmpty()) {
             header("Next in queue")
-            queueItems(state.userQueue, onPlayNow, onRemove, onToggleFavorite)
+            queueItems(queue.userQueue, onPlayNow, onRemove, onToggleFavorite)
         }
-        if (state.contextQueue.isNotEmpty()) {
+        if (queue.contextQueue.isNotEmpty()) {
             header(
-                if (state.contextLabel.isBlank()) "Next up" else "Next from ${state.contextLabel}",
+                if (queue.contextLabel.isBlank()) "Next up" else "Next from ${queue.contextLabel}",
             )
-            queueItems(state.contextQueue, onPlayNow, onRemove, onToggleFavorite)
+            queueItems(queue.contextQueue, onPlayNow, onRemove, onToggleFavorite)
         }
     }
 }
@@ -96,7 +99,9 @@ private fun LazyListScope.queueItems(
     onRemove: (QueueItem) -> Unit,
     onToggleFavorite: (QueueItem) -> Unit,
 ) {
-    items(items = items, key = { it.entryId }) { entry ->
+    // contentType: every row here is the same shape, so the lazy layout reuses the node
+    // instead of rebuilding one when the queue scrolls.
+    items(items = items, key = { it.entryId }, contentType = { "queue-item" }) { entry ->
         TrackRow(
             track = entry.track,
             onClick = { onPlayNow(entry) },

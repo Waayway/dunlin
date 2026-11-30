@@ -36,18 +36,21 @@ fun CollectionRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val settings by container.settings.state.collectAsStateWithLifecycle()
-    val playerState by player.state.collectAsStateWithLifecycle()
+    val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
     var sortOpen by remember { mutableStateOf(false) }
 
-    val favorites = (state as? BackendResult.Ok)?.value?.let { viewModel.sortedFavorites(it) }.orEmpty()
-    val favoriteIds = favorites.map { it.id }
+    // Remembered: see AlbumRoute -- sorting and the id list both ran on every recomposition.
+    val favorites = remember(state, sort) {
+        (state as? BackendResult.Ok)?.value?.let { viewModel.sortedFavorites(it) }.orEmpty()
+    }
+    val favoriteIds = remember(favorites) { favorites.map { it.id } }
 
     CollectionScreen(
         state = state,
         favorites = favorites,
         sort = sort,
         allowAi = settings.allowAiTracks,
-        currentTrackId = playerState.current?.id,
+        currentTrackId = currentTrackId,
         contentPadding = contentPadding,
         onAlbumClick = { navController.navigate(Routes.album(it)) },
         onArtistClick = { navController.navigate(Routes.artist(it)) },

@@ -1,5 +1,8 @@
 package com.vanwaaij.dunlin.domain
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class Playlist(
     val id: PlaylistId,
     val title: String,
@@ -11,6 +14,7 @@ data class Playlist(
     val mosaicCoverUrls: List<String> = emptyList(),
 )
 
+@Immutable
 data class PlaylistDetail(
     val playlist: Playlist,
     val tracks: List<Track>,

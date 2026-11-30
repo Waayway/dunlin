@@ -64,7 +64,10 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
     val player: PlayerViewModel = viewModel(
         factory = ContainerViewModelFactory(container) { PlayerViewModel(it.backend) },
     )
-    val playerState by player.state.collectAsStateWithLifecycle()
+    val transport by player.transport.collectAsStateWithLifecycle()
+    // Collected but deliberately NOT read here: the shell hands the State down as a lambda,
+    // so a position tick invalidates the seek bar and the progress line, not the Scaffold.
+    val position = player.position.collectAsStateWithLifecycle()
     val message by player.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var sleepOpen by remember { mutableStateOf(false) }
@@ -88,15 +91,19 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
     val route = backStackEntry?.destination?.route
     val fullscreen = route == Routes.NOW_PLAYING
 
-    val actions = PlayerActions(
-        onPlayPause = player::playPause,
-        onNext = player::next,
-        onPrevious = player::previous,
-        onSeek = player::seek,
-        onCycleShuffle = player::cycleShuffle,
-        onCycleRepeat = player::cycleRepeat,
-        onOpenSleepTimer = { sleepOpen = true },
-    )
+    // Remembered: a fresh bundle of method references on every recomposition is a fresh
+    // argument for every player surface below.
+    val actions = remember(player) {
+        PlayerActions(
+            onPlayPause = player::playPause,
+            onNext = player::next,
+            onPrevious = player::previous,
+            onSeek = player::seek,
+            onCycleShuffle = player::cycleShuffle,
+            onCycleRepeat = player::cycleRepeat,
+            onOpenSleepTimer = { sleepOpen = true },
+        )
+    }
 
     JankMonitor(
         route = route,
@@ -138,7 +145,8 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
                             Column {
                             if (widthClass.usesBottomBar) {
                                 MiniPlayer(
-                                    state = playerState,
+                                    transport = transport,
+                                    progress = { position.value.fraction },
                                     onOpen = { navController.navigate(Routes.NOW_PLAYING) },
                                     onPlayPause = player::playPause,
                                     onNext = player::next,
@@ -149,7 +157,8 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
                                 )
                             } else {
                                 PlayerBar(
-                                    state = playerState,
+                                    transport = transport,
+                                    position = { position.value },
                                     actions = actions,
                                     onOpen = { navController.navigate(Routes.NOW_PLAYING) },
                                 )
@@ -174,7 +183,7 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
 
     if (sleepOpen) {
         SleepTimerSheet(
-            current = playerState.sleepTimer,
+            current = transport.sleepTimer,
             countdown = null,
             onSelect = {
                 player.setSleepTimer(it)

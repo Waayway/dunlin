@@ -33,12 +33,12 @@ fun ArtistRoute(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by container.settings.state.collectAsStateWithLifecycle()
-    val playerState by player.state.collectAsStateWithLifecycle()
+    val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
 
     ArtistScreen(
         state = state,
         allowAi = settings.allowAiTracks,
-        currentTrackId = playerState.current?.id,
+        currentTrackId = currentTrackId,
         contentPadding = contentPadding,
         onAlbumClick = { navController.navigate(Routes.album(it)) },
         events = TrackListEvents(

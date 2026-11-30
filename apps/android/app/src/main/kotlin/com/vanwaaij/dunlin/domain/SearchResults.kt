@@ -1,6 +1,9 @@
 package com.vanwaaij.dunlin.domain
 
+import androidx.compose.runtime.Immutable
+
 /** Search results, kept in sections so the screen can render them in a fixed order. */
+@Immutable
 data class SearchResults(
     val query: String,
     val tracks: List<Track> = emptyList(),

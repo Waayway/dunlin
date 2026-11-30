@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.HomeFeed
@@ -39,8 +40,11 @@ fun HomeScreen(
         emptyBody = "Dunlin builds Home from what you play. With AI tracks off, shelves made only of " +
             "AI-tagged releases are left out.",
     ) { feed ->
+        // Remembered: the filter allocated a new list on every recomposition, and a new
+        // list instance is also a new (unequal) argument for the lazy list below.
+        val shelves = remember(feed) { feed.shelves.filter { it.albums.isNotEmpty() } }
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = contentPadding) {
-            items(items = feed.shelves.filter { it.albums.isNotEmpty() }, key = { it.id }) { shelf ->
+            items(items = shelves, key = { it.id }, contentType = { "shelf" }) { shelf ->
                 ShelfRow(shelf = shelf, onAlbumClick = onAlbumClick)
             }
         }
@@ -56,7 +60,7 @@ private fun ShelfRow(shelf: Shelf, onAlbumClick: (String) -> Unit) {
             modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
         )
         LazyRow(contentPadding = PaddingValues(horizontal = Dimens.gap)) {
-            items(items = shelf.albums, key = { it.id.value }) { album ->
+            items(items = shelf.albums, key = { it.id.value }, contentType = { "album" }) { album ->
                 AlbumCard(album = album, onClick = { onAlbumClick(album.id.value) })
             }
         }

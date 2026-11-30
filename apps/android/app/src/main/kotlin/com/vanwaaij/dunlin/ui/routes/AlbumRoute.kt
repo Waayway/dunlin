@@ -37,17 +37,21 @@ fun AlbumRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val settings by container.settings.state.collectAsStateWithLifecycle()
-    val playerState by player.state.collectAsStateWithLifecycle()
+    val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
     var sortOpen by remember { mutableStateOf(false) }
 
-    val tracks = (state as? BackendResult.Ok)?.value?.let { viewModel.sortedTracks(it) }.orEmpty()
+    // Remembered: the sort walks the whole list, and this ran on every recomposition of
+    // the route -- which, while the route still collected the player state, meant twice a second.
+    val tracks = remember(state, sort) {
+        (state as? BackendResult.Ok)?.value?.let { viewModel.sortedTracks(it) }.orEmpty()
+    }
 
     AlbumScreen(
         state = state,
         tracks = tracks,
         sort = sort,
         allowAi = settings.allowAiTracks,
-        currentTrackId = playerState.current?.id,
+        currentTrackId = currentTrackId,
         contentPadding = contentPadding,
         events = TrackListEvents(
             onPlayAll = { player.play(PlaySource.Album(id)) },

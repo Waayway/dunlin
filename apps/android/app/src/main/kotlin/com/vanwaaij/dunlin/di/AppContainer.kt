@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.di
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Stable
 import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.fake.FakeBackend
@@ -19,7 +20,12 @@ import kotlinx.coroutines.launch
  * The backend is chosen by `BuildConfig.BACKEND`, which comes from the Gradle property
  * `dunlin.backend` and defaults to `fake`. Phase 8 builds with `-Pdunlin.backend=rust`;
  * no screen changes.
+ *
+ * `@Stable` because it is built once per process and its properties never change identity.
+ * Without it the Compose compiler treats every `*Route` that takes a container as having an
+ * unstable parameter, which the stability report showed eleven times.
  */
+@Stable
 class AppContainer private constructor(
     val backend: Backend,
     val settings: SettingsStore,

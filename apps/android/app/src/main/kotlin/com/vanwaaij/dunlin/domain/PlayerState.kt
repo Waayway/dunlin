@@ -1,5 +1,7 @@
 package com.vanwaaij.dunlin.domain
 
+import androidx.compose.runtime.Immutable
+
 /** What the transport is doing. */
 enum class PlaybackStatus { Idle, Playing, Paused, Buffering }
 
@@ -7,6 +9,7 @@ enum class PlaybackStatus { Idle, Playing, Paused, Buffering }
  * The whole player snapshot the UI renders. One immutable value, pushed as a Flow, so the
  * mini player, the player bar and Now Playing can never disagree.
  */
+@Immutable
 data class PlayerState(
     val status: PlaybackStatus = PlaybackStatus.Idle,
     val current: Track? = null,

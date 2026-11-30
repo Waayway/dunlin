@@ -27,13 +27,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.Lyrics
-import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.QueueItem
 import com.vanwaaij.dunlin.ui.components.CoverArt
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerControls
 import com.vanwaaij.dunlin.ui.components.Timeline
 import com.vanwaaij.dunlin.ui.nav.WidthClass
+import com.vanwaaij.dunlin.ui.player.PlaybackPosition
+import com.vanwaaij.dunlin.ui.player.QueueState
+import com.vanwaaij.dunlin.ui.player.TransportState
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 private enum class NowPlayingTab(val label: String) { Lyrics("Lyrics"), Queue("Queue") }
@@ -41,10 +43,16 @@ private enum class NowPlayingTab(val label: String) { Lyrics("Lyrics"), Queue("Q
 /**
  * Now Playing, fullscreen. Large cover, title/artist/album, transport, and a Lyrics/Queue
  * tab row: side by side with the cover on expanded width, stacked underneath on compact.
+ *
+ * It takes three narrow slices instead of the player snapshot. The position is only handed
+ * on as a lambda — to the seek bar and to the lyrics pane — so a tick does not recompose
+ * the cover, the titles or the queue list.
  */
 @Composable
 fun NowPlayingScreen(
-    state: PlayerState,
+    transport: TransportState,
+    position: () -> PlaybackPosition,
+    queue: QueueState,
     lyrics: BackendResult<Lyrics>,
     widthClass: WidthClass,
     actions: PlayerActions,
@@ -53,7 +61,7 @@ fun NowPlayingScreen(
     onRemoveQueueItem: (QueueItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val track = state.current
+    val track = transport.current
     if (track == null) {
         Column(
             modifier = modifier.fillMaxSize().padding(Dimens.gapLarge),
@@ -102,12 +110,11 @@ fun NowPlayingScreen(
                 textAlign = TextAlign.Center,
             )
             Timeline(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
+                position = position,
                 onSeek = actions.onSeek,
                 modifier = Modifier.padding(top = Dimens.gap),
             )
-            PlayerControls(state = state, actions = actions)
+            PlayerControls(transport = transport, actions = actions)
         }
     }
 
@@ -125,13 +132,13 @@ fun NowPlayingScreen(
             when (tab) {
                 NowPlayingTab.Lyrics -> LyricsPane(
                     lyrics = lyrics,
-                    positionMs = state.positionMs,
+                    positionMs = { position().positionMs },
                     onRetry = onRetryLyrics,
                     modifier = Modifier.weight(1f),
                 )
 
                 NowPlayingTab.Queue -> QueueScreen(
-                    state = state,
+                    queue = queue,
                     onPlayNow = onPlayQueueItem,
                     onRemove = onRemoveQueueItem,
                     onToggleFavorite = {},

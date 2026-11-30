@@ -1,11 +1,14 @@
 package com.vanwaaij.dunlin.domain
 
+import androidx.compose.runtime.Immutable
+
 /** One line of lyrics; [atMs] is null for unsynced lyrics. */
 data class LyricsLine(
     val atMs: Long?,
     val text: String,
 )
 
+@Immutable
 data class Lyrics(
     val trackId: TrackId,
     val lines: List<LyricsLine>,

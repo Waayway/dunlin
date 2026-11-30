@@ -8,11 +8,12 @@ import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 import com.vanwaaij.dunlin.ui.screens.QueueScreen
 
+/** The queue page takes the queue slice only: the position never reaches this screen. */
 @Composable
 fun QueueRoute(player: PlayerViewModel, contentPadding: PaddingValues) {
-    val state by player.state.collectAsStateWithLifecycle()
+    val queue by player.queue.collectAsStateWithLifecycle()
     QueueScreen(
-        state = state,
+        queue = queue,
         contentPadding = contentPadding,
         onPlayNow = { player.play(PlaySource.SingleTrack(it.track.id)) },
         onRemove = { player.removeFromQueue(it.entryId) },

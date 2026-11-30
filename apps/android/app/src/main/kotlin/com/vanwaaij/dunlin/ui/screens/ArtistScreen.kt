@@ -50,7 +50,7 @@ fun ArtistScreen(
             }
             if (detail.topTracks.isNotEmpty()) {
                 item(key = "top-tracks-title") { SectionTitle("Top tracks") }
-                items(items = detail.topTracks, key = { it.id.value }) { track: Track ->
+                items(items = detail.topTracks, key = { it.id.value }, contentType = { "track" }) { track: Track ->
                     val blocked = AiFilter.isBlocked(track, allowAi)
                     TrackRow(
                         track = track,
@@ -65,7 +65,7 @@ fun ArtistScreen(
                 item(key = "albums-title") { SectionTitle("Albums") }
                 item(key = "albums") {
                     LazyRow(contentPadding = PaddingValues(horizontal = Dimens.gap)) {
-                        items(items = detail.albums, key = { it.id.value }) { album ->
+                        items(items = detail.albums, key = { it.id.value }, contentType = { "album" }) { album ->
                             AlbumCard(album = album, onClick = { onAlbumClick(album.id.value) })
                         }
                     }

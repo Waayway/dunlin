@@ -1,5 +1,7 @@
 package com.vanwaaij.dunlin.domain
 
+import androidx.compose.runtime.Immutable
+
 data class Album(
     val id: AlbumId,
     val title: String,
@@ -13,6 +15,7 @@ data class Album(
 )
 
 /** An album with its tracks, as returned by `Backend.album`. */
+@Immutable
 data class AlbumDetail(
     val album: Album,
     val tracks: List<Track>,

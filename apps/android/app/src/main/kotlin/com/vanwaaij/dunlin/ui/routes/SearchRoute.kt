@@ -29,13 +29,13 @@ fun SearchRoute(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by container.settings.state.collectAsStateWithLifecycle()
-    val playerState by player.state.collectAsStateWithLifecycle()
+    val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
 
     SearchScreen(
         query = query,
         state = state,
         allowAi = settings.allowAiTracks,
-        currentTrackId = playerState.current?.id,
+        currentTrackId = currentTrackId,
         contentPadding = contentPadding,
         events = SearchEvents(
             onQueryChange = viewModel::onQueryChange,

@@ -1,6 +1,9 @@
 package com.vanwaaij.dunlin.domain
 
+import androidx.compose.runtime.Immutable
+
 /** The user's library: favorites and playlists, as the Collection screen shows them. */
+@Immutable
 data class Library(
     val favoriteTracks: List<Track>,
     val albums: List<Album>,
