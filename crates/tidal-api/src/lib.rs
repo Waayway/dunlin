@@ -10,7 +10,7 @@ mod playback;
 mod radio;
 mod session;
 
-pub use browser_opener::{BrowserOpener, SystemBrowserOpener};
+pub use browser_opener::{BrowserOpener, HostOpensBrowser, SystemBrowserOpener};
 pub use catalog::TidalCatalog;
 pub use client_handle::ClientHandle;
 pub use error::TidalApiError;

@@ -313,6 +313,42 @@ mod tests {
     }
 
     #[test]
+    fn start_login_with_a_host_that_opens_the_browser_itself_still_publishes_the_url() {
+        // The Android case: Kotlin opens the Custom Tab, the core launches nothing.
+        let session = TidalSession::with_browser_opener(
+            Arc::new(MemoryStore::new()),
+            Box::new(crate::HostOpensBrowser),
+        );
+        pollster::block_on(session.start_login()).unwrap();
+        match session.state() {
+            LoginState::AwaitingBrowser { url } => {
+                assert!(url.starts_with("https://login.tidal.com/authorize"));
+            }
+            other => panic!("expected AwaitingBrowser, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn start_login_fails_and_publishes_no_url_when_the_browser_cannot_be_launched() {
+        // What the phone showed with `SystemBrowserOpener` and no `xdg-open`: the URL is only
+        // stored after `open` succeeded, so the user was left with an error and no link.
+        struct Missing;
+        impl BrowserOpener for Missing {
+            fn open(&self, _url: &str) -> Result<(), TidalApiError> {
+                Err(TidalApiError::Browser(
+                    "No such file or directory (os error 2)".into(),
+                ))
+            }
+        }
+        let session =
+            TidalSession::with_browser_opener(Arc::new(MemoryStore::new()), Box::new(Missing));
+        assert!(pollster::block_on(session.start_login()).is_err());
+        assert!(!matches!(
+            session.state(),
+            LoginState::AwaitingBrowser { .. }
+        ));
+    }
+    #[test]
     fn finish_login_rejects_a_redirect_url_without_a_code_before_any_network_call() {
         let (session, _opener) = session_with_recording_opener();
         let result =

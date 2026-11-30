@@ -39,7 +39,12 @@ pub(crate) fn build(
         secrets.clone(),
         SESSION_KEY,
     ));
-    let session = Arc::new(tidal_api::TidalSession::new(store));
+    // Kotlin opens the sign-in page (a Custom Tab) from the login state's URL: the core must not
+    // try to launch a browser, Android has no `xdg-open` and `SystemBrowserOpener` fails with ENOENT.
+    let session = Arc::new(tidal_api::TidalSession::with_browser_opener(
+        store,
+        Box::new(tidal_api::HostOpensBrowser),
+    ));
     // Local only — `tidal-api`'s `restore` makes no network call — so doing it here,
     // before the first frame, cannot block on a socket. A restored session then needs its
     // country code, which *is* a network call, so that one is detached exactly as the
