@@ -13,6 +13,8 @@ pub mod history_state;
 mod inputs;
 mod integration_action;
 mod integration_watch;
+mod keyboard_action;
+mod keyboard_state;
 pub mod loadable;
 pub mod login_action;
 pub mod lyrics_scroll;

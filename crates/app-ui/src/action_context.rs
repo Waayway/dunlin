@@ -36,6 +36,9 @@ impl AppShell {
             equalizer_preset: settings.equalizer.preset,
             theme: settings.theme,
             allow_ai_tracks: settings.allow_ai_tracks,
+            // The user's own bindings, so a palette row's hint is the key that actually
+            // works rather than the one the registry ships.
+            keys: self.keymap(),
         }
     }
 

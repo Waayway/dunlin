@@ -102,6 +102,10 @@ pub struct Theme {
     /// The equalizer's per-band dB readout ("+12 dB"), centred, so clicking − or + never
     /// moves the button under the pointer.
     pub eq_band_value_width: Pixels,
+    /// The Keyboard section's chord column ("Ctrl+Shift+N", "Press the keys…"): fixed,
+    /// so the Change/Clear/Reset buttons line up down the list instead of stepping with
+    /// each chord's own width.
+    pub shortcut_chord_width: Pixels,
     /// A track row's heart column: fixed so neither the heart nor the quality pill
     /// after it drifts with whichever row happens to render first.
     pub row_favorite_width: Pixels,
@@ -189,6 +193,7 @@ impl Theme {
             volume_readout_width: px(58.0),
             eq_band_label_width: px(64.0),
             eq_band_value_width: px(56.0),
+            shortcut_chord_width: px(132.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),
@@ -256,6 +261,7 @@ impl Theme {
             volume_readout_width: px(58.0),
             eq_band_label_width: px(64.0),
             eq_band_value_width: px(56.0),
+            shortcut_chord_width: px(132.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),

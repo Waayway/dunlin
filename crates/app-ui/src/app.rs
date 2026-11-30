@@ -26,6 +26,7 @@ use crate::components::speed_menu::OpenSpeedMenu;
 use crate::history_state::{HistoryTab, HistoryTop};
 use crate::inputs::ShellInputs;
 use crate::integration_watch;
+use crate::keyboard_state::KeyboardEditor;
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
@@ -161,6 +162,10 @@ pub struct AppShell {
     /// again first. Session-only and never persisted (the brief's own call): it is an
     /// ordering of a list the registry already owns, not a preference.
     pub(crate) palette_recent: Vec<Invocation>,
+    /// The Keyboard section's half-finished business: which row is listening for a chord
+    /// and which rebinding is waiting on a "Replace" (`keyboard_state.rs`). What the user
+    /// settles on goes into the settings; none of this does.
+    pub(crate) keyboard: KeyboardEditor,
 }
 
 impl AppShell {
@@ -241,6 +246,7 @@ impl AppShell {
             speed_menu: None,
             palette: None,
             palette_recent: Vec::new(),
+            keyboard: KeyboardEditor::default(),
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);
@@ -299,6 +305,10 @@ impl AppShell {
         self.nav = reduce_nav(&self.nav, action);
         let current = self.route().clone();
         if current != previous {
+            // Leaving the settings page must not leave a Keyboard row listening: a row
+            // that is recording swallows every key, and one left armed on the Home page
+            // would look like a dead keyboard.
+            self.keyboard.reset();
             match &current {
                 Route::Album(id) => self.load_album(id.clone(), cx),
                 Route::Artist(id) => self.load_artist(id.clone(), cx),
@@ -467,6 +477,11 @@ impl AppShell {
             if closes {
                 self.close_palette(window, cx);
             }
+            return;
+        }
+        // While a row of the Keyboard section is listening, the keyboard belongs to it:
+        // the key the user is choosing must be recorded, not run (`keyboard_action.rs`).
+        if self.take_recorded_keystroke(&event.keystroke, cx) {
             return;
         }
         // Plain-letter and arrow shortcuts stay out of the way of typing.

@@ -412,6 +412,7 @@ dependencies = [
  "app-catalog",
  "app-core",
  "app-fakes",
+ "app-keys",
  "app-queue",
  "app-radio",
  "app-settings",
