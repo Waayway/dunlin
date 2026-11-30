@@ -172,6 +172,7 @@ class FakeBackend(
             tracks = playable,
             contextLabel = resolved.label,
             startAt = playable.firstOrNull { it.id == resolved.startAt },
+            source = source,
         )
         BackendResult.Ok(Unit)
     }

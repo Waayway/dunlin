@@ -24,6 +24,12 @@ data class PlayerState(
     /** The rest of the album/playlist/radio that is playing. */
     val contextQueue: List<QueueItem> = emptyList(),
     val contextLabel: String = "",
+    /**
+     * What the user asked for, kept so the resume store can write down *where* the queue
+     * came from and "last album or playlist from its beginning" has an id to use
+     * (`resume.ResumeSnapshot`). Null when nothing was ever played in this session.
+     */
+    val contextSource: PlaySource? = null,
 ) {
     val durationMs: Long get() = current?.durationMs ?: 0
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing

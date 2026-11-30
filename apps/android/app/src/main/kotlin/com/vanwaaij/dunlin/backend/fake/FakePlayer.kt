@@ -1,5 +1,6 @@
 package com.vanwaaij.dunlin.backend.fake
 
+import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.QueueItem
@@ -33,7 +34,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
     private var sleepArmedAtMs = 0L
 
     /** Loads [tracks] (already AI-filtered), starting at [startAt] if it is in the list. */
-    fun load(tracks: List<Track>, contextLabel: String, startAt: Track?) {
+    fun load(tracks: List<Track>, contextLabel: String, startAt: Track?, source: PlaySource?) {
         val ordered = ShuffleOrder.shuffleTracks(tracks, current.shuffle, shuffleSeed)
         val from = ordered.indexOfFirst { it.id == startAt?.id }.takeIf { it >= 0 } ?: 0
         val queue = ordered.drop(from) + ordered.take(from)
@@ -46,6 +47,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
             positionMs = 0,
             contextLabel = contextLabel,
             contextQueue = queue.drop(1).toQueueItems("ctx"),
+            contextSource = source,
         )
     }
 
