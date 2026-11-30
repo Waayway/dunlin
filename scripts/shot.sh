@@ -72,6 +72,13 @@
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
 #   lyrics-plain  the same for the fixture track whose lyric has no timestamps.
+#   palette       Ctrl+K: the command palette over the Home page, every registry action
+#                 grouped, with each one's current shortcut. Turns on
+#                 --fake-player-playing itself, so the transport rows are available.
+#   palette-search  the palette with "grav" typed: the matching actions, then the
+#                 catalog's tracks, albums and artists and the matching playlists.
+#   palette-theme  the palette with "theme" typed: an action with an argument as one row
+#                 per choice, ticked on the one in force.
 #   sleep-menu    the player bar's sleep (moon) button clicked open: the preset menu,
 #                 flipped up off the bottom edge. Turns on --fake-player-playing itself.
 #   now-playing-sleep  the fullscreen Now Playing view's own sleep button, then "30
@@ -183,6 +190,7 @@ case "$page" in
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
     sleep-menu | now-playing-sleep | speed-menu | now-playing-speed | \
+    palette | palette-search | palette-theme | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
     history | activity | blocked | \
@@ -305,7 +313,9 @@ done
 # two pages are run at several widths. Set here rather than left to the caller so the
 # page name alone is enough (passing the flags again as well is harmless).
 case "$page" in
-  player-menu | sleep-menu | speed-menu) fake_player_playing="1" ;;
+  player-menu | sleep-menu | speed-menu | palette | palette-search | palette-theme)
+    fake_player_playing="1"
+    ;;
   now-playing-menu | now-playing-sleep | now-playing-speed)
     fake_player_playing="1"
     fake_open_now_playing="1"
@@ -699,6 +709,38 @@ case "$page" in
     sleep 1
     # Park the pointer clear of the menu, same reason as player-menu above.
     DISPLAY="$display" xdotool mousemove --sync $(( window_width - 60 )) 100
+    sleep 2
+    ;;
+  palette)
+    # Ctrl+K opens the palette with an empty query: the whole registry, grouped, with
+    # each action's current shortcut at the end of the row. --fake-player-playing (set
+    # above) is what makes the transport rows available rather than greyed out.
+    DISPLAY="$display" xdotool key ctrl+k
+    sleep 1
+    # Park the pointer off the rows, so no row is left hovered on top of the keyboard
+    # selection (the first row, highlighted by the palette itself).
+    DISPLAY="$display" xdotool mousemove --sync 100 $(( window_height - 120 ))
+    sleep 2
+    ;;
+  palette-search)
+    # The same palette with "grav" typed: the actions that match, then the fake
+    # catalog's tracks, albums, artists and the sidebar playlists whose names match —
+    # the same query the `search` page shot uses, so the two can be compared.
+    DISPLAY="$display" xdotool key ctrl+k
+    sleep 1
+    DISPLAY="$display" xdotool type --delay 50 "grav"
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 100 $(( window_height - 120 ))
+    sleep 2
+    ;;
+  palette-theme)
+    # "theme" typed: an action that takes an argument, as one row per choice, with a
+    # tick on the one in force — and the keyword rows ("dark", "light") that found it.
+    DISPLAY="$display" xdotool key ctrl+k
+    sleep 1
+    DISPLAY="$display" xdotool type --delay 50 "theme"
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 100 $(( window_height - 120 ))
     sleep 2
     ;;
   sleep-menu)
