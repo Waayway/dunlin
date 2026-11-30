@@ -4,6 +4,7 @@
 
 pub mod engine;
 pub mod error;
+pub mod loudness;
 pub mod replaygain;
 pub mod sink;
 pub mod source;
