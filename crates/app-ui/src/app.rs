@@ -9,7 +9,7 @@ use app_core::{
     IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, PlaylistId, RecordedPlay,
     SearchResults, Services, TrackId,
 };
-use app_settings::SettingsHub;
+use app_settings::{SettingsHub, ThemeChoice};
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
@@ -106,6 +106,10 @@ pub struct AppShell {
     /// The system's own light/dark preference, so `ThemeChoice::System` has something
     /// to follow after an override has been set and cleared again.
     pub(crate) system_appearance: WindowAppearance,
+    /// `--theme`'s forced palette, which outranks the saved choice for as long as the
+    /// process runs. Kept here because every settings edit re-applies the theme, and
+    /// without it the first edit of a run would silently undo the flag.
+    pub(crate) theme_override: Option<ThemeChoice>,
     /// The image cache's measured size, kept until something invalidates it (walking
     /// the cache directory on every repaint would be silly).
     pub(crate) cache_usage_bytes: Option<u64>,
@@ -142,10 +146,12 @@ pub struct AppShell {
 impl AppShell {
     /// `system_appearance` is the desktop's own light/dark setting, which the window
     /// reports; the shell keeps it so `ThemeChoice::System` stays meaningful.
+    /// `theme_override` is `--theme`'s forced palette, or `None` to follow the setting.
     pub fn new(
         services: Services,
         settings: Arc<SettingsHub>,
         system_appearance: WindowAppearance,
+        theme_override: Option<ThemeChoice>,
         initial_nav: Option<NavAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -197,6 +203,7 @@ impl AppShell {
             settings_error: None,
             settings_save_generation: 0,
             system_appearance,
+            theme_override,
             cache_usage_bytes: None,
             integration_reports: reports,
             integration_notice: None,

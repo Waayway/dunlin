@@ -257,6 +257,16 @@ fn start_history_recorder(services: &Services) {
     }
 }
 
+/// `--theme`'s palette as the shell's standing override: `system` means "no override,
+/// follow the saved choice", the other two outrank it for the whole run.
+fn forced_theme(arg: ThemeArg) -> Option<app_settings::ThemeChoice> {
+    match arg {
+        ThemeArg::Dark => Some(app_settings::ThemeChoice::Dark),
+        ThemeArg::Light => Some(app_settings::ThemeChoice::Light),
+        ThemeArg::System => None,
+    }
+}
+
 /// Opens the settings file, or falls back to an in-memory store when the config
 /// directory cannot be used at all (a read-only home, a sandbox) — in which case the app
 /// still runs, it just forgets the user's choices at exit. Never a reason not to start.
@@ -531,6 +541,7 @@ fn main() {
                         services,
                         settings_hub,
                         system_appearance,
+                        forced_theme(theme_arg),
                         initial_nav,
                         window,
                         cx,
@@ -549,4 +560,24 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_flag_becomes_a_standing_override_and_system_becomes_none() {
+        assert_eq!(
+            forced_theme(ThemeArg::Dark),
+            Some(app_settings::ThemeChoice::Dark)
+        );
+        assert_eq!(
+            forced_theme(ThemeArg::Light),
+            Some(app_settings::ThemeChoice::Light)
+        );
+        // `system` is "no override": the saved choice (and the desktop's appearance
+        // behind it) keeps deciding, including after a settings edit re-applies it.
+        assert_eq!(forced_theme(ThemeArg::System), None);
+    }
 }
