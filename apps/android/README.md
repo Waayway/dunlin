@@ -151,6 +151,51 @@ that music is audible. Audio arrives with the Rust engine in phase 8.
 `ResumePolicy` → backend) without Android Auto, so most of a bad result can be reproduced on the
 sofa.
 
+## Sign-in
+
+One ViewModel owns the whole sign-in — `ui/login/LoginViewModel.kt` — and `ui/DunlinApp.kt` routes on
+its state: `Checking` draws the splash, `LoggedIn` draws the shell, anything else draws
+`ui/routes/LoginRoute.kt`. No screen decides for itself whether the app is signed in, and Settings gets
+the *same* instance through `DunlinNavHost`, so the account row and the route cannot disagree.
+
+Two flows, the same two the desktop has:
+
+| | |
+|---|---|
+| **Device code** (primary) | A six-character code and a page to type it on. The app polls by itself, so there is no "I did it" button; the code's countdown and the poll interval are the server's numbers, read from `Backend.deviceLoginTiming()`. Cancel stops the polling, and so does back. |
+| **Hi-res sign-in (paste a link)** (secondary) | Opens TIDAL's sign-in page, then takes the address the browser finished on. The shape is checked locally first (`ui/login/RedirectLink.kt`: an absolute URL with a `code=` parameter and no `error=`), so a wrong paste costs a sentence rather than a round trip. The text survives a rotation. |
+
+The page opens in a Custom Tab (`androidx.browser`), falling back to an `ACTION_VIEW` intent, and then
+to a message next to a copy button when the phone has no browser at all. **Your password is never typed
+into Dunlin**: the sign-in happens on TIDAL's own pages.
+
+Back from the sign-in choices exits the app. That is deliberate and it is why the login screen is *not*
+a `NavHost` destination: with no back stack there is no half-loaded shell to land on.
+
+Signing out is **Settings → Account → Sign out**, with a confirmation. It calls `Backend.logout()` and
+clears the listening state in the same action (the same thing as "Clear listening state" in
+Settings → Android Auto and car), because a stored queue must not outlive the account that filled it.
+While signed out, a resume request from the car answers **"Nothing to resume: sign in"** — in the
+notification, in the "Why did/didn't it start?" log and on the "Will it remember?" line — and takes no
+audio focus, so it cannot silence whatever else is playing.
+
+### Seeing every state without a TIDAL account (debug and staging)
+
+**Settings → Developer → Fake sign-in** scripts the Kotlin fake. Picking a scenario resets the fake's
+session immediately, so the app drops straight to the login screen and plays the script:
+
+| scenario | what it shows |
+|---|---|
+| Signed in | the default — no login screen at all, the whole app is walkable |
+| Device code succeeds | logged out → code `DUNL1N` → two pending polls → signed in (1 s interval) |
+| Slow device code | the same with a 5 s interval and six pending polls: the waiting state, properly |
+| Code expires | never approved, dies after 30 s → the `Expired` screen |
+| Sign-in fails | the second poll returns an error → `Failed` with a retry |
+| Offline | asking for a code fails outright, as it does with no connection |
+
+The fake's verification URL is `https://example.com/dunlin-fake-device-login`, deliberately not a TIDAL
+address: that button really does open a browser, and a fake sign-in must not send you to a real one.
+
 ## Navigation motion
 
 `ui/motion/Motion.kt` holds every duration; `ui/motion/NavTransitions.kt` turns them into the four
@@ -258,11 +303,37 @@ answer to "which ABI/library/symbol is missing".
 
 ### Stage B — `rust`: sign in with the device code
 
-Switch to **"Rust core, real TIDAL"**, restart, and sign in. The device-code flow is the primary one: the app
-shows a short code, opens TIDAL's page in a browser tab, and polls until it is accepted.
+The screen itself can be reviewed *before* this stage, on the Kotlin fake: Settings → Developer →
+Fake sign-in, above. Do that first — it is the only way to see the expiry, failure and offline states,
+and it costs no account.
 
-Send back: whether the code appeared, whether the browser opened on the right page, and what Diagnostics says
-after you come back to the app.
+Then switch the backend to **"Rust core, real TIDAL"**, force-stop the app and reopen it. Note that
+stage B needs phase 9e's step 6 (the real wiring constructor), which is not built yet: until it is,
+`BackendChoice.Rust` falls back to the Kotlin fake and Diagnostics says so, so a sign-in against TIDAL
+cannot be run from this build.
+
+1. **Device code.** Tap **Sign in with TIDAL**. A six-character code appears with a countdown, and
+   **Open the sign-in page** should open a TIDAL page in a browser tab on top of Dunlin.
+2. Enter the code there. Come back to Dunlin **without** tapping anything: within one poll interval
+   (5 s) the screen should become the shell on its own.
+3. **Cancel and back.** Start it again, then tap Cancel — the polling must stop and the choices come
+   back. Start it again and press back instead: the same. Press back on the choices themselves: the app
+   should *close*, not show a half-drawn Home.
+4. **Rotation.** With a code on screen, turn the phone. The same code, the same countdown continuing
+   from where it was, and no second code.
+5. **Font size.** Settings → Display → Font size at the largest setting, then look at the code screen:
+   everything should still be readable and reachable by scrolling, with nothing cut off.
+6. **TalkBack**, if you are willing: the code should be read out character by character
+   ("D, U, N, L, one, N"), not as a word, and the countdown as a sentence.
+7. **Hi-res sign-in.** Sign out (Settings → Account), then take the second route: tap **Hi-res sign-in
+   (paste a link)**, sign in on the page that opens, copy the address the browser ends on and paste it
+   back with the **Paste** button.
+8. **Sign out.** Settings → Account → Sign out → confirm. You should land back on the sign-in screen,
+   and Settings → Android Auto and car should then say "Nothing to resume: sign in".
+
+Send back: at which of those eight points something looked wrong, and what it looked like instead;
+whether the browser opened on a TIDAL page or on something else; and Diagnostics after you come back to
+the app.
 
 ### Stage C — browse and search real TIDAL
 
