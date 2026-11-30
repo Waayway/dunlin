@@ -185,15 +185,26 @@ impl AppShell {
             }
             MenuAction::GoToAlbum(id) => self.navigate(NavAction::OpenAlbum(id), cx),
             MenuAction::GoToArtist(id) => self.navigate(NavAction::OpenArtist(id), cx),
-            MenuAction::ToggleFavorite => match &target {
-                MenuTarget::Track(track) => self.toggle_favorite_track(track.id.clone(), cx),
-                MenuTarget::Album { id, .. } => self.toggle_favorite_album(id.clone(), cx),
-                MenuTarget::Artist { id } => self.toggle_favorite_artist(id.clone(), cx),
-                MenuTarget::Playlist { playlist, .. } => {
-                    self.toggle_favorite_playlist(playlist.id.clone(), cx)
+            MenuAction::ToggleFavorite => {
+                // `menu_state::title` is the same name the menu itself showed, so a
+                // failure toast names what the user just clicked.
+                let title = menu_state::title(&target);
+                match &target {
+                    MenuTarget::Track(track) => {
+                        self.toggle_favorite_track(track.id.clone(), &title, cx)
+                    }
+                    MenuTarget::Album { id, .. } => {
+                        self.toggle_favorite_album(id.clone(), &title, cx)
+                    }
+                    MenuTarget::Artist { id } => {
+                        self.toggle_favorite_artist(id.clone(), &title, cx)
+                    }
+                    MenuTarget::Playlist { playlist, .. } => {
+                        self.toggle_favorite_playlist(playlist.id.clone(), &title, cx)
+                    }
+                    MenuTarget::TrackSort { .. } => {}
                 }
-                MenuTarget::TrackSort { .. } => {}
-            },
+            }
             MenuAction::CopyShareLink => {
                 if let Some(link) = menu_state::share_link(&target) {
                     cx.write_to_clipboard(ClipboardItem::new_string(link));

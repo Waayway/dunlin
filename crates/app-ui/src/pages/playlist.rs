@@ -122,7 +122,8 @@ impl AppShell {
             Some(&detail.tracks),
             cx,
         );
-        let favorite = self.favorite_playlist_button(theme, &detail.playlist.id, cx);
+        let favorite =
+            self.favorite_playlist_button(theme, &detail.playlist.id, &detail.playlist.name, cx);
         let menu = self.menu_button(
             theme,
             MenuTarget::Playlist {

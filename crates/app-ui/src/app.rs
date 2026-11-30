@@ -23,6 +23,7 @@ use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
 use crate::components::sleep_menu::OpenSleepMenu;
 use crate::components::speed_menu::OpenSpeedMenu;
+use crate::favorite_pending::PendingFavorites;
 use crate::history_state::{HistoryTab, HistoryTop};
 use crate::inputs::ShellInputs;
 use crate::integration_watch;
@@ -37,6 +38,7 @@ use crate::playlist_edit::NewPlaylistDraft;
 use crate::queue_persist;
 use crate::settings_watch;
 use crate::theme::Theme;
+use crate::toast::Toast;
 
 /// The whole shell: one entity owns navigation, the services facade and UI-local state,
 /// and farms out rendering to per-concern methods defined in sibling files (components/,
@@ -66,7 +68,12 @@ pub struct AppShell {
     /// lazily and at most once per playlist id per session.
     pub(crate) playlist_mosaic_cache: HashMap<PlaylistId, Loadable<Vec<ImageId>>>,
     pub(crate) favorite_ids: Loadable<FavoriteIds>,
-    pub(crate) favorite_error: Option<String>,
+    /// Favorite changes the user has asked for whose call has not come back yet
+    /// (`favorite_pending.rs`): what makes a heart flip the moment it is clicked.
+    pub(crate) pending_favorites: PendingFavorites,
+    /// Failures queued for the kit's toast layer, drained by `render` — the only place
+    /// with a `&mut Window` to push them with (`toast.rs`).
+    pub(crate) toasts: Vec<Toast>,
     /// The open context menu, if any (`components/context_menu.rs`).
     pub(crate) menu: Option<OpenMenu>,
     pub(crate) new_playlist: Option<NewPlaylistDraft>,
@@ -206,7 +213,8 @@ impl AppShell {
             cover_cache: HashMap::new(),
             playlist_mosaic_cache: HashMap::new(),
             favorite_ids: Loadable::NotRequested,
-            favorite_error: None,
+            pending_favorites: PendingFavorites::default(),
+            toasts: Vec::new(),
             menu: None,
             new_playlist: None,
             pending_delete: None,
@@ -313,9 +321,11 @@ impl AppShell {
                 Route::Album(id) => self.load_album(id.clone(), cx),
                 Route::Artist(id) => self.load_artist(id.clone(), cx),
                 Route::Playlist(id) => self.load_playlist(id.clone(), cx),
+                // The Collection page is nothing but favorites, so it is the natural place
+                // to ask again for an id set whose load ran out of tries.
+                Route::Collection => self.retry_failed_favorites(cx),
                 Route::Home
                 | Route::Search
-                | Route::Collection
                 | Route::Queue
                 | Route::Lyrics
                 | Route::History
@@ -587,19 +597,18 @@ impl Render for AppShell {
             return self.render_login(&theme, cx).into_any_element();
         }
         self.ensure_favorites_loaded(cx);
-        // Favorite and playlist-write failures share one error line: both are
-        // "something you asked the library to change did not happen".
-        let error_line = self
-            .favorite_error
-            .clone()
-            .or_else(|| self.playlist_error.clone())
-            .map(|message| {
-                div()
-                    .px(theme.padding)
-                    .pt(theme.gap_small)
-                    .text_color(theme.danger)
-                    .child(format!("Error: {message}"))
-            });
+        // The one place with a real `&mut Window`, so the one place a queued failure can
+        // actually reach the kit's toast layer (`toast.rs`).
+        self.flush_toasts(window, cx);
+        // Playlist-write failures stay an inline line: unlike a refused favorite, they sit
+        // next to the playlist the user was editing.
+        let error_line = self.playlist_error.clone().map(|message| {
+            div()
+                .px(theme.padding)
+                .pt(theme.gap_small)
+                .text_color(theme.danger)
+                .child(format!("Error: {message}"))
+        });
         let menu = self.render_context_menu(window, cx);
         let sleep_menu = self.render_sleep_menu(window, cx);
         let speed_menu = self.render_speed_menu(window, cx);

@@ -76,7 +76,7 @@ impl AppShell {
         let favorite = vm
             .track_id
             .clone()
-            .map(|id| self.favorite_track_button(theme, &id, "now-playing", cx));
+            .map(|id| self.favorite_track_button(theme, &id, &vm.title, "now-playing", cx));
         let badges_row = div()
             .flex()
             .flex_row()

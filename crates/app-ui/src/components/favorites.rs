@@ -5,13 +5,14 @@ use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::badges::heart_icon;
-use crate::loadable::{Loadable, run_through_background};
+use crate::favorite_message::FavoriteKind;
+use crate::loadable::Loadable;
 use crate::theme::Theme;
 
 /// The signed-in user's favorite ids across every kind, loaded once per session (see
-/// `AppShell::ensure_favorites_loaded`) so a heart on any page can answer "is this
-/// favorited?" from memory instead of a round trip, and toggling it updates this same
-/// cache optimistically.
+/// `AppShell::ensure_favorites_loaded` in `favorite_action.rs`) so a heart on any page can
+/// answer "is this favorited?" from memory instead of a round trip. A toggle in flight is
+/// not in here but in `PendingFavorites`, which every `is_favorite_*` reads first.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FavoriteIds {
     pub(crate) tracks: HashSet<TrackId>,
@@ -20,254 +21,80 @@ pub(crate) struct FavoriteIds {
     pub(crate) playlists: HashSet<PlaylistId>,
 }
 
-impl AppShell {
-    /// Loads every favorite id once per session. Called from the top of `Render::render`
-    /// (favorites are needed across nearly every page, unlike e.g. Home's data, which
-    /// only that one page needs) so there is one trigger site, not one per page.
-    pub(crate) fn ensure_favorites_loaded(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.favorite_ids, Loadable::NotRequested) {
-            return;
+impl FavoriteIds {
+    /// Records a change TIDAL has confirmed. Takes the id as text because the one caller
+    /// (`AppShell::favorite_toggled`) is generic over the four kinds.
+    pub(crate) fn apply(&mut self, kind: FavoriteKind, id: &str, favorite: bool) {
+        match kind {
+            FavoriteKind::Track => edit(&mut self.tracks, TrackId::new(id), favorite),
+            FavoriteKind::Album => edit(&mut self.albums, AlbumId::new(id), favorite),
+            FavoriteKind::Artist => edit(&mut self.artists, ArtistId::new(id), favorite),
+            FavoriteKind::Playlist => edit(&mut self.playlists, PlaylistId::new(id), favorite),
         }
-        self.favorite_ids = Loadable::Loading;
-        let library = self.services.library.clone();
-        self.load(
-            cx,
-            async move {
-                let tracks = library
-                    .favorite_tracks()
-                    .await?
-                    .into_iter()
-                    .map(|t| t.id)
-                    .collect();
-                let albums = library
-                    .favorite_albums()
-                    .await?
-                    .into_iter()
-                    .map(|a| a.id)
-                    .collect();
-                let artists = library
-                    .favorite_artists()
-                    .await?
-                    .into_iter()
-                    .map(|a| a.id)
-                    .collect();
-                let playlists = library
-                    .playlists()
-                    .await?
-                    .into_iter()
-                    .map(|p| p.id)
-                    .collect();
-                Ok(FavoriteIds {
-                    tracks,
-                    albums,
-                    artists,
-                    playlists,
-                })
-            },
-            |shell, loaded| shell.favorite_ids = loaded,
-        );
     }
+}
 
+fn edit<Id: std::hash::Hash + Eq>(ids: &mut HashSet<Id>, id: Id, favorite: bool) {
+    if favorite {
+        ids.insert(id);
+    } else {
+        ids.remove(&id);
+    }
+}
+
+impl AppShell {
     pub(crate) fn is_favorite_track(&self, id: &TrackId) -> bool {
-        matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.tracks.contains(id))
+        self.pending_favorites
+            .state(FavoriteKind::Track, id.as_str())
+            .unwrap_or_else(
+                || matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.tracks.contains(id)),
+            )
     }
 
     pub(crate) fn is_favorite_album(&self, id: &AlbumId) -> bool {
-        matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.albums.contains(id))
+        self.pending_favorites
+            .state(FavoriteKind::Album, id.as_str())
+            .unwrap_or_else(
+                || matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.albums.contains(id)),
+            )
     }
 
     pub(crate) fn is_favorite_artist(&self, id: &ArtistId) -> bool {
-        matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.artists.contains(id))
+        self.pending_favorites
+            .state(FavoriteKind::Artist, id.as_str())
+            .unwrap_or_else(
+                || matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.artists.contains(id)),
+            )
     }
 
     pub(crate) fn is_favorite_playlist(&self, id: &PlaylistId) -> bool {
-        matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.playlists.contains(id))
-    }
-
-    /// Toggles a track's favorite state: the cache (and so every heart showing this
-    /// id) updates immediately; a failed call rolls the cache back and leaves
-    /// `favorite_error` set for a visible error line.
-    pub(crate) fn toggle_favorite_track(&mut self, id: TrackId, cx: &mut Context<Self>) {
-        self.favorite_error = None;
-        let now_favorite = !self.is_favorite_track(&id);
-        if let Loadable::Ready(ids) = &mut self.favorite_ids {
-            if now_favorite {
-                ids.tracks.insert(id.clone());
-            } else {
-                ids.tracks.remove(&id);
-            }
-        }
-        cx.notify();
-
-        let library = self.services.library.clone();
-        let runtime = self.services.background.clone();
-        let call_id = id.clone();
-        cx.spawn(async move |this, cx| {
-            let result = run_through_background(runtime, async move {
-                if now_favorite {
-                    library.add_favorite_track(call_id).await
-                } else {
-                    library.remove_favorite_track(call_id).await
-                }
-            })
-            .await;
-            let _ = this.update(cx, |shell, cx| {
-                if let Err(err) = result {
-                    if let Loadable::Ready(ids) = &mut shell.favorite_ids {
-                        if now_favorite {
-                            ids.tracks.remove(&id);
-                        } else {
-                            ids.tracks.insert(id.clone());
-                        }
-                    }
-                    shell.favorite_error = Some(err.to_string());
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(crate) fn toggle_favorite_album(&mut self, id: AlbumId, cx: &mut Context<Self>) {
-        self.favorite_error = None;
-        let now_favorite = !self.is_favorite_album(&id);
-        if let Loadable::Ready(ids) = &mut self.favorite_ids {
-            if now_favorite {
-                ids.albums.insert(id.clone());
-            } else {
-                ids.albums.remove(&id);
-            }
-        }
-        cx.notify();
-
-        let library = self.services.library.clone();
-        let runtime = self.services.background.clone();
-        let call_id = id.clone();
-        cx.spawn(async move |this, cx| {
-            let result = run_through_background(runtime, async move {
-                if now_favorite {
-                    library.add_favorite_album(call_id).await
-                } else {
-                    library.remove_favorite_album(call_id).await
-                }
-            })
-            .await;
-            let _ = this.update(cx, |shell, cx| {
-                if let Err(err) = result {
-                    if let Loadable::Ready(ids) = &mut shell.favorite_ids {
-                        if now_favorite {
-                            ids.albums.remove(&id);
-                        } else {
-                            ids.albums.insert(id.clone());
-                        }
-                    }
-                    shell.favorite_error = Some(err.to_string());
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(crate) fn toggle_favorite_artist(&mut self, id: ArtistId, cx: &mut Context<Self>) {
-        self.favorite_error = None;
-        let now_favorite = !self.is_favorite_artist(&id);
-        if let Loadable::Ready(ids) = &mut self.favorite_ids {
-            if now_favorite {
-                ids.artists.insert(id.clone());
-            } else {
-                ids.artists.remove(&id);
-            }
-        }
-        cx.notify();
-
-        let library = self.services.library.clone();
-        let runtime = self.services.background.clone();
-        let call_id = id.clone();
-        cx.spawn(async move |this, cx| {
-            let result = run_through_background(runtime, async move {
-                if now_favorite {
-                    library.add_favorite_artist(call_id).await
-                } else {
-                    library.remove_favorite_artist(call_id).await
-                }
-            })
-            .await;
-            let _ = this.update(cx, |shell, cx| {
-                if let Err(err) = result {
-                    if let Loadable::Ready(ids) = &mut shell.favorite_ids {
-                        if now_favorite {
-                            ids.artists.remove(&id);
-                        } else {
-                            ids.artists.insert(id.clone());
-                        }
-                    }
-                    shell.favorite_error = Some(err.to_string());
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(crate) fn toggle_favorite_playlist(&mut self, id: PlaylistId, cx: &mut Context<Self>) {
-        self.favorite_error = None;
-        let now_favorite = !self.is_favorite_playlist(&id);
-        if let Loadable::Ready(ids) = &mut self.favorite_ids {
-            if now_favorite {
-                ids.playlists.insert(id.clone());
-            } else {
-                ids.playlists.remove(&id);
-            }
-        }
-        cx.notify();
-
-        let library = self.services.library.clone();
-        let runtime = self.services.background.clone();
-        let call_id = id.clone();
-        cx.spawn(async move |this, cx| {
-            let result = run_through_background(runtime, async move {
-                if now_favorite {
-                    library.add_favorite_playlist(call_id).await
-                } else {
-                    library.remove_favorite_playlist(call_id).await
-                }
-            })
-            .await;
-            let _ = this.update(cx, |shell, cx| {
-                if let Err(err) = result {
-                    if let Loadable::Ready(ids) = &mut shell.favorite_ids {
-                        if now_favorite {
-                            ids.playlists.remove(&id);
-                        } else {
-                            ids.playlists.insert(id.clone());
-                        }
-                    }
-                    shell.favorite_error = Some(err.to_string());
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.pending_favorites
+            .state(FavoriteKind::Playlist, id.as_str())
+            .unwrap_or_else(
+                || matches!(&self.favorite_ids, Loadable::Ready(ids) if ids.playlists.contains(id)),
+            )
     }
 
     /// `key` disambiguates this button's element id from another heart for the same
-    /// track elsewhere in the same list — the queue can hold one track twice.
+    /// track elsewhere in the same list — the queue can hold one track twice. `title` is
+    /// only used to name the track in a failure toast.
     pub(crate) fn favorite_track_button(
         &mut self,
         theme: &Theme,
         id: &TrackId,
+        title: &str,
         key: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let filled = self.is_favorite_track(id);
         let target = id.clone();
+        let title = title.to_string();
         div()
             .id(SharedString::from(format!("fav-track-{key}")))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 cx.stop_propagation();
-                this.toggle_favorite_track(target.clone(), cx);
+                this.toggle_favorite_track(target.clone(), &title, cx);
             }))
             .child(heart_icon(theme, filled))
     }
@@ -276,16 +103,18 @@ impl AppShell {
         &mut self,
         theme: &Theme,
         id: &AlbumId,
+        title: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let filled = self.is_favorite_album(id);
         let target = id.clone();
+        let title = title.to_string();
         div()
             .id(SharedString::from(format!("fav-album-{id}")))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 cx.stop_propagation();
-                this.toggle_favorite_album(target.clone(), cx);
+                this.toggle_favorite_album(target.clone(), &title, cx);
             }))
             .child(heart_icon(theme, filled))
     }
@@ -294,16 +123,18 @@ impl AppShell {
         &mut self,
         theme: &Theme,
         id: &ArtistId,
+        name: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let filled = self.is_favorite_artist(id);
         let target = id.clone();
+        let name = name.to_string();
         div()
             .id(SharedString::from(format!("fav-artist-{id}")))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 cx.stop_propagation();
-                this.toggle_favorite_artist(target.clone(), cx);
+                this.toggle_favorite_artist(target.clone(), &name, cx);
             }))
             .child(heart_icon(theme, filled))
     }
@@ -312,17 +143,50 @@ impl AppShell {
         &mut self,
         theme: &Theme,
         id: &PlaylistId,
+        name: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let filled = self.is_favorite_playlist(id);
         let target = id.clone();
+        let name = name.to_string();
         div()
             .id(SharedString::from(format!("fav-playlist-{id}")))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 cx.stop_propagation();
-                this.toggle_favorite_playlist(target.clone(), cx);
+                this.toggle_favorite_playlist(target.clone(), &name, cx);
             }))
             .child(heart_icon(theme, filled))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn applying_a_confirmed_change_edits_the_right_set() {
+        let mut ids = FavoriteIds::default();
+        ids.apply(FavoriteKind::Track, "t1", true);
+        assert!(ids.tracks.contains(&TrackId::new("t1")));
+        assert!(ids.albums.is_empty());
+
+        ids.apply(FavoriteKind::Track, "t1", false);
+        assert!(ids.tracks.is_empty());
+    }
+
+    #[test]
+    fn applying_the_same_id_twice_adds_it_once() {
+        let mut ids = FavoriteIds::default();
+        ids.apply(FavoriteKind::Album, "a1", true);
+        ids.apply(FavoriteKind::Album, "a1", true);
+        assert_eq!(ids.albums.len(), 1);
+    }
+
+    #[test]
+    fn removing_an_id_that_is_not_there_is_harmless() {
+        let mut ids = FavoriteIds::default();
+        ids.apply(FavoriteKind::Playlist, "p1", false);
+        assert!(ids.playlists.is_empty());
     }
 }

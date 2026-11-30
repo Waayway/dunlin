@@ -159,7 +159,7 @@ impl AppShell {
                     .into_any_element(),
             )
         };
-        let favorite = self.favorite_track_button(theme, &track.id, &key, cx);
+        let favorite = self.favorite_track_button(theme, &track.id, &track.title, &key, cx);
         let target = MenuTarget::Track(track.clone());
         let right_click_target = target.clone();
         let menu = self.menu_button(theme, target, &key, cx);

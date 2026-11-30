@@ -8,6 +8,9 @@ pub mod brand;
 pub mod components;
 mod current_track_menu;
 mod dispatch;
+mod favorite_action;
+mod favorite_message;
+mod favorite_pending;
 pub mod history_actions;
 pub mod history_state;
 mod inputs;
@@ -34,6 +37,7 @@ mod shortcuts;
 mod sleep_state;
 mod sort_action;
 pub mod theme;
+mod toast;
 mod volume_action;
 mod window_title;
 

@@ -79,7 +79,7 @@ impl AppShell {
         let favorite = vm
             .track_id
             .clone()
-            .map(|id| self.favorite_track_button(theme, &id, "player-bar", cx));
+            .map(|id| self.favorite_track_button(theme, &id, &vm.title, "player-bar", cx));
 
         div()
             .id("player-bar-now-playing")

@@ -76,7 +76,8 @@ impl AppShell {
         for album in detail.albums {
             album_cards.push(self.album_card(theme, album, cx));
         }
-        let favorite = self.favorite_artist_button(theme, &detail.artist.id, cx);
+        let favorite =
+            self.favorite_artist_button(theme, &detail.artist.id, &detail.artist.name, cx);
 
         div()
             .flex()

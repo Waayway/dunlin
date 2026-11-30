@@ -121,7 +121,7 @@ impl AppShell {
             detail.album.artist_name.clone().into(),
             cx,
         );
-        let favorite = self.favorite_album_button(theme, &detail.album.id, cx);
+        let favorite = self.favorite_album_button(theme, &detail.album.id, &detail.album.title, cx);
         // The album header's own context menu: the same component the track rows use,
         // with the album's tracks handed in so "Play next"/"Add to playlist" can act.
         let menu = self.menu_button(
