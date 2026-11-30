@@ -72,6 +72,84 @@ obvious: the enum constant *names* under `com.vanwaaij.dunlin` (settings are per
 `Quality.name` / `ThemeChoice.name`, and the theme chips show those names), and the whole
 `com.sun.jna.**` / `uniffi.**` surface that phase 8's Rust bridge will resolve by name at runtime.
 
+## Android Auto and resuming in the car
+
+The owner's complaint: "TIDAL doesn't just start playing when I step into my car; I always have to
+select a song." Two separate things have to be true for that to work, and only one of them is ours.
+
+**1. Android Auto's own setting decides *when* music starts.** Phone Settings → Connected devices →
+Android Auto → Startup → **"Start music automatically"** (on by default, works over USB and
+wireless). When a drive starts, Android Auto asks the *last used* media app to resume, through its
+media session. No app and no car can turn that setting on, and a media app must **not** start
+playing by itself when Android Auto connects — the Android for Cars documentation is explicit about
+it, so Dunlin has no `CarConnection` watcher and no connect-triggered autoplay.
+
+**2. The app has to still know what was playing.** That is ours, and it is what this phase builds:
+
+| piece | file |
+|---|---|
+| the media session Android Auto talks to | `playback/PlaybackService.kt` (`MediaLibraryService`) |
+| the player it drives, over the existing `Backend` | `playback/DunlinPlayer.kt` (`SimpleBasePlayer`) |
+| the browse tree (Recent, Playlists, Albums, Favourites, Search) | `playback/BrowseTree.kt` |
+| what gets remembered, and when | `resume/ResumeRecorder.kt`, `resume/ResumeWrite.kt` |
+| where it is remembered (atomic, versioned, corrupt-tolerant) | `resume/FileResumeStore.kt`, `resume/ResumeCodec.kt` |
+| whether a resume request starts music | `resume/ResumePolicy.kt` (pure, one test per row) |
+| the one code path every resume request takes | `resume/ResumeController.kt` |
+| the screen, the log and the deep link | Settings → **Android Auto and car** |
+
+The queue, the current item, the position, shuffle/repeat, the context and a metadata snapshot
+(title, artist, album, duration, artwork URI) are written to the app's internal storage on every
+track change, play/pause, queue edit and mode change, plus the position alone every 5 seconds while
+playing, and on activity `onStop`, service `onDestroy`/`onTaskRemoved` and `Player.release`. It is
+**never** cleared by playback itself — not when a track ends, not when the queue runs out — only by
+"Clear listening state" in Settings or an explicit logout. A 500-track queue is about 45 KB and
+takes ~14 ms to write.
+
+```sh
+# The resume state on the phone, as the app stores it:
+adb shell run-as com.vanwaaij.dunlin cat files/resume/resume-session | head -8
+adb shell run-as com.vanwaaij.dunlin cat files/resume/resume-position
+
+# Every resume decision, as it happens:
+adb logcat -s DunlinCar
+#   I DunlinCar: session: Android Auto connected (com.google.android.projection.gearhead)
+#   I DunlinCar: resume: com.google.android.projection.gearhead asked -> played: resuming "Blue Hour" at 1:23
+
+# What the system thinks of our session:
+adb shell dumpsys media_session | sed -n '/com.vanwaaij.dunlin/,/^$/p'
+```
+
+### Owner checklist for the car test
+
+Nothing below can be verified on the build host: it has no phone, no car and no Android Auto. These
+are the steps, in order, and what should happen at each one.
+
+1. **Check Android Auto's setting first.** Phone Settings → Connected devices → Android Auto →
+   Startup → "Start music automatically" **on**. (Settings → Android Auto and car → "Open Android
+   Auto settings" in Dunlin jumps there; if the deep link cannot be resolved it falls back to the
+   system settings page rather than crashing.)
+2. **Install and prime it.** `./gradlew :app:assembleStaging` (or `assembleDebug`), install, open
+   Dunlin, play something for a minute, then close the app with the back gesture or by swiping it
+   away. Open Settings → Android Auto and car and check the line
+   **"Will resume: &lt;title&gt; — &lt;artist&gt; at 1:23, saved 2 min ago"**. If it says "Nothing stored",
+   stop here and send that fact back — the problem is before the car.
+3. **Connect the car**, USB first, then wireless.
+4. **What to look for.** Android Auto should list Dunlin, and its "Recent" row should show the
+   stored track *with its cover*. When the drive starts, playback should begin on its own: the
+   notification shows the title, artist, cover and a pause button, and the position advances.
+5. **Then read the log.** Settings → Android Auto and car → **"Why did/didn't it start?"** lists the
+   last 20 decisions with the time, who asked (`Android Auto`, `System media controls`,
+   `Bluetooth media button`, `Test resume now`), the verdict and the reason. Send those lines back.
+6. **If you can, also send** `adb logcat -s DunlinCar` from around the time you connected.
+
+**Be honest about what "it works" means here:** the fake backend produces **no sound**. The check is
+that playback *starts* — state, notification, advancing position, the right track and position — not
+that music is audible. Audio arrives with the Rust engine in phase 8.
+
+"Test resume now" in Settings runs the identical code path (service start → session restore →
+`ResumePolicy` → backend) without Android Auto, so most of a bad result can be reproduced on the
+sofa.
+
 ## Navigation motion
 
 `ui/motion/Motion.kt` holds every duration; `ui/motion/NavTransitions.kt` turns them into the four
@@ -182,8 +260,10 @@ domain/        plain Kotlin types mirroring the Rust app-core domain (no Android
 backend/       Backend.kt: the only interface the UI talks to; BackendResult; the AI filter
 backend/fake/  FakeBackend + the fixture catalogue, seeded so runs are repeatable
 backend/rust/  RustBackend stub for phase 8 (no UniFFI dependency yet)
-di/            AppContainer: manual DI, picks the backend, owns the settings store
-playback/      PlaybackService placeholder (no audio yet)
+di/            AppContainer: manual DI, picks the backend, owns the settings store; CarDeps
+car/           the one log tag (DunlinCar) and the Android Auto settings deep link
+playback/      the Media3 session: DunlinPlayer over Backend, the browse tree, audio focus
+resume/        what to resume: the durable store, the recorder, the policy and the log
 ui/theme/      the only colours, sizes, shapes and type in the app
 ui/nav/        routes and the adaptive navigation shell (bottom bar / rail)
 ui/screens/    one file per screen + one ViewModel per screen
