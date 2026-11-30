@@ -38,6 +38,9 @@ mod volume_action;
 mod window_title;
 
 pub use app::AppShell;
+/// Re-exported because `AppShell::run_action_by_id` takes one: the macOS menu bar in
+/// `crates/dunlin` names registry actions without depending on `app-actions` itself.
+pub use app_actions::ActionId;
 pub use assets::AppAssets;
 pub use brand::APP_NAME;
 pub use loadable::Loadable;

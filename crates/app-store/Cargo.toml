@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 directories = "6"
 thiserror = "2"
+tracing = "0.1"
 
 # The OS keyring is desktop-only. Android has no Secret Service and keeping `keyring` out
 # of the Android graph entirely is what makes the silence explicit: on Android the crate
@@ -18,7 +19,23 @@ thiserror = "2"
 # through the FFI (phase 8e). `keyring` 3 would otherwise *compile* for Android and
 # silently store nothing, which is the worst of the three outcomes.
 [target.'cfg(not(target_os = "android"))'.dependencies]
+keyring = "3"
+
+# ...and that "compiles but stores nothing" is exactly what happens on a desktop too if the
+# per-OS feature is missing: `keyring` 3 selects its backend by *feature*, not by target
+# (`keyring::macos`/`keyring::windows` only exist with these on, otherwise the crate does
+# `pub use mock as default`, and the mock keeps the secret inside the `Entry` object). So
+# each OS names its own backend here, and `keyring_is_persistent()` refuses to use the mock
+# even if a future target slips through all three tables. Cargo unions the feature sets of
+# the target tables that match, so a Linux build gets exactly `sync-secret-service`.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
 
 [dev-dependencies]
 tempfile = "3"

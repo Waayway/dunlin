@@ -54,9 +54,18 @@ impl AppShell {
 /// its own, or a key no chord may be built on.
 ///
 /// `primary` is Ctrl or the platform key (Cmd on macOS, Super elsewhere), so Ctrl+K and
-/// Cmd+K both open the palette whichever desktop this runs on. `function` is not part of
-/// a chord: F11 arrives as the key `"f11"` with no modifier, and a laptop that needs Fn
-/// held to produce it must not look like a different binding.
+/// Cmd+K both open the palette whichever desktop this runs on. That is the whole of the
+/// app's macOS story for shortcuts: the registry's `Shortcut::primary(…)` table needs no
+/// per-OS variant, and gpui's own `secondary-` spelling resolves to exactly the same
+/// chord on all three (see the tests below).
+///
+/// The one thing the model cannot say is "Ctrl *and* Cmd": there is no separate `control`
+/// flag, so macOS's Ctrl+Cmd+F collapses onto Cmd+F, which is already `GoSearch`. macOS
+/// fullscreen is therefore left to the application menu's own gpui binding
+/// (`crates/dunlin/src/menu_bar.rs`) rather than squeezed in here.
+///
+/// `function` is not part of a chord: F11 arrives as the key `"f11"` with no modifier, and
+/// a laptop that needs Fn held to produce it must not look like a different binding.
 ///
 /// The key goes through [`chord::key`] — the same door a chord read from the settings
 /// file comes in by — so the platform's spelling, the file's spelling and the registry's
@@ -159,6 +168,84 @@ mod tests {
                 app_actions::KeyName::new("home")
             ))
         );
+    }
+
+    /// The macOS/Windows/Linux resolution table, on a host that is only ever one of them.
+    ///
+    /// `secondary-` is how gpui spells "the platform's command modifier" and it resolves
+    /// per OS (Cmd on macOS, Ctrl elsewhere — `Keystroke::parse_with_os`). Every one of
+    /// those has to land on the *same* `Shortcut::primary`, or the registry's single
+    /// shortcut table would need a macOS column and the keymap editor would record
+    /// different chords on different machines.
+    #[test]
+    fn the_platform_command_modifier_resolves_to_one_chord_on_every_os() {
+        use gpui::OperatingSystem;
+
+        for os in [
+            OperatingSystem::Mac,
+            OperatingSystem::Windows,
+            OperatingSystem::Linux,
+        ] {
+            for (spelling, expected) in [
+                ("secondary-k", Shortcut::primary("k")),
+                ("secondary-f", Shortcut::primary("f")),
+                ("secondary-,", Shortcut::primary(",")),
+                ("secondary-shift-p", {
+                    let modifiers = Modifiers {
+                        primary: true,
+                        alt: false,
+                        shift: true,
+                    };
+                    Shortcut::new(modifiers, app_actions::KeyName::new("p"))
+                }),
+                // Not a command chord at all: the same on every OS by construction.
+                ("f11", Shortcut::plain("f11")),
+                ("alt-left", {
+                    let modifiers = Modifiers {
+                        primary: false,
+                        alt: true,
+                        shift: false,
+                    };
+                    Shortcut::new(modifiers, app_actions::KeyName::new("left"))
+                }),
+            ] {
+                let keystroke = Keystroke::parse_with_os(spelling, os)
+                    .expect("gpui parses its own `secondary-` spelling");
+                assert_eq!(
+                    shortcut_for(&keystroke),
+                    Some(expected),
+                    "{spelling} resolves differently on {os:?}"
+                );
+            }
+        }
+    }
+
+    /// And the OS-native spellings of the same key agree with it: ⌘K on a Mac, Ctrl+K on
+    /// Windows and Linux are one binding, so the app ships one table.
+    #[test]
+    fn the_os_native_spellings_of_a_command_chord_agree() {
+        use gpui::OperatingSystem;
+
+        let mac = Keystroke::parse_with_os("cmd-k", OperatingSystem::Mac).unwrap();
+        let windows = Keystroke::parse_with_os("ctrl-k", OperatingSystem::Windows).unwrap();
+        let linux = Keystroke::parse_with_os("ctrl-k", OperatingSystem::Linux).unwrap();
+        let expected = Some(Shortcut::primary("k"));
+
+        assert_eq!(shortcut_for(&mac), expected);
+        assert_eq!(shortcut_for(&windows), expected);
+        assert_eq!(shortcut_for(&linux), expected);
+    }
+
+    /// The documented limit of the chord model, written down as a test so nobody "fixes"
+    /// macOS fullscreen by adding `ctrl-cmd-f` to the registry and silently stealing
+    /// Ctrl+F from search on Linux and Windows.
+    #[test]
+    fn ctrl_plus_cmd_cannot_be_told_apart_from_cmd_alone() {
+        use gpui::OperatingSystem;
+
+        let both = Keystroke::parse_with_os("ctrl-cmd-f", OperatingSystem::Mac).unwrap();
+        assert_eq!(shortcut_for(&both), Some(Shortcut::primary("f")));
+        assert_eq!(resolved("ctrl-f"), Some(ActionId::GoSearch));
     }
 
     /// Holding a modifier down is not a chord yet: the editor has to go on listening

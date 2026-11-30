@@ -15,12 +15,17 @@ pub fn choose_store(
     }
 }
 
-/// Production entry point on desktop: a real secret-service backend if the keyring
+/// Production entry point on desktop: the OS keyring if this build has a real one and it
 /// answers, otherwise the 0600 file in the app data dir.
 ///
 /// Not available on Android: a plain file next to the app is not where a phone's tokens
 /// belong (phase 8e hands in a Keystore-backed store instead), so the function is absent
 /// rather than quietly writing one.
+///
+/// The `keyring_is_persistent` check in front of the backend is what stops a build
+/// compiled without this OS's keyring feature from "succeeding" into the mock store and
+/// losing the session at exit — on that build the 0600 file is strictly better, and the
+/// warning says so once, at startup, where the owner will see it.
 #[cfg(not(target_os = "android"))]
 pub fn open_default_store(
     keyring_service: &str,
@@ -36,8 +41,23 @@ pub fn open_default_store(
         std::fs::create_dir_all(parent)?;
     }
 
+    if !crate::keyring_is_persistent() {
+        tracing::warn!(
+            "this build of `keyring` has no backend for this OS, so the session goes into \
+             {} instead; rebuild with the right keyring feature (see app-store/Cargo.toml)",
+            fallback_path.display()
+        );
+        return Ok(Box::new(FileStore::at(fallback_path)));
+    }
+
     let store = match crate::SecretServiceBackend::new(keyring_service, keyring_account) {
-        Ok(backend) => choose_store(Box::new(backend), fallback_path),
+        Ok(backend) => {
+            tracing::info!(
+                backend = crate::keyring_backend_name(),
+                "the session is stored in the OS keyring"
+            );
+            choose_store(Box::new(backend), fallback_path)
+        }
         Err(_) => Box::new(FileStore::at(fallback_path)),
     };
     Ok(store)

@@ -35,9 +35,11 @@ impl HttpFetch for GeneratedFetch {
             // Two sentinels `app_fakes::data::playlists` builds cover ids from, to
             // reproduce the blank-sidebar-cover bug under `--fake` without a network:
             // a fetch that fails outright (what a real 404 for a size TIDAL does not
-            // serve looks like, post the `ReqwestFetch` status-check fix) and a fetch
-            // that "succeeds" with bytes gpui's `img()` cannot decode (what a stale
-            // cache entry from before that fix still looks like).
+            // serve looks like, post the `ReqwestFetch` status-check fix) and a 200 with
+            // an empty body (a truncated CDN response). The second one used to reach
+            // gpui's `img()` and log `Usvg(ParsingFailed(NoRootNode))` on every render;
+            // `DiskCache::put` now refuses an empty body, so both end as a failed fetch
+            // and `Cover` keeps its gradient — which is what this fixture is checking.
             if url.contains("brokencover") {
                 return Err(FetchError::BadStatus(404));
             }

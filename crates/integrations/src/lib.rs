@@ -1,10 +1,13 @@
 //! Integrations for Dunlin: MPRIS, scrobbling (ListenBrainz, Last.fm) and Discord rich
 //! presence.
 //!
-//! MPRIS (D-Bus) and Discord (desktop IPC) are `cfg(not(target_os = "android"))`: the
-//! phone's equivalent is `MediaSessionService` (phase 9b), so on Android those two report
-//! themselves disabled and the rest of the crate — scrobbling, the status table, the pure
-//! snapshot/activity logic — compiles and works unchanged.
+//! MPRIS is behind the `mpris` cfg from build.rs (Linux and the BSDs, the OSes that have a
+//! D-Bus session bus) and Discord behind `cfg(not(target_os = "android"))` (the only OS
+//! with no desktop Discord client). Where either is absent it reports itself off and the
+//! rest of the crate — scrobbling, keep-awake, the status table, the pure
+//! snapshot/activity logic — compiles and works unchanged. Android's media session is
+//! `MediaSessionService` (phase 9b); macOS and Windows have no OS media controls yet and
+//! say so (`MprisError::Unsupported`) rather than pretending to be merely switched off.
 //!
 //! Every integration consumes the app's existing player seam — `app_core::Player`'s
 //! `state()` snapshot and `subscribe()` stream — and calls the same trait back when it

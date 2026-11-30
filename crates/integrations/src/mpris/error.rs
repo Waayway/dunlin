@@ -14,4 +14,12 @@ pub enum MprisError {
     /// The OS refused a thread for the server.
     #[error("could not start the MPRIS thread: {0}")]
     Thread(String),
+    /// This OS has no MPRIS at all (macOS, Windows, Android). Reported rather than hidden:
+    /// the settings row then says why the media keys do nothing instead of claiming the
+    /// integration is merely "off", which is what a user would try to switch on.
+    #[error(
+        "MPRIS is a D-Bus interface and this OS has none; the OS media controls for \
+         macOS/Windows are not implemented yet"
+    )]
+    Unsupported,
 }

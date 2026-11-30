@@ -24,13 +24,25 @@ serde_json = "1"
 thiserror = "2"
 tracing = "0.1"
 
-# MPRIS needs a D-Bus session bus and Discord needs a desktop Discord client: neither
-# exists on Android, where the media session is `MediaSessionService` (phase 9b). Keeping
-# the two crates out of the Android graph is what makes `zbus` unreachable from a shared
-# crate — scrobbling (Last.fm, ListenBrainz) and everything pure stays available there.
+# Discord needs a desktop Discord client, which no phone has. The crate itself is happy on
+# all three desktops: `ipc_unix` (`cfg(unix)`) covers the macOS socket and `ipc_windows`
+# the named pipe, so this gate stays "not Android".
 [target.'cfg(not(target_os = "android"))'.dependencies]
 discord-rich-presence = "1"
+
+# MPRIS is a D-Bus specification: Linux and the BSDs have it, macOS and Windows do not, and
+# Android's media session is `MediaSessionService` (phase 9b). The gate is the `mpris` cfg
+# from build.rs, so `mpris-server` and `zbus` are absent from the macOS, Windows *and*
+# Android graphs rather than only the last one.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies]
 mpris-server = "0.11"
+
+# The idle inhibitor's two non-Linux backends: `IOPMAssertionCreateWithName` on macOS
+# (`objc2-io-kit`) and `SetThreadExecutionState` on Windows (`windows`, the same 0.62 that
+# gpui already pulls there). Linux keeps its own logind call, so `keepawake`'s `zbus` 5
+# dependency never enters the Linux graph.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+keepawake = "0.6"
 
 [dev-dependencies]
 app-fakes = { path = "../app-fakes" }

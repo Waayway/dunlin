@@ -7,7 +7,8 @@ pub trait InhibitLease: Send {}
 
 /// The per-OS seam: ask the system not to idle while audio plays.
 ///
-/// Linux has `LogindInhibitor` (a real logind `Inhibit` call); every other platform gets
+/// Linux has `LogindInhibitor` (a real logind `Inhibit` call), macOS and Windows share
+/// `PowerInhibitor` (`IOPMAssertion` and `SetThreadExecutionState`); anything else gets
 /// `NoInhibitor` until someone with that OS writes one — `default_inhibitor()` is the
 /// single place that choice is made.
 pub trait Inhibitor: Send + Sync {

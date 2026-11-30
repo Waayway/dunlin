@@ -80,9 +80,16 @@ impl DiskCache {
     }
 
     /// Returns the cached file's path if present, touching its recency. Does not fetch.
+    ///
+    /// A zero-length entry counts as absent and is deleted on sight. `put` cannot create
+    /// one any more, but an entry written by an older build still can be there, and
+    /// handing it to gpui's `img()` is what produced
+    /// `Failed to load asset: Usvg(ParsingFailed(NoRootNode))` on every start: gpui tries
+    /// `image::guess_format` first and, when that fails, re-reads the bytes as an SVG.
     pub fn get(&self, url: &str) -> Option<PathBuf> {
         let path = self.path_for(url);
-        if !path.exists() {
+        if !fs::metadata(&path).is_ok_and(|meta| meta.len() > 0) {
+            let _ = fs::remove_file(&path);
             return None;
         }
         self.touch(&path);
@@ -91,7 +98,19 @@ impl DiskCache {
 
     /// Writes `bytes` for `url`, then evicts the least-recently-used files until the
     /// cache is back under `max_bytes`.
+    ///
+    /// Refuses an empty body. A 200 with no content is not an image — a truncated CDN
+    /// response, a proxy that answered a HEAD, the `emptyimage` fixture in `app-fakes` —
+    /// and caching it means every later render of that cover decodes nothing, fails, and
+    /// logs. Rejecting it here turns a permanent per-render error into one failed fetch,
+    /// after which `Cover` keeps its gradient placeholder.
     pub fn put(&self, url: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+        if bytes.is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "the response body was empty, so there is no image to cache",
+            ));
+        }
         let path = self.path_for(url);
         fs::write(&path, bytes)?;
         self.touch(&path);
@@ -187,6 +206,35 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = DiskCache::new(dir.path().to_path_buf(), 1024, FakeClock::new()).unwrap();
         assert_eq!(cache.get("https://example.com/missing.jpg"), None);
+    }
+
+    /// The `NoRootNode` warning's root cause: an empty body got cached and was then handed
+    /// to gpui's `img()` on every render, which retried it as an SVG and logged.
+    #[test]
+    fn an_empty_body_is_refused_rather_than_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = DiskCache::new(dir.path().to_path_buf(), 1024, FakeClock::new()).unwrap();
+
+        let error = cache
+            .put("https://example.com/empty.jpg", b"")
+            .expect_err("an empty body is not an image");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(cache.get("https://example.com/empty.jpg"), None);
+        assert_eq!(cache.usage_bytes(), 0, "nothing was written");
+    }
+
+    /// …and an empty entry an older build already wrote is a miss, not a hit, so it is
+    /// never handed out even once.
+    #[test]
+    fn an_empty_entry_left_by_an_older_build_reads_as_a_miss_and_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = DiskCache::new(dir.path().to_path_buf(), 1024, FakeClock::new()).unwrap();
+        let url = "https://example.com/stale.jpg";
+        let stale = cache.path_for(url);
+        fs::write(&stale, b"").unwrap();
+
+        assert_eq!(cache.get(url), None);
+        assert!(!stale.exists(), "the useless entry is cleaned up");
     }
 
     #[test]

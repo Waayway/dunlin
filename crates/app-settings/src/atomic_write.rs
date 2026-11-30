@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::error::SettingsError;
 
@@ -40,13 +41,46 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
         let _ = fs::remove_file(&temp);
         return Err(SettingsError::Write { path: temp, source });
     }
-    fs::rename(&temp, path).map_err(|source| {
+    rename_over(&temp, path).map_err(|source| {
         let _ = fs::remove_file(&temp);
         SettingsError::Write {
             path: path.to_path_buf(),
             source,
         }
     })
+}
+
+/// How long to wait before each retry of the rename. Empty on every OS but Windows.
+///
+/// `std::fs::rename` is `MoveFileEx(MOVEFILE_REPLACE_EXISTING)` on Windows, so replacing
+/// an existing file is fine — but it fails with a sharing violation while something else
+/// has the target open without `FILE_SHARE_DELETE`, which on a real desktop means the
+/// search indexer or an antivirus happening to read `settings.json` in the same
+/// millisecond. Those holds last microseconds, so three short waits turn a lost settings
+/// write into a slightly slower one. Pure, so the schedule is testable on this Linux host.
+pub fn rename_retry_delays() -> &'static [Duration] {
+    const WINDOWS_DELAYS: [Duration; 3] = [
+        Duration::from_millis(10),
+        Duration::from_millis(40),
+        Duration::from_millis(100),
+    ];
+    if cfg!(windows) { &WINDOWS_DELAYS } else { &[] }
+}
+
+/// `fs::rename`, retried on the schedule above. One attempt plus one per delay.
+fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut last = match fs::rename(from, to) {
+        Ok(()) => return Ok(()),
+        Err(err) => err,
+    };
+    for delay in rename_retry_delays() {
+        std::thread::sleep(*delay);
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
 }
 
 #[cfg(test)]
@@ -104,5 +138,36 @@ mod tests {
         let path = Path::new("/tmp/x/settings.json");
         assert_eq!(temp_path(path), Path::new("/tmp/x/settings.json.tmp"));
         assert_eq!(backup_path(path), Path::new("/tmp/x/settings.json.bak"));
+    }
+
+    /// Windows retries a rename an indexer may have blocked; every other OS does not pay
+    /// for a problem it does not have.
+    #[test]
+    fn only_windows_retries_the_rename_and_it_backs_off() {
+        let delays = rename_retry_delays();
+        if cfg!(windows) {
+            assert_eq!(delays.len(), 3);
+            assert!(
+                delays.windows(2).all(|pair| pair[0] < pair[1]),
+                "the waits must grow, not repeat"
+            );
+            assert!(
+                delays.iter().sum::<Duration>() < Duration::from_millis(500),
+                "a settings save must never feel like a stall"
+            );
+        } else {
+            assert!(delays.is_empty());
+        }
+    }
+
+    /// Whatever the schedule is, a rename that cannot ever succeed still reports the real
+    /// error rather than looping or swallowing it.
+    #[test]
+    fn a_rename_that_can_never_succeed_still_fails_with_its_own_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nope").join("settings.json");
+        let error = rename_over(&dir.path().join("absent.tmp"), &missing)
+            .expect_err("renaming a file that is not there must fail");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
 }

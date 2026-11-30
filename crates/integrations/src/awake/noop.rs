@@ -1,7 +1,7 @@
 use crate::awake::error::AwakeError;
 use crate::awake::inhibitor::{InhibitLease, Inhibitor};
 
-/// The stub for every platform that has no implementation yet (macOS, Windows) and the
+/// The stub for every platform that has no implementation (Android, the BSDs) and the
 /// fallback when the user has turned keep-awake off.
 ///
 /// Succeeds rather than failing: "nothing to inhibit here" is not an error the UI should

@@ -7,7 +7,7 @@ use crate::art::ArtUrlSource;
 use crate::error::IntegrationError;
 use crate::lastfm::{Credentials, LastfmClient};
 use crate::listenbrainz::ListenBrainzClient;
-#[cfg(not(target_os = "android"))]
+#[cfg(mpris)]
 use crate::mpris::{self, MprisHandle};
 use crate::presence::PresenceHandle;
 #[cfg(not(target_os = "android"))]
@@ -25,19 +25,20 @@ use crate::window::WindowControl;
 pub(crate) struct Deps {
     pub player: Arc<dyn Player>,
     pub secrets: Arc<dyn SecretStore>,
-    /// Only MPRIS raises the window and only MPRIS reports an art URL, so on Android
-    /// these two are carried and never read. Kept rather than `cfg`-ed away so the app
-    /// builds `Deps` the same way on every platform and the phone's media session
-    /// (phase 9b) has them waiting.
-    #[cfg_attr(target_os = "android", allow(dead_code))]
+    /// Only MPRIS raises the window and only MPRIS reports an art URL, so wherever MPRIS
+    /// is absent (Android, macOS, Windows) these two are carried and never read. Kept
+    /// rather than `cfg`-ed away so the app builds `Deps` the same way on every platform
+    /// and whatever media session comes next — `MediaSessionService` on the phone,
+    /// `MPRemoteCommandCenter`/SMTC on the desktops — has them waiting.
+    #[cfg_attr(not(mpris), allow(dead_code))]
     pub window: Arc<dyn WindowControl>,
-    #[cfg_attr(target_os = "android", allow(dead_code))]
+    #[cfg_attr(not(mpris), allow(dead_code))]
     pub art: Arc<dyn ArtUrlSource>,
 }
 
 /// Starts one integration, or says why it is not running. Each returns the handle to keep
 /// (`None` when nothing started) next to the status to show.
-#[cfg(not(target_os = "android"))]
+#[cfg(mpris)]
 pub(crate) fn start_mpris(
     deps: &Deps,
     config: &IntegrationsConfig,
@@ -151,6 +152,25 @@ pub(crate) fn start_mpris(
     _config: &IntegrationsConfig,
 ) -> (Option<crate::mpris::MprisHandle>, IntegrationStatus) {
     (None, IntegrationStatus::disabled(IntegrationKind::Mpris))
+}
+
+/// macOS and Windows: no D-Bus either, but unlike Android they have *no replacement wired
+/// up at all* yet (`MPRemoteCommandCenter` / `SystemMediaTransportControls` — see
+/// `docs/macos-build.md`). Reporting `Unsupported` rather than `Disabled` is the
+/// difference between the settings row saying "this does not exist here" and inviting the
+/// user to switch on a toggle that cannot do anything.
+#[cfg(all(not(mpris), not(target_os = "android")))]
+pub(crate) fn start_mpris(
+    _deps: &Deps,
+    _config: &IntegrationsConfig,
+) -> (Option<crate::mpris::MprisHandle>, IntegrationStatus) {
+    (
+        None,
+        IntegrationStatus::from_error(
+            IntegrationKind::Mpris,
+            &IntegrationError::from(crate::mpris::MprisError::Unsupported),
+        ),
+    )
 }
 
 #[cfg(target_os = "android")]

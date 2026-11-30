@@ -7,6 +7,16 @@ use crate::nav::NavAction;
 use crate::player_bar_state::PlayerBarAction;
 
 impl AppShell {
+    /// Runs one registry action by id, for a caller outside this crate.
+    ///
+    /// The macOS application menu is the one such caller: its items are gpui `Action`s
+    /// dispatched by the OS menu bar, not keystrokes this shell's `on_key_down` ever
+    /// sees, so it needs a door into the same `run_action` the keyboard and the palette
+    /// use rather than a second implementation of "open Settings".
+    pub fn run_action_by_id(&mut self, id: ActionId, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_action(Invocation::new(id), window, cx);
+    }
+
     /// Carries out one [`Invocation`]: the single place an `app-actions` id becomes a
     /// call on this shell.
     ///

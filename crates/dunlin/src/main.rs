@@ -2,6 +2,7 @@ mod art_urls;
 mod integrations_control;
 mod integrations_runtime;
 mod keep_awake_runtime;
+mod menu_bar;
 mod secret_store;
 mod tokio_bridge;
 mod window_control;
@@ -411,6 +412,12 @@ fn main() {
         .with_assets(AppAssets)
         .run(move |cx: &mut App| {
             gpui::init(cx);
+            // Before any window exists, as the API asks: on Windows this is the
+            // AppUserModelID (taskbar grouping, jump list, notifications) and on macOS the
+            // process identity the system presents the app under. The `.app` bundle's
+            // `Info.plist` carries the same string — `scripts/package-macos.sh` writes it
+            // from `app_ui::brand::BUNDLE_ID`, so the two cannot drift.
+            cx.set_app_identity(app_ui::brand::BUNDLE_ID, app_ui::APP_NAME);
             set_theme(
                 cx,
                 match theme_arg {
@@ -541,8 +548,9 @@ fn main() {
                 }),
                 // Wayland app_id / X11 WM_CLASS: lower-case, matching the desktop-file
                 // naming convention, so compositor rules (Hyprland window rules, taskbar
-                // grouping) can target this window reliably.
-                app_id: Some("dunlin".to_string()),
+                // grouping) can target this window reliably. macOS and Windows take their
+                // identity from `set_app_identity` above instead.
+                app_id: Some(app_ui::brand::APP_ID.to_string()),
                 // Matches the player bar's narrowest responsive breakpoint (5d/6e): below
                 // this the bar itself has nothing further to give up.
                 window_min_size: Some(size(px(900.0), px(600.0))),
@@ -580,7 +588,11 @@ fn main() {
             });
 
             match window {
-                Ok((window, _shell)) => window_control::serve(window_requests, window, cx),
+                Ok((window, shell)) => {
+                    window_control::serve(window_requests, window, cx);
+                    // After the window, because Minimize/Zoom/Full Screen act on it.
+                    menu_bar::install(window, shell, cx);
+                }
                 Err(err) => {
                     eprintln!("failed to open window: {err}");
                     cx.quit();

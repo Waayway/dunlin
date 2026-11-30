@@ -29,7 +29,9 @@ impl IntegrationError {
                 matches!(err, ScrobbleError::NotConfigured(_))
             }
             IntegrationError::Presence(err) => matches!(err, PresenceError::NotConfigured),
-            IntegrationError::Mpris(err) => matches!(err, MprisError::NoSessionBus),
+            IntegrationError::Mpris(err) => {
+                matches!(err, MprisError::NoSessionBus | MprisError::Unsupported)
+            }
             _ => false,
         }
     }
@@ -46,6 +48,9 @@ mod tests {
         );
         assert!(IntegrationError::from(PresenceError::NotConfigured).is_not_configured());
         assert!(IntegrationError::from(MprisError::NoSessionBus).is_not_configured());
+        // "this OS has no MPRIS" is the same kind of calm: nothing is broken, the feature
+        // is simply not there — and the message is what tells the user which it is.
+        assert!(IntegrationError::from(MprisError::Unsupported).is_not_configured());
     }
 
     #[test]
