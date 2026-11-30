@@ -25,8 +25,9 @@ path = "uniffi-bindgen.rs"
 app-core = { path = "../app-core" }
 dunlin-core = { path = "../dunlin-core" }
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 uniffi = { version = "=0.33.0", features = ["cli"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+pollster = "0.4"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

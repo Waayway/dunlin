@@ -20,7 +20,7 @@ use crate::secrets::{ForeignSecretStore, SecretStoreCallback};
 #[derive(uniffi::Object)]
 pub struct DunlinCore {
     core: Arc<Core>,
-    runtime: CoreRuntime,
+    runtime: Arc<CoreRuntime>,
 }
 
 #[uniffi::export]
@@ -35,7 +35,7 @@ impl DunlinCore {
     pub fn fake(seed: u64) -> Result<Arc<Self>, DunlinError> {
         Ok(Arc::new(Self {
             core: Arc::new(Core::fake(seed)),
-            runtime: CoreRuntime::new()?,
+            runtime: Arc::new(CoreRuntime::new()?),
         }))
     }
 
@@ -52,7 +52,7 @@ impl DunlinCore {
         let store = ForeignSecretStore::wrap(secrets);
         Ok(Arc::new(Self {
             core: Arc::new(Core::fake_with_secret_store(seed, store)),
-            runtime: CoreRuntime::new()?,
+            runtime: Arc::new(CoreRuntime::new()?),
         }))
     }
 
