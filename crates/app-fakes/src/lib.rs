@@ -16,7 +16,7 @@ mod stream_resolver;
 
 use std::sync::Arc;
 
-use app_core::{LoginState, Services};
+use app_core::{FilterState, FilteredCatalog, LoginState, Services};
 
 pub use catalog::FakeCatalog;
 pub use data::{
@@ -60,8 +60,12 @@ pub fn services_with_login_state(state: LoginState) -> Services {
 /// Same as [`services_with_login_state`], but with the catalog/library's simulated
 /// network behavior (delay, forced failure) set explicitly — see `Sim`.
 pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Services {
+    // The fake catalog is wrapped in the same `FilteredCatalog` the real one is, so
+    // `--fake` mode (and every screenshot) exercises the block list and the "prefer
+    // clean" setting rather than a path only the real build takes.
+    let filter = Arc::new(FilterState::default());
     Services {
-        catalog: Arc::new(FakeCatalog::with_sim(sim)),
+        catalog: FilteredCatalog::wrap(Arc::new(FakeCatalog::with_sim(sim)), filter.clone()),
         library: Arc::new(FakeLibrary::with_sim(sim)),
         player: Arc::new(FakePlayer::new()),
         session: Arc::new(FakeSession::with_state(state)),
@@ -73,5 +77,6 @@ pub fn services_with_login_state_and_sim(state: LoginState, sim: Sim) -> Service
         player_settings: Arc::new(FakePlayerSettings::new()),
         devices: Arc::new(FakeDevices::new()),
         integrations: Arc::new(FakeIntegrations::default()),
+        filter,
     }
 }

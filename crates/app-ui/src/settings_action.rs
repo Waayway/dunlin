@@ -33,6 +33,9 @@ impl AppShell {
     pub(crate) fn apply_settings(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         let player = self.services.player_settings.clone();
         player.set_quality_preference(settings.quality);
+        // The catalog reads this on every call (`FilteredCatalog`), so a block takes
+        // effect on the next load with nothing else to invalidate.
+        self.services.filter.set(settings.catalog_filter());
         let mut failure = None;
         for result in [
             player.set_output_device(settings.output_device.clone()),

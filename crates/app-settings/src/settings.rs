@@ -1,4 +1,7 @@
-use app_core::{OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db};
+use app_core::{
+    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, OutputRatePolicy, QualityPreference,
+    ReplayGainMode, clamp_pre_amp_db,
+};
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +57,16 @@ pub struct Settings {
     /// Which tab the Now Playing view's right-hand panel last showed.
     pub now_playing_tab: NowPlayingTab,
 
+    /// Artists whose music is never shown or played. Names are stored next to the ids
+    /// so the settings page can offer an "Unblock" row that says who it is.
+    pub blocked_artists: Vec<BlockedArtist>,
+    /// Individual tracks that are never shown or played.
+    pub blocked_tracks: Vec<BlockedTrack>,
+    /// Pick the clean edition of a track or album when TIDAL returns both.
+    pub prefer_clean: bool,
+    /// Ask the desktop not to blank the screen or suspend while something is playing.
+    pub keep_awake: bool,
+
     /// Everything the desktop integrations read: an `enabled` flag per integration plus
     /// the advanced keys (a self-hosted ListenBrainz URL, the MPRIS bus name, the
     /// scrobble queue policy, the Discord timestamp mode). The toggles are what the
@@ -79,6 +92,10 @@ impl Default for Settings {
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
             restore_queue: true,
             now_playing_tab: NowPlayingTab::default(),
+            blocked_artists: Vec::new(),
+            blocked_tracks: Vec::new(),
+            prefer_clean: false,
+            keep_awake: true,
             integrations: IntegrationsConfig::default(),
         }
     }
@@ -113,6 +130,14 @@ impl Settings {
             self.output_device = None;
         }
         self.integrations.sanitize();
+        // One entry per id, first one wins: blocking the same artist from two different
+        // pages must not grow the file (or the settings list) a line at a time.
+        let mut seen_artists = std::collections::HashSet::new();
+        self.blocked_artists
+            .retain(|entry| !entry.id.as_str().is_empty() && seen_artists.insert(entry.id.clone()));
+        let mut seen_tracks = std::collections::HashSet::new();
+        self.blocked_tracks
+            .retain(|entry| !entry.id.as_str().is_empty() && seen_tracks.insert(entry.id.clone()));
         self.version = CURRENT_VERSION;
         self
     }
@@ -129,6 +154,41 @@ impl Settings {
             ReplayGainMode::Off => 0.0,
             _ => clamp_pre_amp_db(self.replay_gain_pre_amp_db),
         }
+    }
+
+    /// What the catalog should hide, built from the persisted lists. Pushed into
+    /// `Services::filter` by `apply_settings`, so this is the one translation between
+    /// "what the file says" and "what the catalog does".
+    pub fn catalog_filter(&self) -> CatalogFilter {
+        CatalogFilter {
+            blocked: BlockList::new(
+                self.blocked_artists.iter().map(|entry| entry.id.clone()),
+                self.blocked_tracks.iter().map(|entry| entry.id.clone()),
+            ),
+            prefer_clean: self.prefer_clean,
+        }
+    }
+
+    /// Adds an artist to the block list; blocking one that is already blocked keeps the
+    /// first entry (and so the first name) rather than adding a second.
+    pub fn block_artist(&mut self, entry: BlockedArtist) {
+        if !self.blocked_artists.iter().any(|held| held.id == entry.id) {
+            self.blocked_artists.push(entry);
+        }
+    }
+
+    pub fn unblock_artist(&mut self, id: &app_core::ArtistId) {
+        self.blocked_artists.retain(|held| &held.id != id);
+    }
+
+    pub fn block_track(&mut self, entry: BlockedTrack) {
+        if !self.blocked_tracks.iter().any(|held| held.id == entry.id) {
+            self.blocked_tracks.push(entry);
+        }
+    }
+
+    pub fn unblock_track(&mut self, id: &app_core::TrackId) {
+        self.blocked_tracks.retain(|held| &held.id != id);
     }
 }
 
@@ -147,6 +207,13 @@ mod tests {
         assert!(settings.restore_queue);
         assert_eq!(settings.theme, ThemeChoice::System);
         assert_eq!(settings.now_playing_tab, NowPlayingTab::Lyrics);
+        assert!(settings.blocked_artists.is_empty());
+        assert!(settings.blocked_tracks.is_empty());
+        assert!(!settings.prefer_clean, "nothing is hidden out of the box");
+        assert!(
+            settings.keep_awake,
+            "a playing album should not be interrupted by the screen locker"
+        );
         // Position 0.7 on the dB curve: -18 dB, the fresh-install volume.
         assert_eq!(settings.volume, 0.7);
         assert_eq!(app_core::volume_label(settings.volume), "-18 dB");
@@ -252,5 +319,93 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings.image_cache_bytes(), 250 * 1024 * 1024);
+    }
+
+    fn blocked_artist(id: &str, name: &str) -> BlockedArtist {
+        BlockedArtist {
+            id: app_core::ArtistId::new(id),
+            name: name.to_string(),
+        }
+    }
+
+    fn blocked_track(id: &str) -> BlockedTrack {
+        BlockedTrack {
+            id: app_core::TrackId::new(id),
+            title: "Sea Fog".to_string(),
+            artist_name: "Amber Static".to_string(),
+        }
+    }
+
+    #[test]
+    fn blocking_and_unblocking_an_artist_changes_the_catalog_filter() {
+        let mut settings = Settings::default();
+        assert!(settings.catalog_filter().is_pass_through());
+
+        settings.block_artist(blocked_artist("a1", "Amber Static"));
+        settings.block_track(blocked_track("t1"));
+        let filter = settings.catalog_filter();
+        assert!(filter.blocked.blocks_artist(&app_core::ArtistId::new("a1")));
+        assert!(
+            filter
+                .blocked
+                .blocks_track_id(&app_core::TrackId::new("t1"))
+        );
+
+        settings.unblock_artist(&app_core::ArtistId::new("a1"));
+        settings.unblock_track(&app_core::TrackId::new("t1"));
+        assert!(
+            settings.catalog_filter().is_pass_through(),
+            "unblocking everything must restore the unfiltered catalog"
+        );
+    }
+
+    #[test]
+    fn blocking_the_same_artist_twice_keeps_one_entry() {
+        let mut settings = Settings::default();
+        settings.block_artist(blocked_artist("a1", "Amber Static"));
+        settings.block_artist(blocked_artist("a1", "Amber Static (dup)"));
+        assert_eq!(settings.blocked_artists.len(), 1);
+        assert_eq!(settings.blocked_artists[0].name, "Amber Static");
+    }
+
+    #[test]
+    fn a_hand_edited_file_with_duplicate_or_empty_blocks_is_cleaned_up() {
+        let settings = Settings {
+            blocked_artists: vec![
+                blocked_artist("a1", "Amber Static"),
+                blocked_artist("a1", "Amber Static"),
+                blocked_artist("", "nobody"),
+            ],
+            blocked_tracks: vec![blocked_track("t1"), blocked_track("t1")],
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(settings.blocked_artists.len(), 1);
+        assert_eq!(settings.blocked_tracks.len(), 1);
+    }
+
+    #[test]
+    fn the_prefer_clean_choice_reaches_the_filter() {
+        let settings = Settings {
+            prefer_clean: true,
+            ..Settings::default()
+        };
+        let filter = settings.catalog_filter();
+        assert!(filter.prefer_clean);
+        assert!(!filter.is_pass_through());
+    }
+
+    #[test]
+    fn the_block_list_round_trips_through_json_as_plain_ids() {
+        let settings = Settings {
+            blocked_artists: vec![blocked_artist("artist-dustbowl-radio", "Dustbowl Radio")],
+            blocked_tracks: vec![blocked_track("track-sea-fog")],
+            prefer_clean: true,
+            keep_awake: false,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert!(text.contains("\"id\": \"artist-dustbowl-radio\""));
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
     }
 }

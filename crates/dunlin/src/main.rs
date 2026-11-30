@@ -208,8 +208,14 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         Err(_) => Arc::new(app_images::NullImageLoader),
     };
 
+    // Built from the saved block list straight away, so a blocked artist is already
+    // filtered out of the first home page rather than from the second one on.
+    let filter = Arc::new(app_core::FilterState::new(settings.catalog_filter()));
     Services {
-        catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
+        catalog: app_core::FilteredCatalog::wrap(
+            Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
+            filter.clone(),
+        ),
         library: Arc::new(tidal_api::TidalLibrary::new(handle.clone())),
         player: engine_player.clone(),
         session,
@@ -223,6 +229,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         // Replaced in `main` once the integrations have started: they need the player,
         // which is built right here.
         integrations: Arc::new(app_core::NoIntegrations),
+        filter,
     }
 }
 
