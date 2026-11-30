@@ -327,6 +327,24 @@ mod tests {
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
     }
 
+    /// The playback speed (phase 7h) is **not** persisted: it is live transport state
+    /// like the sleep timer, and every launch starts at 1x (see
+    /// `app_core::PlayerState::speed`). This is what would catch it being added to the
+    /// file without the version bump and migration step that would then be due.
+    #[test]
+    fn the_playback_speed_is_not_part_of_the_settings_file() {
+        let text = serde_json::to_string_pretty(&Settings::default()).unwrap();
+        assert!(
+            !text.contains("speed"),
+            "the settings file must not carry a playback speed:\n{text}"
+        );
+        assert_eq!(
+            CURRENT_VERSION, 11,
+            "nothing in phase 7h adds a setting, so the file version stays where the \
+             equalizer left it"
+        );
+    }
+
     /// A remembered sort has to survive a save and a reload, which is the whole point of
     /// keeping it here rather than in the shell.
     #[test]
