@@ -29,6 +29,8 @@ pub(crate) fn classify_tidal_error(err: tidlers::TidalError) -> app_core::CoreEr
     use tidlers::TidalError;
     use tidlers::requests::RequestClientError;
 
+    use crate::status_message::status_failure_text;
+
     match err {
         TidalError::NotFound => app_core::CoreError::NotFound("resource not found".to_string()),
         TidalError::NotAuthenticated => {
@@ -39,6 +41,19 @@ pub(crate) fn classify_tidal_error(err: tidlers::TidalError) -> app_core::CoreEr
         {
             app_core::CoreError::Unauthorized("tidal rejected the access token".to_string())
         }
+        // Any other HTTP status: keep the status and the body, drop the URL. The URL
+        // `tidlers` prints carries the signed-in user's id and the query string
+        // (`status_message::status_failure_text`), and this text is what the UI shows and
+        // logs. `..` is deliberate, not laziness.
+        TidalError::RequestClient(RequestClientError::StatusCode {
+            status,
+            body_snippet,
+            ..
+        }) => app_core::CoreError::Other(status_failure_text(
+            status.as_u16(),
+            status.canonical_reason(),
+            &body_snippet,
+        )),
         TidalError::RequestClient(RequestClientError::RequestError(_))
         | TidalError::RequestClient(RequestClientError::Timeout)
         | TidalError::Request(_) => app_core::CoreError::Network(error_chain(&err)),
@@ -79,6 +94,46 @@ pub(crate) fn error_chain(error: &dyn std::error::Error) -> String {
         next = source.source();
     }
     text
+}
+
+#[cfg(test)]
+mod classify_tests {
+    use super::classify_tidal_error;
+
+    /// The shape `tidlers` produces for a rejected favorite write: the URL it carries
+    /// has the signed-in user's id in its path and a country code in its query.
+    fn favorite_write_error(status: u16) -> tidlers::TidalError {
+        tidlers::TidalError::RequestClient(tidlers::requests::RequestClientError::StatusCode {
+            status: reqwest::StatusCode::from_u16(status).expect("a valid status"),
+            url: "https://api.tidal.com/v1/users/185273944/favorites/tracks?countryCode=NL"
+                .to_string(),
+            body_snippet: r#"{"status":403,"subStatus":4006,"userMessage":"not allowed"}"#
+                .to_string(),
+        })
+    }
+
+    #[test]
+    fn a_rejected_write_keeps_the_status_and_tidals_own_message() {
+        let message = classify_tidal_error(favorite_write_error(403)).to_string();
+        assert!(message.contains("HTTP 403 Forbidden"), "{message}");
+        assert!(message.contains("not allowed"), "{message}");
+    }
+
+    #[test]
+    fn a_rejected_write_never_carries_the_user_id_or_the_query() {
+        let message = classify_tidal_error(favorite_write_error(403)).to_string();
+        assert!(!message.contains("185273944"), "{message}");
+        assert!(!message.contains("countryCode"), "{message}");
+        assert!(!message.contains("api.tidal.com"), "{message}");
+    }
+
+    #[test]
+    fn a_401_still_classifies_as_unauthorized() {
+        assert!(matches!(
+            classify_tidal_error(favorite_write_error(401)),
+            app_core::CoreError::Unauthorized(_)
+        ));
+    }
 }
 
 #[cfg(test)]

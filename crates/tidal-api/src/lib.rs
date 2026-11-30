@@ -9,6 +9,7 @@ mod mapping;
 mod playback;
 mod radio;
 mod session;
+mod status_message;
 
 pub use browser_opener::{BrowserOpener, HostOpensBrowser, SystemBrowserOpener};
 pub use catalog::TidalCatalog;
