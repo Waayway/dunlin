@@ -202,6 +202,7 @@ mod tests {
             explicit: false,
             ai: false,
             cover: None,
+            meta: Default::default(),
         }
     }
 
