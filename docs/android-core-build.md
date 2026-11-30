@@ -50,13 +50,34 @@ direnv exec . cargo check --target aarch64-linux-android -p app-core
 
 `scripts/check-core-deps.sh` is the cheaper guard: it runs `cargo tree` over the shared crates for the Android
 target and fails if any of them reaches a desktop-only crate (gpui, cpal, keyring, zbus/mpris, discord,
-openssl-sys). It is the check that catches a regression at review time, before anyone waits for a cross build.
+openssl-sys, native-tls). It is the check that catches a regression at review time, before anyone waits for a
+cross build.
 
 ```sh
 direnv exec . scripts/check-core-deps.sh
 ```
 
-Both scripts exit non-zero on the first problem and print the offending crate, so they are usable as CI gates.
+It resolves the tree for the Android target on purpose: the forbidden crates sit behind
+`[target.'cfg(not(target_os = "android"))'.dependencies]` in `app-store` and `integrations`, so on the host
+they are legitimately there. Pointing the same script at the host is how to see that it really bites — it
+reports `app-store`/`tidal-api` on `keyring` and `integrations` on `zbus`, `mpris-server` and
+`discord-rich-presence`, which is exactly the set that is gated:
+
+```sh
+direnv exec . scripts/check-core-deps.sh x86_64-unknown-linux-gnu   # expected to FAIL
+```
+
+Both scripts print the whole table and then exit non-zero if anything failed, so they are usable as CI gates.
+
+## The crate boundary this enforces
+
+| crate | may name |
+| --- | --- |
+| `audio-engine` | symphonia, rubato, reqwest/rustls — decode, DSP, the `AudioSink` trait, `NullSink`, `WavSink` |
+| `audio-cpal` | `cpal` — `CpalSink` and `CpalDevices`; the only crate allowed to, and not a shared crate |
+| `app-store` | `keyring` only under `cfg(not(target_os = "android"))`; the `SecretStore` trait lives in `app-core` |
+| `integrations` | `mpris-server`/`discord-rich-presence` only under `cfg(not(target_os = "android"))`; scrobbling is shared |
+| `app-ui`, `dunlin` | gpui, and the wiring of `audio-cpal` into the engine's `sink_factory` |
 
 ## Desktop is unaffected
 
