@@ -9,6 +9,10 @@ pub enum RepeatMode {
 }
 
 impl RepeatMode {
+    /// Every mode, in the order the cycling button walks them — the same reason
+    /// [`crate::ShuffleMode::ALL`] exists: a list of choices is not a cycle.
+    pub const ALL: [Self; 3] = [Self::Off, Self::All, Self::One];
+
     /// The mode one press of a single cycling repeat button moves to: off, all, one,
     /// off again — the order every other player uses.
     pub fn next(self) -> Self {

@@ -20,6 +20,11 @@ pub enum ShuffleMode {
 }
 
 impl ShuffleMode {
+    /// Every mode, in the order the cycling button walks them. What a list of *choices*
+    /// reads (the command palette's "Shuffle: …" rows), as opposed to
+    /// [`ShuffleMode::next`], which is what the button itself does.
+    pub const ALL: [Self; 4] = [Self::Off, Self::Tracks, Self::AlbumRuns, Self::ArtistRuns];
+
     /// The mode one press of the single cycling shuffle button moves to: off, shuffle,
     /// album runs, artist runs, off again — the same shape as [`crate::RepeatMode`]'s
     /// button, so the two transport mode buttons behave alike.
