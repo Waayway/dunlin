@@ -14,3 +14,4 @@ pub mod status;
 pub mod tooltip;
 pub mod track_list;
 pub mod track_row;
+pub mod track_title;
