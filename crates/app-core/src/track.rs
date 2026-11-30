@@ -1,4 +1,4 @@
-use crate::{AlbumId, ArtistId, ImageId, Quality, TrackDuration, TrackId};
+use crate::{AlbumId, ArtistId, ImageId, Quality, TrackDuration, TrackId, TrackMeta};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
@@ -20,4 +20,7 @@ pub struct Track {
     /// Defaults to `false` wherever the source can't tell us either way.
     pub ai: bool,
     pub cover: Option<ImageId>,
+    /// The sortable extras (popularity, date added, release year) the payload this track
+    /// came from may or may not have carried; `TrackMeta::default()` where it did not.
+    pub meta: TrackMeta,
 }

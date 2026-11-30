@@ -410,6 +410,7 @@ impl Player for SnapshotPlayer {
 
 fn a_track() -> Track {
     Track {
+        meta: Default::default(),
         id: TrackId::new("t1"),
         title: "Low Tide".to_string(),
         artist_id: ArtistId::new("ar1"),

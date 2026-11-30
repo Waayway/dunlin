@@ -106,6 +106,18 @@ mod tests {
         }
     }
 
+    /// The sleep timer's moon is in gpui-kit-assets' curated default bundle already, so
+    /// unlike the player bar's transport icons it is not in `icon_assets!` above — this
+    /// is what would catch it dropping out of that bundle (the button would otherwise
+    /// render empty, which no unit test could see).
+    #[test]
+    fn app_assets_loads_the_sleep_timers_moon_without_embedding_it_twice() {
+        let path = IconName::Moon.path();
+        assert!(PlayerBarIcons.load(&path).unwrap().is_none());
+        let bytes = AppAssets.load(&path).unwrap();
+        assert!(bytes.is_some_and(|bytes| !bytes.is_empty()));
+    }
+
     #[test]
     fn app_assets_falls_back_to_the_kit_for_its_own_chrome_icons() {
         // `icons/search.svg` ships in gpui-kit-assets' curated default bundle (the

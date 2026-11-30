@@ -193,6 +193,7 @@ mod tests {
 
     fn track(id: &str) -> Track {
         Track {
+            meta: Default::default(),
             id: TrackId::new(id),
             title: id.to_string(),
             artist_id: ArtistId::new("a1"),

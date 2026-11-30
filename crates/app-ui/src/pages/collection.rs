@@ -1,3 +1,4 @@
+use app_catalog::{TrackListId, TrackListKind};
 use app_core::{Album, Artist, PlayContext, Playlist, Track};
 use gpui::component::scroll::ScrollableElement;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, Window, div, prelude::*, px};
@@ -138,7 +139,20 @@ impl AppShell {
                     .child(tab.label()),
             );
         }
-        div().flex().flex_row().gap(theme.gap_small).children(tabs)
+        // The sort control belongs to the track list, so it is only offered on that tab;
+        // sorting album/artist/playlist cards is not part of this item.
+        let sort = if active == CollectionTab::Tracks {
+            Some(self.sort_button(theme, TrackListKind::Favorites, favorites_list(), cx))
+        } else {
+            None
+        };
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.gap_small)
+            .children(tabs)
+            .children(sort)
     }
 
     fn collection_tab_view(
@@ -153,7 +167,10 @@ impl AppShell {
                 empty_line(theme, "No favorite tracks yet.").into_any_element()
             }
             CollectionTab::Tracks => {
-                let tracks = data.favorite_tracks;
+                // Sorted the way this list was last left (one remembered choice for the
+                // whole collection), and the row handlers are handed the sorted vector
+                // so playing a row queues what that row shows.
+                let tracks = self.sorted_rows(&favorites_list(), data.favorite_tracks);
                 tracing::debug!(target: "app_ui::render", page = "collection-tracks", rows = tracks.len());
                 let theme = *theme;
                 let sizes = track_list::item_heights(tracks.len(), theme.row_height, None);
@@ -242,4 +259,9 @@ impl AppShell {
             }
         }
     }
+}
+
+/// There is only one favorite-tracks list, so its remembered sort has one key.
+fn favorites_list() -> TrackListId {
+    TrackListKind::Favorites.list_id("")
 }

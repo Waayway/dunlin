@@ -9,7 +9,7 @@ mod window_control;
 use std::sync::Arc;
 
 use app_core::{AlbumId, LoginState, PlayerSettings, PlaylistId, Services, Session};
-use app_settings::{Settings, SettingsHub};
+use app_settings::{Settings, SettingsHub, ThemeChoice};
 use app_ui::nav::NavAction;
 use app_ui::{AppAssets, AppShell, Theme, set_theme};
 use audio_engine::sink::CpalSink;
@@ -414,6 +414,20 @@ fn main() {
             );
 
             let settings_hub = open_settings(cli.fake);
+            if cli.fake {
+                // In fake mode `--theme` is the whole truth about the theme, so write it
+                // into the (in-memory, throwaway) settings too. Otherwise the first
+                // setting a screenshot recipe changes — picking a sort, say — makes
+                // `apply_settings` re-apply the *stored* choice and the override is gone
+                // mid-recipe, which is what turned the first "sorted" screenshots light.
+                settings_hub.update(|settings| {
+                    settings.theme = match theme_arg {
+                        ThemeArg::Dark => ThemeChoice::Dark,
+                        ThemeArg::Light => ThemeChoice::Light,
+                        ThemeArg::System => ThemeChoice::System,
+                    };
+                });
+            }
             let settings = settings_hub.current();
 
             let (mut services, bridge) = if cli.fake {

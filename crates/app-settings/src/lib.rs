@@ -20,6 +20,7 @@ mod queue_snapshot;
 mod settings;
 mod store;
 mod theme_choice;
+mod track_sorts;
 
 pub use error::SettingsError;
 pub use file_store::{FileStore, settings_path};
@@ -31,3 +32,4 @@ pub use queue_snapshot::{MAX_SNAPSHOT_TRACKS, QueueSnapshot, SnapshotTrack};
 pub use settings::{DEFAULT_IMAGE_CACHE_MB, IMAGE_CACHE_MB_CHOICES, Settings};
 pub use store::SettingsStore;
 pub use theme_choice::ThemeChoice;
+pub use track_sorts::TrackSorts;

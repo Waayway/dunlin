@@ -19,8 +19,8 @@ pub(crate) struct SecondaryWidths {
 }
 
 impl AppShell {
-    /// The bar's right zone, right-aligned: the quality pill, lyrics, queue (with its
-    /// count) and the volume control.
+    /// The bar's right zone, right-aligned: the quality pill, the sleep timer, lyrics,
+    /// queue (with its count) and the volume control.
     pub(crate) fn player_bar_secondary(
         &mut self,
         theme: &Theme,
@@ -42,6 +42,13 @@ impl AppShell {
             .when(widths.show_quality, |row| {
                 row.child(quality_badge(theme, vm.quality_label.clone()))
             })
+            // The countdown in words only at the widest tier (where the quality pill
+            // also fits); the moon button itself stays at every width, with the same
+            // countdown in its tooltip.
+            .when(widths.show_quality, |row| {
+                row.children(self.sleep_readout(theme))
+            })
+            .child(self.sleep_button(theme, "player-bar-sleep", true, cx))
             .child(self.secondary_icon_button(
                 theme,
                 "lyrics-page",

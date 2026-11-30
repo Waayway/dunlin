@@ -140,6 +140,7 @@ mod tests {
 
     fn track(id: &str, duration_secs: u64) -> Track {
         Track {
+            meta: Default::default(),
             id: TrackId::new(id),
             title: format!("Title {id}"),
             artist_id: ArtistId::new("ar1"),

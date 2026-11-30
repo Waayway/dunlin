@@ -110,6 +110,11 @@ impl AppShell {
             .justify_end()
             .gap(theme.gap_small)
             .p(theme.gap)
+            // The sleep timer, ahead of the view's own three buttons: the same control
+            // the player bar carries, with the countdown spelled out beside it (there is
+            // room here, and this is the view a listener falling asleep is looking at).
+            .children(self.sleep_readout(theme))
+            .child(self.sleep_button(theme, "now-playing-sleep", false, cx))
             .child(self.now_playing_header_button(
                 theme,
                 "now-playing-toggle-panel",

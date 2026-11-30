@@ -9,6 +9,7 @@ use app_core::{
     IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, PlaylistId, RecordedPlay,
     SearchResults, Services, TrackId,
 };
+use app_queue::SleepTimer;
 use app_settings::{SettingsHub, ThemeChoice};
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
@@ -19,6 +20,7 @@ use gpui::{
 
 use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
+use crate::components::sleep_menu::OpenSleepMenu;
 use crate::history_state::{HistoryTab, HistoryTop};
 use crate::inputs::ShellInputs;
 use crate::integration_watch;
@@ -141,6 +143,15 @@ pub struct AppShell {
     pub(crate) volume_before_mute: Option<f32>,
     /// Bumped per volume change so only the newest debounced settings commit lands.
     pub(crate) volume_commit_generation: u64,
+    /// The sleep timer (`app_queue::SleepTimer`), driven by `sleep_state.rs`. Session
+    /// state on purpose: a timer that survived a restart would silence a fresh session
+    /// for a reason the user could no longer see.
+    pub(crate) sleep: SleepTimer,
+    /// The open sleep menu, if any (`components/sleep_menu.rs`) — the player bar's and
+    /// the Now Playing view's sleep buttons both open this one.
+    pub(crate) sleep_menu: Option<OpenSleepMenu>,
+    /// Bumped per arm/cancel so only the newest sleep ticker loop keeps polling.
+    pub(crate) sleep_generation: u64,
 }
 
 impl AppShell {
@@ -215,6 +226,9 @@ impl AppShell {
             volume_focus: cx.focus_handle(),
             volume_before_mute: None,
             volume_commit_generation: 0,
+            sleep: SleepTimer::new(),
+            sleep_menu: None,
+            sleep_generation: 0,
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);
@@ -594,6 +608,7 @@ impl Render for AppShell {
                     .child(format!("Error: {message}"))
             });
         let menu = self.render_context_menu(window, cx);
+        let sleep_menu = self.render_sleep_menu(window, cx);
         let dialog = self.render_dialogs(&theme, window, cx);
         // The Now Playing view covers the sidebar and the page area (the player bar
         // stays below either way) — a structural swap of this whole row, not a route
@@ -644,6 +659,7 @@ impl Render for AppShell {
             .child(main_row)
             .child(self.render_player_bar(&theme, window, cx))
             .children(menu)
+            .children(sleep_menu)
             .children(dialog)
             .into_any_element()
     }

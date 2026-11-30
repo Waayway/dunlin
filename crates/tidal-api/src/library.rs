@@ -42,11 +42,7 @@ impl Library for TidalLibrary {
                     .await?;
                 let page_len = page.items.len();
                 tracing::debug!(offset, page_len, "tidal favorite tracks page");
-                tracks.extend(
-                    page.items
-                        .iter()
-                        .map(|entry| mapping::track::map_track(&entry.item)),
-                );
+                tracks.extend(page.items.iter().map(mapping::track::map_favorite_track));
                 offset += page_len as u32;
                 if page_len < PAGE_SIZE as usize || tracks.len() >= PAGE_CAP {
                     break;

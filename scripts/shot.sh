@@ -13,6 +13,10 @@
 #   album         clicks the first album card on the Home page.
 #   artist        clicks the first album's artist link on the Home page.
 #   playlist      clicks the first playlist in the sidebar (single-image cover).
+#   playlist-sort-menu  opens the first sidebar playlist, then its sort pill: the sort
+#                 menu with every field that list has data for.
+#   playlist-sorted  as playlist-sort-menu, then picks "Title": the rows A to Z and the
+#                 pill reading "Title up-arrow".
 #   playlist-mosaic  clicks "Commute Static" (no playlist-level cover): a 2x2 mosaic
 #                 of its first four distinct track covers.
 #   playlist-numbers  clicks "Current obsessions" (103 fixture tracks): row numbers up
@@ -60,6 +64,12 @@
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
 #   lyrics-plain  the same for the fixture track whose lyric has no timestamps.
+#   sleep-menu    the player bar's sleep (moon) button clicked open: the preset menu,
+#                 flipped up off the bottom edge. Turns on --fake-player-playing itself.
+#   now-playing-sleep  the fullscreen Now Playing view's own sleep button, then "30
+#                 minutes" picked from its menu: the armed state (accent moon plus the
+#                 countdown readout, in the header and in the player bar).
+#                 Turns on --fake-player-playing and --fake-open-now-playing itself.
 #   now-playing   --fake-open-now-playing with a track that has synced lyrics (the
 #                 default Lyrics tab, highlighted/auto-scrolled).
 #   now-playing-no-lyrics  the Now Playing view for a track with no lyrics (the "No
@@ -135,11 +145,12 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
-    playlist-ai | album-ai | \
+    playlist-ai | album-ai | playlist-sort-menu | playlist-sorted | \
     playing | seeking | player-paused | player-shuffle | player-repeat-one | \
     player-muted | collection | queue | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
+    sleep-menu | now-playing-sleep | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
     history | activity | blocked | \
@@ -149,7 +160,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -259,8 +270,8 @@ done
 # two pages are run at several widths. Set here rather than left to the caller so the
 # page name alone is enough (passing the flags again as well is harmless).
 case "$page" in
-  player-menu) fake_player_playing="1" ;;
-  now-playing-menu)
+  player-menu | sleep-menu) fake_player_playing="1" ;;
+  now-playing-menu | now-playing-sleep)
     fake_player_playing="1"
     fake_open_now_playing="1"
     ;;
@@ -351,12 +362,35 @@ case "$page" in
     sleep 1
     ;;
   playlist)
-    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    # The first playlist in the sidebar. Every sidebar y here is a row position, so a
+    # nav row added above the "Playlists" heading (as "My activity" was) moves all of
+    # them down one row height (44 px) — this one, playlist-sort-menu, playlist-sorted,
+    # playlist-mosaic, playlist-numbers, queue and new-playlist.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
+    sleep 1
+    ;;
+  playlist-sort-menu)
+    # The first sidebar playlist, then its sort pill ("Playlist order", to the right of
+    # the name/favorite/menu row): the sort menu open, with every field this list has
+    # data for and a tick on the order it is in now.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
+    sleep 1
+    ;;
+  playlist-sorted)
+    # As playlist-sort-menu, then picks "Title" (the menu's second row): the rows come
+    # back A to Z and the pill reads "Title ↑".
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 700 160 click 1
     sleep 1
     ;;
   playlist-mosaic)
     # "Commute Static": third sidebar playlist, no playlist-level cover.
-    DISPLAY="$display" xdotool mousemove --sync 113 392 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 436 click 1
     sleep 1
     ;;
   playlist-numbers)
@@ -458,13 +492,15 @@ case "$page" in
     # open the queue page with Ctrl+Q — so it shows both "Next in queue" (the user
     # queue) and "Next from <playlist>" (the rest of the context), not just an empty
     # user queue.
-    DISPLAY="$display" xdotool mousemove --sync 113 288 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
     DISPLAY="$display" xdotool mousemove --sync 500 346 click 3
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 578 448 click 1
+    # "Add to queue" is the menu's second row: the menu is drawn from the right-click
+    # point down, heading first, so the row sits 79 px below the click above.
+    DISPLAY="$display" xdotool mousemove --sync 578 425 click 1
     sleep 1
     DISPLAY="$display" xdotool key ctrl+q
     sleep 1
@@ -566,9 +602,37 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync $(( window_width - 60 )) 100
     sleep 2
     ;;
+  sleep-menu)
+    # The player bar's sleep (moon) button, in the bar's right zone between the quality
+    # pill and the lyrics button: 353px in from the right edge (the zone is
+    # right-aligned, so that offset holds at every width where the queue count still
+    # shows) and 32px up from the bottom, the middle of the 64px controls row. Sitting
+    # on the window's bottom edge, the menu flips upward like every other player bar
+    # menu. --fake-player-playing (set above) means no click sequence to get a track in.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 353 )) \
+      $(( window_height - 32 )) click 1
+    sleep 1
+    # Park the pointer off the menu, so no row is left hovered and the button's own
+    # tooltip is not drawn over the rows.
+    DISPLAY="$display" xdotool mousemove --sync 200 400
+    sleep 2
+    ;;
+  now-playing-sleep)
+    # The Now Playing header's sleep button (first of its four, 142px in from the right
+    # edge, centred in the 12px-padded header), then "30 minutes" in the menu it opens:
+    # the fourth row below the heading, 28px apart, so 133px below the click. The menu
+    # has room below it here, so it drops downwards and is snapped back inside the right
+    # edge; x is well within it either way.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 142 )) 28 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 100 )) 161 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width / 2 )) 400
+    sleep 2
+    ;;
   new-playlist)
     # The "+" next to the sidebar's Playlists heading opens the new-playlist dialog.
-    DISPLAY="$display" xdotool mousemove --sync 191 250 click 1
+    DISPLAY="$display" xdotool mousemove --sync 191 305 click 1
     sleep 1
     DISPLAY="$display" xdotool type --delay 50 "Night Drive"
     sleep 1

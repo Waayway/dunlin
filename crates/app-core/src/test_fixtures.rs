@@ -2,7 +2,7 @@
 //! (`#[cfg(test)]`): the app's shared fixtures live in `app-fakes`, which depends on this
 //! crate and so cannot be used from inside it.
 
-use crate::{Album, AlbumId, Artist, ArtistId, Quality, Track, TrackDuration, TrackId};
+use crate::{Album, AlbumId, Artist, ArtistId, Quality, Track, TrackDuration, TrackId, TrackMeta};
 
 pub fn track(id: &str, title: &str, artist: &str, explicit: bool) -> Track {
     Track {
@@ -19,6 +19,7 @@ pub fn track(id: &str, title: &str, artist: &str, explicit: bool) -> Track {
         explicit,
         ai: false,
         cover: None,
+        meta: TrackMeta::default(),
     }
 }
 

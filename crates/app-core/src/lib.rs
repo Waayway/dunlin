@@ -48,6 +48,7 @@ mod stream_resolver;
 mod test_fixtures;
 mod top_period;
 mod track;
+mod track_meta;
 pub mod volume;
 mod volume_label;
 
@@ -99,4 +100,5 @@ pub use stream::{ReplayGainTags, ResolvedStream, StreamInfo, StreamSource};
 pub use stream_resolver::StreamResolver;
 pub use top_period::TopPeriod;
 pub use track::Track;
+pub use track_meta::TrackMeta;
 pub use volume_label::volume_label;
