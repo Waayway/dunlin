@@ -28,6 +28,13 @@ where
             Command::SetDevice(name) => self.set_device(name),
             Command::SetReplayGain(settings) => self.replaygain = settings,
             Command::SetLoudness(settings) => self.leveling = settings,
+            // The stage itself is rebuilt on the next buffer, where the rate and channel
+            // count the samples actually arrive at are known — the same lazy build the
+            // loudness meter uses.
+            Command::SetEqualizer(curve) => {
+                self.eq_curve = curve;
+                self.equalizer = None;
+            }
             Command::SetOutputRatePolicy(policy) => self.policy = policy,
             Command::SetCrossfade(length) => {
                 self.crossfade = length.min(crate::engine::crossfade::MAX_CROSSFADE)

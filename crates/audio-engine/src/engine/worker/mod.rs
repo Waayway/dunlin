@@ -6,6 +6,7 @@ use super::event::{EngineEvent, PlaybackState};
 use super::gain::{FadeGoal, GainRamp};
 use super::output_rate::OutputRatePolicy;
 use crate::decoder::{Decoder, TrackFormat};
+use crate::equalizer::{EqCurve, Equalizer};
 use crate::loudness::{LevelingSettings, LoudnessMeter};
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
@@ -57,6 +58,13 @@ struct Worker<F> {
     replaygain: crate::replaygain::ReplayGainSettings,
     /// The live loudness-leveling tuning, changed by `Command::SetLoudness`.
     leveling: LevelingSettings,
+    /// The live equalizer curve, changed by `Command::SetEqualizer`. Flat by default,
+    /// which is a bypass rather than a stage applying ten 0 dB bands.
+    eq_curve: EqCurve,
+    /// The filters that curve was turned into, built on the first buffer that reaches the
+    /// sink (which is where the output rate and channel count are known) and rebuilt when
+    /// the curve or the format changes. `None` while the curve is flat.
+    equalizer: Option<Equalizer>,
     /// Whether the track being decoded is being measured as it plays.
     measure: bool,
     /// That track's meter, built on the first buffer that reaches the sink (which is
@@ -109,6 +117,8 @@ pub(super) fn run<F>(
         track_scale: 1.0,
         replaygain: crate::replaygain::ReplayGainSettings::default(),
         leveling: LevelingSettings::default(),
+        eq_curve: EqCurve::flat(),
+        equalizer: None,
         measure: false,
         meter: None,
         policy,
@@ -391,9 +401,19 @@ where
         if buffer.samples.is_empty() {
             return;
         }
-        // Measured before anything is applied to it — the point is to measure the track
-        // as mastered — and before the mix below, which would otherwise fold the
-        // outgoing track of an overlap into the incoming one's measurement.
+        // The gain staging, in this order and no other:
+        //
+        //   decoded (and resampled) -> ReplayGain/leveling -> equalizer -> volume -> sink
+        //
+        // Normalisation first, so the equalizer is fed a signal that has already been
+        // evened out and a boosted band means the same thing on a quiet track and a loud
+        // one. The volume ramp last, because it is the stage the listener is holding: the
+        // equalizer must not change what the slider reads, and the slider must not change
+        // what the equalizer's headroom protects.
+        //
+        // Measured before any of it — the point is to measure the track as mastered — and
+        // before the mix below, which would otherwise fold the outgoing track of an
+        // overlap into the incoming one's measurement.
         self.measure_buffer(&buffer);
         // During an overlap the mix applies *both* tracks' normalisation scales itself,
         // so the master ramp below must not apply this track's a second time.
@@ -410,6 +430,20 @@ where
             }
             extra_scale = 1.0;
         }
+        if !self.eq_curve.is_flat() {
+            // The ramp below folds `extra_scale` in for free, but only *after* the
+            // equalizer would have run — so with a curve to apply, normalisation is
+            // applied here instead and the ramp is left with the volume alone. With a
+            // flat curve none of this happens and the samples take exactly the path they
+            // took before the equalizer existed, bit for bit.
+            if extra_scale != 1.0 {
+                for sample in buffer.samples.iter_mut() {
+                    *sample *= extra_scale;
+                }
+                extra_scale = 1.0;
+            }
+            self.equalize(&mut buffer);
+        }
         self.gain.apply(
             &mut buffer.samples,
             buffer.channels,
@@ -419,6 +453,29 @@ where
         self.write_to_sink(&buffer.samples, buffer.channels);
         self.settle_fade();
         self.maybe_emit_position();
+    }
+
+    /// Runs the equalizer over one buffer, building the filters on the first buffer that
+    /// needs them and rebuilding them when the rate or the channel count changes (the
+    /// coefficients are derived from the rate, and there is one filter chain per channel).
+    ///
+    /// Only called with a curve that is not flat; a flat curve never gets this far, which
+    /// is what keeps the bypass free.
+    fn equalize(&mut self, buffer: &mut crate::decoder::AudioBuffer) {
+        let fits = self
+            .equalizer
+            .as_ref()
+            .is_some_and(|stage| stage.fits(buffer.sample_rate, buffer.channels));
+        if !fits {
+            self.equalizer = Some(Equalizer::new(
+                &self.eq_curve,
+                buffer.sample_rate,
+                buffer.channels,
+            ));
+        }
+        if let Some(stage) = self.equalizer.as_mut() {
+            stage.process(&mut buffer.samples);
+        }
     }
 
     /// Feeds the meter, building it on the first buffer of a track — and rebuilding it if
