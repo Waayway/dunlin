@@ -44,6 +44,21 @@ object Motion {
     /** ...and goes back down slightly faster, which is what "dismiss" should feel like. */
     const val NOW_PLAYING_EXIT_MS = 200
 
+    /**
+     * One sign-in step to the next (the choices, a code, a paste box, a failure). A plain
+     * cross-fade and a short one: these states replace each other in place, so a slide
+     * would suggest navigation that did not happen, and a user waiting to be let into the
+     * app should not be made to watch a transition.
+     */
+    const val LOGIN_STEP_MS = 120
+
+    /**
+     * How long the shell waits before it draws anything for `Checking`. A stored session is
+     * read from disk in a few milliseconds, and a spinner that appears and vanishes inside
+     * one frame reads as a flash of breakage; below this, the splash stays and nothing moves.
+     */
+    const val LOGIN_CHECKING_SPINNER_DELAY_MS = 250
+
     /** Every animation duration in the app, for the test that none of them is long. */
     val durationsMs: List<Int> = listOf(
         TOP_LEVEL_EXIT_MS,
@@ -51,6 +66,7 @@ object Motion {
         DRILL_DOWN_MS,
         NOW_PLAYING_ENTER_MS,
         NOW_PLAYING_EXIT_MS,
+        LOGIN_STEP_MS,
     )
 
     /** A fade-through is sequential, so its total is what the user waits for. */

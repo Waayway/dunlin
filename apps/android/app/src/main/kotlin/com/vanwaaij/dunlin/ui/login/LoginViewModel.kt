@@ -61,6 +61,12 @@ class LoginViewModel(
         restore()
     }
 
+    /**
+     * The clock the deadlines in [state] are on. The countdown has to read the same clock
+     * the machine measured the expiry with, or it would count down to the wrong moment.
+     */
+    fun now(): Long = clock()
+
     /** `Checking` until a stored session has been looked for. Local only; no network. */
     fun restore() = replaceJob {
         _state.value = LoginUiState.Checking
