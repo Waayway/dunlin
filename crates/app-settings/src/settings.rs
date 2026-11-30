@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::migrate::CURRENT_VERSION;
 use crate::now_playing_tab::NowPlayingTab;
+use crate::shortcut_overrides::ShortcutOverrides;
 use crate::theme_choice::ThemeChoice;
 use crate::track_sorts::TrackSorts;
 
@@ -95,6 +96,11 @@ pub struct Settings {
     /// Ask the desktop not to blank the screen or suspend while something is playing.
     pub keep_awake: bool,
 
+    /// The keyboard shortcuts the user rebound, cleared or moved — and nothing else. See
+    /// [`ShortcutOverrides`]: the default map is deliberately not in the file, so a
+    /// change to a default still reaches an install whose owner never touched it.
+    pub shortcuts: ShortcutOverrides,
+
     /// Everything the desktop integrations read: an `enabled` flag per integration plus
     /// the advanced keys (a self-hosted ListenBrainz URL, the MPRIS bus name, the
     /// scrobble queue policy, the Discord timestamp mode). The toggles are what the
@@ -130,6 +136,7 @@ impl Default for Settings {
             prefer_clean: false,
             allow_ai_tracks: false,
             keep_awake: true,
+            shortcuts: ShortcutOverrides::default(),
             integrations: IntegrationsConfig::default(),
         }
     }
@@ -174,6 +181,7 @@ impl Settings {
         }
         self.integrations.sanitize();
         self.track_sorts.sanitize();
+        self.shortcuts.sanitize();
         // One entry per id, first one wins: blocking the same artist from two different
         // pages must not grow the file (or the settings list) a line at a time.
         let mut seen_artists = std::collections::HashSet::new();
@@ -240,6 +248,18 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One rebinding and one cleared action: what a user who has used the keyboard page
+    /// has in their file.
+    fn app_settings_shortcuts() -> ShortcutOverrides {
+        ShortcutOverrides::from_iter([
+            (
+                "playback.play_pause",
+                Some(app_keys::Shortcut::primary("space")),
+            ),
+            ("view.fullscreen", None),
+        ])
+    }
 
     #[test]
     fn defaults_match_what_the_brief_asks_for() {
@@ -339,9 +359,42 @@ mod tests {
             "the settings file must not carry a playback speed:\n{text}"
         );
         assert_eq!(
-            CURRENT_VERSION, 11,
-            "nothing in phase 7h adds a setting, so the file version stays where the \
-             equalizer left it"
+            CURRENT_VERSION, 12,
+            "the version the shortcut overrides (7k) left it on: one step, and a step is \
+             due again only when a field's meaning changes"
+        );
+    }
+
+    /// The shortcut table is the user's own changes and nothing else — a fresh install
+    /// writes an empty one rather than thirty-odd default chords, which is what lets a
+    /// later version move a default.
+    #[test]
+    fn a_fresh_file_holds_no_shortcut_at_all() {
+        let settings = Settings::default();
+        assert!(settings.shortcuts.is_empty());
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert!(text.contains("\"shortcuts\": {}"), "{text}");
+    }
+
+    #[test]
+    fn a_rebound_shortcut_round_trips_and_a_broken_one_is_dropped() {
+        let settings = Settings {
+            shortcuts: app_settings_shortcuts(),
+            ..Settings::default()
+        };
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert!(
+            text.contains("\"playback.play_pause\": \"mod+space\""),
+            "{text}"
+        );
+        assert!(text.contains("\"view.fullscreen\": null"), "{text}");
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+
+        let hand_edited: Settings =
+            serde_json::from_str(r#"{"shortcuts": {"nav.home": "ctrl+wobble"}}"#).unwrap();
+        assert!(
+            hand_edited.sanitized().shortcuts.is_empty(),
+            "a chord that is not a chord costs its own line, not the file"
         );
     }
 

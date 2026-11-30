@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 app-catalog = { path = "../app-catalog" }
 app-core = { path = "../app-core" }
+app-keys = { path = "../app-keys" }
 directories = "6"
 integration-config = { path = "../integration-config" }
 serde = { version = "1", features = ["derive"] }

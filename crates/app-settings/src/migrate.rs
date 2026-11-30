@@ -49,14 +49,22 @@ use crate::settings::Settings;
 ///   an older install, and switching it on behind the user's back would change how a
 ///   library already tuned with ReplayGain and a pre-amp sounds. So there is no
 ///   `upgrade_9_to_10`, only the version bump.
-/// - **11** — today: `equalizer` exists, the ten-band equalizer's chosen preset together
+/// - **11** — `equalizer` exists, the ten-band equalizer's chosen preset together
 ///   with the curve drawn by hand ([`app_core::EqualizerSettings`]). Additive once more,
 ///   and the default an older file gets from `Default` is Flat — which the engine
 ///   bypasses bit for bit, so an upgraded install sounds exactly as it did before. Flat
 ///   is also the only answer available: no earlier version stored a curve, so there is
 ///   nothing to convert and inventing one would re-voice someone's whole library. Hence
 ///   no `upgrade_10_to_11`, only the version bump.
-pub const CURRENT_VERSION: u32 = 11;
+/// - **12** — today: `shortcuts` exists, the keyboard shortcuts the user rebound or
+///   cleared ([`crate::ShortcutOverrides`]). Additive, and additive in a way that matters
+///   more than usual: the table holds **only** the user's own changes, so an older file
+///   gets an empty one and keeps exactly the keyboard it had — every default, including
+///   any default a later version moves. There is nothing to convert (no earlier version
+///   let the keyboard be changed at all), so there is no `upgrade_11_to_12`, only the
+///   version bump. A chord in the table that is not a chord costs its own entry and
+///   nothing else, which is `ShortcutOverrides`' own reader rather than a step here.
+pub const CURRENT_VERSION: u32 = 12;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -503,13 +511,58 @@ mod tests {
         assert_eq!(named.equalizer.custom.gain_db(0), 6.0);
     }
 
-    /// The last four steps walked together, because they were written on separate
-    /// branches and met here: a v7 file has to pick up *every* new default, a v8 file all
-    /// but the crossfade it chose, a v9 file the loudness pair and the equalizer, a v10
-    /// file only the equalizer, and a v11 file nothing — and none of the five may lose a
-    /// field the file did store.
+    /// v12 added `shortcuts`. Every older file has to land on "nothing overridden", which
+    /// is not merely the default but the *only* safe answer: it is what keeps the whole
+    /// default keyboard — including any default a later version moves — working for
+    /// someone who never asked for a change.
     #[test]
-    fn the_v7_to_v11_ladder_fills_in_each_new_field_and_loses_nothing() {
+    fn a_file_from_before_the_shortcut_editor_keeps_the_default_keyboard() {
+        for text in [
+            r#"{"version": 11, "equalizer": {"preset": "rock"}}"#,
+            r#"{"version": 7, "prefer_clean": true}"#,
+            r#"{"version": 1, "replay_gain": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(settings.shortcuts.is_empty(), "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v12_file_keeps_the_shortcuts_it_stored() {
+        let settings = parse(
+            r#"{
+                "version": 12,
+                "shortcuts": {
+                    "playback.play_pause": "Ctrl+Space",
+                    "view.fullscreen": null,
+                    "playback.next": "nonsense"
+                }
+            }"#,
+        )
+        .unwrap();
+        let stored: Vec<_> = settings.shortcuts.entries().collect();
+        assert_eq!(
+            stored,
+            vec![
+                (
+                    "playback.play_pause",
+                    Some(app_keys::Shortcut::primary("space"))
+                ),
+                ("view.fullscreen", None),
+            ],
+            "a rebinding and a cleared action survive; a chord that is not a chord does not"
+        );
+    }
+
+    /// The last five steps walked together, because they were written on separate
+    /// branches and met here: a v7 file has to pick up *every* new default, a v8 file all
+    /// but the crossfade it chose, a v9 file the loudness pair, the equalizer and the
+    /// keyboard, a v10 file the equalizer and the keyboard, a v11 file only the keyboard,
+    /// and a v12 file nothing — and none of the six may lose a field the file did store.
+    #[test]
+    fn the_v7_to_v12_ladder_fills_in_each_new_field_and_loses_nothing() {
         // Everything older than v8 knows about, so "nothing lost" is a real claim.
         let kept = r#"
             "quality": "lossless",
@@ -549,6 +602,13 @@ mod tests {
                "loudness_leveling": true, "loudness_target": -18,
                "equalizer": {"preset": "custom", "custom": [4,3,0,0,0,0,0,0,0,-2]}"#,
         );
+        let v12 = at(
+            12,
+            r#", "crossfade_secs": 6, "allow_ai_tracks": true,
+               "loudness_leveling": true, "loudness_target": -18,
+               "equalizer": {"preset": "custom", "custom": [4,3,0,0,0,0,0,0,0,-2]},
+               "shortcuts": {"playback.play_pause": "ctrl+space"}"#,
+        );
 
         // The new field of each step, defaulted for the versions that predate it.
         assert_eq!(v7.crossfade_secs, app_core::CrossfadeSecs::OFF);
@@ -581,9 +641,30 @@ mod tests {
         assert_eq!(v11.equalizer.preset, app_core::EqPreset::Custom);
         assert_eq!(v11.equalizer.bands().gain_db(0), 4.0);
         assert_eq!(v11.equalizer.bands().gain_db(9), -2.0);
-
-        // …and every older field survives all five steps unchanged.
         for (version, settings) in [(7, &v7), (8, &v8), (9, &v9), (10, &v10), (11, &v11)] {
+            assert!(
+                settings.shortcuts.is_empty(),
+                "v{version} predates the shortcut editor and must keep every default key"
+            );
+        }
+        assert_eq!(
+            v12.shortcuts.entries().collect::<Vec<_>>(),
+            vec![(
+                "playback.play_pause",
+                Some(app_keys::Shortcut::primary("space"))
+            )],
+            "a v12 file keeps the one shortcut its owner moved"
+        );
+
+        // …and every older field survives all six steps unchanged.
+        for (version, settings) in [
+            (7, &v7),
+            (8, &v8),
+            (9, &v9),
+            (10, &v10),
+            (11, &v11),
+            (12, &v12),
+        ] {
             let at = |what: &str| format!("v{version} lost {what}");
             assert_eq!(settings.version, CURRENT_VERSION, "{}", at("its version"));
             assert_eq!(

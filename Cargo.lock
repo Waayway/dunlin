@@ -384,6 +384,7 @@ version = "0.0.0"
 dependencies = [
  "app-catalog",
  "app-core",
+ "app-keys",
  "directories",
  "integration-config",
  "serde",
