@@ -32,11 +32,14 @@ use crate::settings::Settings;
 ///   ([`TrackSorts`](crate::TrackSorts)). Nothing was stored before it, so an older
 ///   file gets the empty map from `#[serde(default)]` and every list opens in its own
 ///   order: no `upgrade_5_to_6`, only the version bump.
-/// - **7** — today: `blocked_artists`, `blocked_tracks`, `prefer_clean` and
+/// - **7** — `blocked_artists`, `blocked_tracks`, `prefer_clean` and
 ///   `keep_awake` exist (the block list and the two playback opinions that go with it).
 ///   Again purely additive — an older file gets two empty lists, `prefer_clean: false`
 ///   and `keep_awake: true` from `Default` — so there is no `upgrade_6_to_7`.
-pub const CURRENT_VERSION: u32 = 7;
+/// - **8** — today: `crossfade_secs` exists, the overlap between two tracks in whole
+///   seconds ([`app_core::CrossfadeSecs`]). Additive again: an older file gets `0`, i.e.
+///   the gapless boundary it already had, so there is no `upgrade_7_to_8`.
+pub const CURRENT_VERSION: u32 = 8;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -341,6 +344,37 @@ mod tests {
                 .catalog_filter()
                 .blocked
                 .blocks_artist(&app_core::ArtistId::new("artist-1"))
+        );
+    }
+
+    /// v8 added `crossfade_secs`. Every older file has to land on "off": the boundary
+    /// those versions actually played was gapless, and turning a crossfade on behind the
+    /// user's back would change how their library sounds.
+    #[test]
+    fn a_file_from_before_the_crossfade_is_still_gapless() {
+        for text in [
+            r#"{"version": 7, "keep_awake": false}"#,
+            r#"{"version": 4, "quality": "high"}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert_eq!(
+                settings.crossfade_secs,
+                app_core::CrossfadeSecs::OFF,
+                "{text}"
+            );
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v8_file_keeps_the_crossfade_it_stored_and_clamps_an_impossible_one() {
+        let settings = parse(r#"{"version": 8, "crossfade_secs": 9}"#).unwrap();
+        assert_eq!(settings.crossfade_secs.secs(), 9);
+        let clamped = parse(r#"{"version": 8, "crossfade_secs": 120}"#).unwrap();
+        assert_eq!(
+            clamped.crossfade_secs.secs(),
+            app_core::CrossfadeSecs::MAX_SECS
         );
     }
 
