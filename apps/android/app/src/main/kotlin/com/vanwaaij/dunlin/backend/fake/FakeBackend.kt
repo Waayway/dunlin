@@ -14,36 +14,29 @@ import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.LyricsLine
 import com.vanwaaij.dunlin.domain.PlaySource
-import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.PlaylistId
-import com.vanwaaij.dunlin.domain.QueueItem
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.SearchResults
 import com.vanwaaij.dunlin.domain.Shelf
 import com.vanwaaij.dunlin.domain.ShuffleMode
-import com.vanwaaij.dunlin.domain.ShuffleOrder
 import com.vanwaaij.dunlin.domain.SleepTimer
-import com.vanwaaij.dunlin.domain.SleepTimerCountdown
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
  * Deterministic in-memory [Backend]. Same [seed], same catalogue and same ordering, every
- * run — screenshots, tests and the owner's walkthrough all see identical data.
+ * run — tests, previews and the owner's walkthrough all see identical data.
  *
- * Playback is simulated: [tick] advances the position and moves to the next track, so the
- * UI exercises its real code paths without an audio engine. Nothing here touches the
- * network, a file or a sound card.
+ * The catalogue is [FixtureCatalogue]; the simulated transport is [FakePlayer], driven by
+ * [tick]. Nothing here touches the network, a file or a sound card, and no audio is produced.
  *
  * The AI filter (decision D4) is applied in this class, not in the UI: [home] drops
- * AI-tagged tracks from recommendation shelves, [play] refuses them, and [search] returns
+ * AI-tagged tracks from every shelf, [play] and [enqueue] refuse them, and [search] returns
  * them anyway so an exact-title search always finds them.
  */
 class FakeBackend(
@@ -57,15 +50,13 @@ class FakeBackend(
     enum class Call { Home, Search, Album, Artist, Playlist, Library, History, Lyrics }
 
     private val catalogue = FixtureCatalogue(seed)
-    private val seedForShuffle = seed
+    private val player = FakePlayer(shuffleSeed = seed)
     private val mutex = Mutex()
-    private val state = MutableStateFlow(PlayerState(volumePosition = 0.7f))
+    private val favorites = mutableMapOf<String, Boolean>()
 
     private var allowAi: Boolean = allowAiTracks
-    private var sleepArmedAtMs: Long = 0
-    private var elapsedMs: Long = 0
 
-    override val playerState: Flow<PlayerState> = state.asStateFlow()
+    override val playerState: Flow<PlayerState> = player.state
 
     // ---- catalogue ----
 
@@ -78,10 +69,10 @@ class FakeBackend(
         }
         HomeFeed(
             shelves = listOf(
-                Shelf("recent", "Recently played", shown.take(6)),
-                Shelf("for-you", "Made for you", shown.drop(2).take(6), isRecommendation = true),
-                Shelf("radio", "Dunlin radio", shown.reversed().take(6), isRecommendation = true),
-                Shelf("new", "New releases", shown.sortedByDescending { it.year }.take(6)),
+                Shelf("recent", "Recently played", shown.take(SHELF_SIZE)),
+                Shelf("for-you", "Made for you", shown.drop(2).take(SHELF_SIZE), isRecommendation = true),
+                Shelf("radio", "Dunlin radio", shown.reversed().take(SHELF_SIZE), isRecommendation = true),
+                Shelf("new", "New releases", shown.sortedByDescending { it.year }.take(SHELF_SIZE)),
             ),
         )
     }
@@ -97,7 +88,7 @@ class FakeBackend(
             .sortedBy { if (it.title.equals(needle, ignoreCase = true)) 0 else 1 }
         SearchResults(
             query = query,
-            tracks = AiFilter.visible(tracks, allowAi, AiContext.Search).take(25),
+            tracks = AiFilter.visible(tracks, allowAi, AiContext.Search).take(SEARCH_LIMIT),
             albums = catalogue.albums.filter { it.title.lowercase().contains(lower) },
             artists = catalogue.artists.filter { it.name.lowercase().contains(lower) },
             playlists = catalogue.playlists.filter { it.title.lowercase().contains(lower) },
@@ -111,7 +102,7 @@ class FakeBackend(
             album = album,
             // The album page keeps AI tracks visible but blocked, like the desktop: the
             // user asked for this album by name, so hiding rows would look like data loss.
-            tracks = catalogue.tracksByAlbum.getValue(id.value),
+            tracks = catalogue.tracksByAlbum.getValue(id.value).map { it.withFavoriteOverride() },
         )
     }
 
@@ -120,7 +111,8 @@ class FakeBackend(
             ?: return BackendResult.Failed("No artist with id ${id.value}")
         ArtistDetail(
             artist = artist,
-            topTracks = AiFilter.visible(catalogue.topTracksOf(id), allowAi, AiContext.Recommendation),
+            topTracks = AiFilter.visible(catalogue.topTracksOf(id), allowAi, AiContext.Recommendation)
+                .map { it.withFavoriteOverride() },
             albums = catalogue.albumsOf(id),
         )
     }
@@ -130,26 +122,27 @@ class FakeBackend(
         if (index < 0) return BackendResult.Failed("No playlist with id ${id.value}")
         PlaylistDetail(
             playlist = catalogue.playlists[index],
-            tracks = catalogue.playlistTracks(index),
+            tracks = catalogue.playlistTracks(index).map { it.withFavoriteOverride() },
         )
     }
 
     override suspend fun library(): BackendResult<Library> = guard(Call.Library) {
         Library(
-            favoriteTracks = catalogue.allTracks.filter { it.isFavorite },
-            albums = catalogue.albums.take(8),
+            favoriteTracks = catalogue.allTracks.map { it.withFavoriteOverride() }.filter { it.isFavorite },
+            albums = catalogue.albums.take(LIBRARY_ALBUMS),
             artists = catalogue.artists,
             playlists = catalogue.playlists,
         )
     }
 
     override suspend fun history(): BackendResult<List<HistoryEntry>> = guard(Call.History) {
-        catalogue.history()
+        catalogue.history().map { it.copy(track = it.track.withFavoriteOverride()) }
     }
 
     override suspend fun lyrics(trackId: TrackId): BackendResult<Lyrics> = guard(Call.Lyrics) {
-        val track = trackById(trackId) ?: return BackendResult.Failed("No track with id ${trackId.value}")
-        if (track.trackNumber % 4 == 0) {
+        val track = catalogue.allTracks.firstOrNull { it.id == trackId }
+            ?: return BackendResult.Failed("No track with id ${trackId.value}")
+        if (track.trackNumber % NO_LYRICS_EVERY == 0) {
             return BackendResult.Failed("No lyrics for this track")
         }
         val step = (track.durationMs / (LYRIC_LINES.size + 1)).coerceAtLeast(1_000)
@@ -160,132 +153,91 @@ class FakeBackend(
         )
     }
 
-    override suspend fun setFavorite(trackId: TrackId, favorite: Boolean): BackendResult<Unit> = mutex.withLock {
-        favorites[trackId.value] = favorite
-        state.value = state.value.let { current ->
-            if (current.current?.id == trackId) current.copy(current = current.current.copy(isFavorite = favorite))
-            else current
+    override suspend fun setFavorite(trackId: TrackId, favorite: Boolean): BackendResult<Unit> =
+        mutex.withLock {
+            favorites[trackId.value] = favorite
+            player.updateCurrent { track ->
+                if (track.id == trackId) track.copy(isFavorite = favorite) else track
+            }
+            BackendResult.Ok(Unit)
         }
-        BackendResult.Ok(Unit)
-    }
 
     // ---- playback ----
 
     override suspend fun play(source: PlaySource): BackendResult<Unit> = mutex.withLock {
-        val (tracks, label) = resolve(source) ?: return BackendResult.Failed("Nothing to play")
-        val playable = AiFilter.playable(tracks, allowAi)
-        if (playable.isEmpty()) {
-            return BackendResult.Failed(AiFilter.BLOCKED_MESSAGE)
-        }
-        val startAt = startTrackOf(source)
-        val ordered = ShuffleOrder.shuffleTracks(playable, state.value.shuffle, seedForShuffle)
-        val from = ordered.indexOfFirst { it.id == startAt }.takeIf { it >= 0 } ?: 0
-        val queue = ordered.drop(from) + ordered.take(from)
-        elapsedMs = 0
-        sleepArmedAtMs = 0
-        state.value = state.value.copy(
-            status = PlaybackStatus.Playing,
-            current = queue.first().withFavoriteOverride(),
-            positionMs = 0,
-            contextLabel = label,
-            contextQueue = queue.drop(1).toQueueItems("ctx"),
+        val resolved = catalogue.resolve(source) ?: return BackendResult.Failed("Nothing to play")
+        val playable = AiFilter.playable(resolved.tracks, allowAi).map { it.withFavoriteOverride() }
+        if (playable.isEmpty()) return BackendResult.Failed(AiFilter.BLOCKED_MESSAGE)
+        player.load(
+            tracks = playable,
+            contextLabel = resolved.label,
+            startAt = playable.firstOrNull { it.id == resolved.startAt },
         )
         BackendResult.Ok(Unit)
     }
 
     override suspend fun resume(): BackendResult<Unit> = mutex.withLock {
-        if (state.value.current == null) return BackendResult.Failed("Nothing is loaded")
-        state.value = state.value.copy(status = PlaybackStatus.Playing)
-        BackendResult.Ok(Unit)
+        if (player.resume()) BackendResult.Ok(Unit) else BackendResult.Failed("Nothing is loaded")
     }
 
     override suspend fun pause(): BackendResult<Unit> = mutex.withLock {
-        state.value = state.value.copy(status = PlaybackStatus.Paused)
+        player.pause()
         BackendResult.Ok(Unit)
     }
 
     override suspend fun seek(ms: Long): BackendResult<Unit> = mutex.withLock {
-        val duration = state.value.durationMs
-        state.value = state.value.copy(positionMs = ms.coerceIn(0, duration))
+        player.seek(ms)
         BackendResult.Ok(Unit)
     }
 
-    override suspend fun next(): BackendResult<Unit> = mutex.withLock { advance() }
+    override suspend fun next(): BackendResult<Unit> = mutex.withLock {
+        player.next()
+        BackendResult.Ok(Unit)
+    }
 
     override suspend fun previous(): BackendResult<Unit> = mutex.withLock {
-        // Same rule as the desktop: restart the track unless we are near its start.
-        if (state.value.positionMs > RESTART_WINDOW_MS) {
-            state.value = state.value.copy(positionMs = 0)
-            return BackendResult.Ok(Unit)
-        }
-        val previous = played.removeLastOrNull() ?: run {
-            state.value = state.value.copy(positionMs = 0)
-            return BackendResult.Ok(Unit)
-        }
-        val current = state.value.current
-        state.value = state.value.copy(
-            current = previous,
-            positionMs = 0,
-            contextQueue = (listOfNotNull(current).toQueueItems("ctx") + state.value.contextQueue),
-        )
+        player.previous()
         BackendResult.Ok(Unit)
     }
 
     override suspend fun enqueue(trackIds: List<TrackId>): BackendResult<Unit> = mutex.withLock {
-        val tracks = trackIds.mapNotNull { trackById(it) }
-        val playable = AiFilter.playable(tracks, allowAi)
+        val tracks = trackIds.mapNotNull { id -> catalogue.allTracks.firstOrNull { it.id == id } }
+        val playable = AiFilter.playable(tracks, allowAi).map { it.withFavoriteOverride() }
         if (playable.isEmpty()) return BackendResult.Failed(AiFilter.BLOCKED_MESSAGE)
-        state.value = state.value.copy(
-            userQueue = state.value.userQueue + playable.toQueueItems("user"),
-        )
+        player.enqueue(playable)
         BackendResult.Ok(Unit)
     }
 
     override suspend fun removeFromQueue(entryId: String): BackendResult<Unit> = mutex.withLock {
-        state.value = state.value.copy(
-            userQueue = state.value.userQueue.filterNot { it.entryId == entryId },
-            contextQueue = state.value.contextQueue.filterNot { it.entryId == entryId },
-        )
+        player.removeEntry(entryId)
         BackendResult.Ok(Unit)
     }
 
     override suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit> = mutex.withLock {
-        val reordered = if (mode == ShuffleMode.Off) {
-            state.value.contextQueue
-        } else {
-            ShuffleOrder.shuffleTracks(state.value.contextQueue.map { it.track }, mode, seedForShuffle)
-                .toQueueItems("ctx")
-        }
-        state.value = state.value.copy(shuffle = mode, contextQueue = reordered)
+        player.setShuffle(mode)
         BackendResult.Ok(Unit)
     }
 
     override suspend fun setRepeat(mode: RepeatMode): BackendResult<Unit> = mutex.withLock {
-        state.value = state.value.copy(repeat = mode)
+        player.setRepeat(mode)
         BackendResult.Ok(Unit)
     }
 
     override suspend fun setVolumePosition(position: Float): BackendResult<Unit> = mutex.withLock {
-        state.value = state.value.copy(volumePosition = position.coerceIn(0f, 1f))
+        player.setVolumePosition(position)
         BackendResult.Ok(Unit)
     }
 
     override suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit> = mutex.withLock {
-        sleepArmedAtMs = elapsedMs
-        state.value = state.value.copy(sleepTimer = timer)
+        player.setSleepTimer(timer)
         BackendResult.Ok(Unit)
     }
 
     override suspend fun setAllowAiTracks(allow: Boolean): BackendResult<Unit> = mutex.withLock {
         allowAi = allow
-        if (!allow) {
-            // Turning the filter off must also clear what is already queued, otherwise an
-            // AI track keeps playing after the switch (D4).
-            state.value = state.value.copy(
-                userQueue = state.value.userQueue.filterNot { it.track.isAiGenerated },
-                contextQueue = state.value.contextQueue.filterNot { it.track.isAiGenerated },
-            )
-        }
+        // Turning the filter on must also clear what is already queued, otherwise an AI
+        // track keeps playing after the switch (D4).
+        if (!allow) player.dropTracks { it.isAiGenerated }
         BackendResult.Ok(Unit)
     }
 
@@ -296,119 +248,31 @@ class FakeBackend(
      * container while the app is in the foreground, and directly from tests.
      */
     suspend fun tick(deltaMs: Long) {
-        mutex.withLock {
-            val current = state.value
-            if (current.status != PlaybackStatus.Playing || current.current == null) return
-            elapsedMs += deltaMs
-            val position = current.positionMs + deltaMs
-            val ended = position >= current.durationMs
-            if (SleepTimerCountdown.shouldStop(current.sleepTimer, elapsedMs - sleepArmedAtMs, ended)) {
-                state.value = current.copy(
-                    status = PlaybackStatus.Paused,
-                    positionMs = if (ended) current.durationMs else position,
-                    sleepTimer = SleepTimer.Off,
-                )
-                return
-            }
-            if (!ended) {
-                state.value = current.copy(positionMs = position)
-                return
-            }
-            advance()
-        }
+        mutex.withLock { player.tick(deltaMs) }
     }
 
     /** What the sleep-timer countdown shows; null when nothing is armed. */
-    fun sleepTimerDisplay(): String? =
-        SleepTimerCountdown.display(state.value.sleepTimer, elapsedMs - sleepArmedAtMs)
+    fun sleepTimerDisplay(): String? = player.sleepTimerDisplay()
 
     // ---- internals ----
-
-    private val favorites = mutableMapOf<String, Boolean>()
-    private val played = mutableListOf<Track>()
-    private var entryCounter = 0
-
-    private fun advance(): BackendResult<Unit> {
-        val current = state.value
-        if (current.repeat == RepeatMode.One && current.current != null) {
-            state.value = current.copy(positionMs = 0, status = PlaybackStatus.Playing)
-            return BackendResult.Ok(Unit)
-        }
-        current.current?.let { played += it }
-        val fromUser = current.userQueue.firstOrNull()
-        val next = fromUser ?: current.contextQueue.firstOrNull()
-        if (next == null) {
-            if (current.repeat == RepeatMode.All && played.isNotEmpty()) {
-                val again = played.toList()
-                played.clear()
-                state.value = current.copy(
-                    status = PlaybackStatus.Playing,
-                    current = again.first(),
-                    positionMs = 0,
-                    contextQueue = again.drop(1).toQueueItems("ctx"),
-                )
-                return BackendResult.Ok(Unit)
-            }
-            state.value = current.copy(status = PlaybackStatus.Idle, positionMs = 0, current = null)
-            return BackendResult.Ok(Unit)
-        }
-        state.value = current.copy(
-            status = PlaybackStatus.Playing,
-            current = next.track.withFavoriteOverride(),
-            positionMs = 0,
-            userQueue = if (fromUser != null) current.userQueue.drop(1) else current.userQueue,
-            contextQueue = if (fromUser != null) current.contextQueue else current.contextQueue.drop(1),
-        )
-        return BackendResult.Ok(Unit)
-    }
-
-    private fun resolve(source: PlaySource): Pair<List<Track>, String>? = when (source) {
-        is PlaySource.SingleTrack -> trackById(source.id)?.let { listOf(it) to it.albumTitle }
-        is PlaySource.Album -> catalogue.tracksByAlbum[source.id.value]?.let { tracks ->
-            tracks to (catalogue.albums.firstOrNull { it.id == source.id }?.title ?: "Album")
-        }
-
-        is PlaySource.Playlist -> catalogue.playlists.indexOfFirst { it.id == source.id }
-            .takeIf { it >= 0 }
-            ?.let { catalogue.playlistTracks(it) to catalogue.playlists[it].title }
-
-        is PlaySource.ArtistTopTracks -> catalogue.topTracksOf(source.id).takeIf { it.isNotEmpty() }
-            ?.let { it to (catalogue.artists.firstOrNull { a -> a.id == source.id }?.name ?: "Artist") }
-
-        is PlaySource.Tracks -> source.tracks.mapNotNull { trackById(it) }
-            .takeIf { it.isNotEmpty() }
-            ?.let { it to source.label }
-    }
-
-    private fun startTrackOf(source: PlaySource): TrackId? = when (source) {
-        is PlaySource.SingleTrack -> source.id
-        is PlaySource.Album -> source.startAt
-        is PlaySource.Playlist -> source.startAt
-        is PlaySource.ArtistTopTracks -> source.startAt
-        is PlaySource.Tracks -> source.startAt
-    }
-
-    private fun trackById(id: TrackId): Track? =
-        catalogue.allTracks.firstOrNull { it.id == id }?.withFavoriteOverride()
 
     private fun Track.withFavoriteOverride(): Track =
         favorites[id.value]?.let { copy(isFavorite = it) } ?: this
 
-    private fun List<Track>.toQueueItems(prefix: String): List<QueueItem> = map { track ->
-        entryCounter += 1
-        QueueItem(entryId = "$prefix-$entryCounter", track = track)
-    }
-
     private inline fun <T> guard(call: Call, body: () -> T): BackendResult<T> =
         if (call in failing) BackendResult.Failed(failureMessage(call)) else BackendResult.Ok(body())
 
-    private fun failureMessage(call: Call) = "Could not load ${call.name.lowercase()}: the fake backend is set to fail"
+    private fun failureMessage(call: Call) =
+        "Could not load ${call.name.lowercase()}: the fake backend is set to fail"
 
     companion object {
         /** The seed the app and every test use unless they say otherwise. */
         const val DEFAULT_SEED: Long = 20_261_130L
 
-        const val RESTART_WINDOW_MS: Long = 3_000
+        private const val SHELF_SIZE = 6
+        private const val SEARCH_LIMIT = 25
+        private const val LIBRARY_ALBUMS = 8
+        private const val NO_LYRICS_EVERY = 4
 
         private val LYRIC_LINES = listOf(
             "The tide goes out past the breakwater",
