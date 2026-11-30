@@ -2,7 +2,7 @@ use crate::action::{AppAction, always};
 use crate::action_arg::ArgumentKind::None as NoArg;
 use crate::action_group::ActionGroup::Navigate;
 use crate::action_id::ActionId;
-use crate::shortcut::Shortcut;
+use app_keys::Shortcut;
 
 /// Every page the sidebar (or a keystroke) can reach, plus the two history steps.
 ///

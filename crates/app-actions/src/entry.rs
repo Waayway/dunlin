@@ -4,7 +4,7 @@ use crate::action_id::ActionId;
 use crate::context::ActionContext;
 use crate::invocation::Invocation;
 use crate::registry;
-use crate::shortcut::Shortcut;
+use app_keys::Shortcut;
 
 /// One runnable row: an action, or one choice of an action that takes an argument.
 ///

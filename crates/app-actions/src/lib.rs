@@ -9,6 +9,9 @@
 //! The pieces:
 //!
 //! - [`ActionId`] — the stable name of an action, the one thing that may be persisted.
+//! - [`Shortcut`] — a key chord, from [`app_keys`]; [`Keymap`] is the registry's defaults
+//!   with the user's own rebindings over the top, and the one thing that answers "what
+//!   runs this key" and "what key runs this".
 //! - [`AppAction`] — the registry entry: id, label, group, search keywords, the kind of
 //!   argument it takes and the predicate that says when it can run.
 //! - [`ActionContext`] — the facts the predicates (and the argument lists) read: what is
@@ -27,7 +30,6 @@ mod entry;
 pub mod fuzzy;
 mod invocation;
 mod registry;
-mod shortcut;
 
 pub use action::AppAction;
 pub use action_arg::{ActionArg, ArgumentChoice, ArgumentKind};
@@ -38,4 +40,7 @@ pub use entry::{ActionEntry, entries};
 pub use fuzzy::{Candidate, Ranked, fuzzy_score, rank};
 pub use invocation::Invocation;
 pub use registry::{all, find, for_shortcut, shortcuts};
-pub use shortcut::{Modifiers, PrimaryName, Shortcut};
+// Re-exported so a shell needs one import for "an action and the keys that run it". The
+// chord vocabulary itself lives in `app-keys`, below the settings file (which stores the
+// user's own chords) and so below this crate.
+pub use app_keys::{KeyName, Modifiers, PrimaryName, Shortcut, chord};

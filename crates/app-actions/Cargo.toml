@@ -11,5 +11,6 @@ workspace = true
 [dependencies]
 app-catalog = { path = "../app-catalog" }
 app-core = { path = "../app-core" }
+app-keys = { path = "../app-keys" }
 app-queue = { path = "../app-queue" }
 app-settings = { path = "../app-settings" }

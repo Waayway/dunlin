@@ -5,7 +5,7 @@ use app_catalog::TrackListKind;
 use super::{all, find, for_shortcut, shortcuts};
 use crate::action_id::ActionId;
 use crate::context::ActionContext;
-use crate::shortcut::Shortcut;
+use app_keys::Shortcut;
 
 /// The registry covers the id list exactly: an action added to [`ActionId`] without an
 /// entry (or the other way round) fails here instead of silently vanishing from every

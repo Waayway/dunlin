@@ -2,7 +2,7 @@ use crate::action_arg::ArgumentKind;
 use crate::action_group::ActionGroup;
 use crate::action_id::ActionId;
 use crate::context::ActionContext;
-use crate::shortcut::Shortcut;
+use app_keys::Shortcut;
 
 /// One entry of the registry: everything that is true of an action whatever shell is
 /// showing it.

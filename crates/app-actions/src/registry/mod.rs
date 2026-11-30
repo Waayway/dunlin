@@ -14,7 +14,7 @@ mod tests;
 
 use crate::action::AppAction;
 use crate::action_id::ActionId;
-use crate::shortcut::Shortcut;
+use app_keys::Shortcut;
 
 /// The groups in the order menus list them.
 const GROUPS: [&[AppAction]; 4] = [

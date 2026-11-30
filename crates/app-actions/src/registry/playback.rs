@@ -2,7 +2,7 @@ use crate::action::{AppAction, always, needs_track};
 use crate::action_arg::ArgumentKind::{self, None as NoArg};
 use crate::action_group::ActionGroup::Playback;
 use crate::action_id::ActionId;
-use crate::shortcut::Shortcut;
+use app_keys::Shortcut;
 
 /// Everything the transport, the queue's order and the audio path can be asked for.
 ///

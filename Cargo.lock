@@ -276,6 +276,7 @@ version = "0.0.0"
 dependencies = [
  "app-catalog",
  "app-core",
+ "app-keys",
  "app-queue",
  "app-settings",
 ]
@@ -339,6 +340,15 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "app-keys"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@ use crate::action::{AppAction, always};
 use crate::action_arg::ArgumentKind::None as NoArg;
 use crate::action_group::ActionGroup::View;
 use crate::action_id::ActionId;
-use crate::shortcut::Shortcut;
+use app_keys::Shortcut;
 
 /// What the window itself does: the Now Playing overlay, real OS fullscreen, and the
 /// palette that lists all of this.
