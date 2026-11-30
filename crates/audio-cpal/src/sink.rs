@@ -1,5 +1,5 @@
-use super::AudioSink;
-use crate::error::SinkError;
+use audio_engine::SinkError;
+use audio_engine::sink::AudioSink;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::time::Duration;
 

@@ -1,6 +1,8 @@
-//! Pure audio library for Dunlin: decode, resample, output and transport.
-//! No TIDAL, no gpui, no tokio — phase 2b implements `app_core::Player` on
-//! top of this crate's `Engine`.
+//! Pure audio library for Dunlin: decode, resample, mix and transport.
+//! No TIDAL, no gpui, no tokio, and no platform output device — `playback`
+//! implements `app_core::Player` on top of this crate's `Engine`, and the
+//! device arrives through the engine's `sink_factory` (`audio-cpal` on
+//! desktop). That is what lets this crate compile for Android unchanged.
 
 pub mod engine;
 pub mod equalizer;

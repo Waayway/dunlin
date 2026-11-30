@@ -1,0 +1,16 @@
+[package]
+name = "audio-cpal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+app-core = { path = "../app-core" }
+audio-engine = { path = "../audio-engine" }
+cpal = "0.18.2"
+rtrb = "0.4.1"
+tracing = "0.1"

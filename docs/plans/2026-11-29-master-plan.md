@@ -23,8 +23,8 @@ crates/app-core        domain types, service traits (no platform code)          
 crates/tidal-api       TIDAL HTTP/JSON, PKCE/device login, mapping                  [shared]
 crates/app-catalog     NEW: catalog services, caching, search, shuffle, radio logic  [shared]
 crates/app-queue       NEW: queue model, shuffle v2, crossfade plan, sleep timer    [shared]
-crates/audio-core      NEW (split from audio-engine): decode, gapless, DSP (EQ),    [shared]
-                       ReplayGain, crossfade mixer, device trait
+crates/audio-engine    decode, gapless, DSP (EQ), ReplayGain, crossfade mixer,      [shared]
+                       speed, the AudioSink device trait, NullSink and WavSink
 crates/audio-cpal      device output for desktop (today's cpal code)                 [desktop]
 crates/audio-android   AAudio/Oboe device impl + foreground service hooks           [android]
 crates/audio-apple     AVAudioEngine device impl                                    [ios]
@@ -56,7 +56,7 @@ Dates are effort estimates for one owner plus parallel agent workers, not calend
   Tests with synthetic signals (energy envelope of the overlap).
 - 7f Loudness leveling for untagged tracks (EBU R128 measurement, target -14 LUFS, configurable); ReplayGain stays the first choice.
 - 7g 10-band equalizer with presets (Flat, Bass, Vocal, Acoustic, Rock, Classical, Custom), safe gain staging (no clipping above 0 dBFS,
-  automatic headroom). DSP in `audio-core`; UI page in settings.
+  automatic headroom). DSP in `audio-engine`; UI page in settings.
 - 7h Playback speed (0.5-2.0) with pitch preservation optional (time-stretch later); default 1.0.
 - 7i Block artists and tracks (local filter in `app-catalog`), prefer clean album versions, keep-awake inhibitor (logind/Windows/mac),
   "My activity" page (top artists and tracks per month, from `app-history`).
@@ -66,8 +66,9 @@ Dates are effort estimates for one owner plus parallel agent workers, not calend
 
 ### Phase 8: shared core extraction and the FFI (prerequisite for mobile)
 
-- 8a Split `audio-engine` into `audio-core` (pure logic, no device) and `audio-cpal`. Desktop behaviour must stay byte-identical in
-  tests (golden test on rendered sample buffers).
+- 8a Split the device out of `audio-engine` into `audio-cpal`; `audio-engine` keeps the name and the pure logic (a rename to
+  `audio-core` would touch every import for no gain, so it was dropped). Desktop behaviour must stay byte-identical in tests
+  (golden test on rendered sample buffers).
 - 8b Move catalog, queue and store behind traits with no gpui types; add a `headless` integration test that drives the whole app
   without any UI (login with a fake session, search, play, queue, scrobble).
 - 8c `dunlin-ffi` with UniFFI 0.29+ (check the version at build time): async functions for catalog and playback control, callback
@@ -118,7 +119,7 @@ or lifecycle support) and would make the Android app the only gpui app in the fa
 ### Phase 12: other features TIDAL is missing (candidates, each needs a separate decision)
 
 - Local library import and merge (FLAC/MP3 folders alongside TIDAL in one queue; the phone version = same local files). Out of TIDAL's
-  scope; we can add it because the engine already decodes local files (`audio-core` tests use local files).
+  scope; we can add it because the engine already decodes local files (`audio-engine` tests use local files).
 - Lyrics improvements: word-level and syllable-level timing where the source provides it (rl-mobile shows the demand), translation
   lines, lyric share cards.
 - Better metadata: credits from more sources (MusicBrainz), artist bios, release notes; "Why am I hearing this?" for recommendations.

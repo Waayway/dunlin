@@ -12,7 +12,7 @@ use app_core::{AlbumId, LoginState, PlayerSettings, PlaylistId, Services, Sessio
 use app_settings::{Settings, SettingsHub, ThemeChoice};
 use app_ui::nav::NavAction;
 use app_ui::{AppAssets, AppShell, Theme, set_theme};
-use audio_engine::sink::CpalSink;
+use audio_cpal::CpalSink;
 use clap::Parser;
 use gpui::{App, AppContext, Focusable, TitlebarOptions, WindowOptions, px, size};
 use integrations_control::AppIntegrationsControl;
@@ -234,7 +234,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         lyrics: Arc::new(tidal_api::TidalLyrics::new(handle.clone())),
         history: real_history(),
         player_settings: engine_player,
-        devices: Arc::new(playback::CpalDevices),
+        devices: Arc::new(audio_cpal::CpalDevices),
         // Replaced in `main` once the integrations have started: they need the player,
         // which is built right here.
         integrations: Arc::new(app_core::NoIntegrations),

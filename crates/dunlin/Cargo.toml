@@ -17,6 +17,7 @@ app-loudness = { path = "../app-loudness" }
 app-settings = { path = "../app-settings" }
 app-store = { path = "../app-store" }
 app-ui = { path = "../app-ui" }
+audio-cpal = { path = "../audio-cpal" }
 audio-engine = { path = "../audio-engine" }
 clap = { version = "4", features = ["derive"] }
 directories = "6"
