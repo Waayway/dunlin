@@ -56,7 +56,7 @@ fun AlbumRoute(
         events = TrackListEvents(
             onPlayAll = { player.play(PlaySource.Album(id)) },
             onShuffleAll = {
-                player.setShuffle(ShuffleMode.On)
+                player.setShuffle(ShuffleMode.Tracks)
                 player.play(PlaySource.Album(id))
             },
             onPlayTrack = { player.play(PlaySource.Album(id, startAt = it.id)) },

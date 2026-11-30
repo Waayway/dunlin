@@ -7,12 +7,14 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.ui.login.LoginViewModel
 import com.vanwaaij.dunlin.ui.motion.dunlinEnter
 import com.vanwaaij.dunlin.ui.motion.dunlinExit
 import com.vanwaaij.dunlin.ui.motion.dunlinPopEnter
 import com.vanwaaij.dunlin.ui.motion.dunlinPopExit
 import com.vanwaaij.dunlin.ui.routes.AlbumRoute
 import com.vanwaaij.dunlin.ui.routes.ArtistRoute
+import com.vanwaaij.dunlin.ui.routes.CarSettingsRoute
 import com.vanwaaij.dunlin.ui.routes.CollectionRoute
 import com.vanwaaij.dunlin.ui.routes.HistoryRoute
 import com.vanwaaij.dunlin.ui.routes.HomeRoute
@@ -37,6 +39,8 @@ fun DunlinNavHost(
     navController: NavHostController,
     container: AppContainer,
     player: PlayerViewModel,
+    /** The shell's session gate; Settings > Account signs out through it. */
+    login: LoginViewModel,
     widthClass: WidthClass,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
@@ -63,7 +67,10 @@ fun DunlinNavHost(
             HistoryRoute(container, player, contentPadding)
         }
         composable(Routes.SETTINGS) {
-            SettingsRoute(container, contentPadding)
+            SettingsRoute(container, login, navController, contentPadding)
+        }
+        composable(Routes.CAR_SETTINGS) {
+            CarSettingsRoute(container, contentPadding)
         }
         composable(Routes.QUEUE) {
             QueueRoute(player, contentPadding)

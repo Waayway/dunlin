@@ -32,8 +32,8 @@ object TrackSorting {
 
         SortKey.Duration -> compareBy(Track::durationMs)
         // Tracks with no "added" date sort last in ascending order rather than crashing.
-        SortKey.DateAdded -> compareBy(nullsLast()) { it.addedAtEpochDay }
-        SortKey.ReleaseDate -> compareBy(Track::releaseEpochDay)
+        SortKey.DateAdded -> compareBy(nullsLast()) { it.addedAtEpochSecond }
+        SortKey.ReleaseDate -> compareBy(nullsLast()) { it.releaseYear }
         SortKey.Popularity -> compareBy(Track::popularity)
     }
 

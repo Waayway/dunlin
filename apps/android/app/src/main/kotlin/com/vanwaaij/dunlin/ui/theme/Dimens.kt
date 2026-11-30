@@ -36,6 +36,13 @@ object Dimens {
     val touchTarget = 48.dp
     val playButton = 56.dp
 
+    /**
+     * How wide the sign-in column may get. A full-width form on a tablet or a car screen
+     * puts the code and the Cancel button an arm apart; the same number as the desktop's
+     * login card (`crates/app-ui/src/pages/login.rs` uses 420 px).
+     */
+    val loginColumnMax = 420.dp
+
     /** Material 3 width breakpoints; see ui/nav/WidthClass.kt. */
     val mediumWidthBreakpoint = 600.dp
     val expandedWidthBreakpoint = 840.dp

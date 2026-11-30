@@ -15,10 +15,22 @@ import com.vanwaaij.dunlin.ui.theme.DunlinTheme
  * setting, which follows the system when it is set to "System".
  */
 class MainActivity : ComponentActivity() {
+
+    private val container: AppContainer get() = AppContainer.from(application)
+
+    /**
+     * The last cheap chance to write the listening state down before the system is free to
+     * kill the process. The recorder coalesces, so this costs one small file write.
+     */
+    override fun onStop() {
+        super.onStop()
+        container.car.recorder.flush("activity stopped")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val container = AppContainer.from(application)
+        val container = this.container
         setContent {
             val settings by container.settings.state.collectAsStateWithLifecycle()
             DunlinTheme(choice = settings.theme) {

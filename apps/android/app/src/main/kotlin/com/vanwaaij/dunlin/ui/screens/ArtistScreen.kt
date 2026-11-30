@@ -43,7 +43,7 @@ fun ArtistScreen(
                 DetailHeader(
                     coverId = detail.artist.id.value,
                     title = detail.artist.name,
-                    subtitle = "${detail.artist.followers} followers · ${detail.albums.size} albums",
+                    subtitle = "${detail.albums.size} albums · ${detail.topTracks.size} top tracks",
                     onPlay = events.onPlayAll,
                     onShuffle = events.onShuffleAll,
                 )

@@ -1,6 +1,10 @@
 package com.vanwaaij.dunlin.di
 
+import com.vanwaaij.dunlin.BuildConfig
+import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.resume.ResumeSettings
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
 
 /**
@@ -22,4 +26,21 @@ data class Settings(
      * (`com.vanwaaij.dunlin.perf.PerfTools`): measuring costs a per-frame listener.
      */
     val showFrameStats: Boolean = false,
+    /**
+     * Which backend the next app start builds. Defaults to `BuildConfig.BACKEND`; only a
+     * debug or staging build offers the switch (Settings > Developer).
+     */
+    val backend: BackendChoice = BackendChoice.of(BuildConfig.BACKEND),
+    /**
+     * Which scripted sign-in the Kotlin fake plays — Settings > Developer, debug and
+     * staging only, and the only way to reach the login screen's states without a TIDAL
+     * account. Unlike [backend] it applies immediately: the fake's session resets.
+     */
+    val loginScenario: LoginScenario = LoginScenario.DEFAULT,
+    /**
+     * "What to resume" — Settings > Android Auto and car. Applies when Android Auto, a
+     * Bluetooth button or the system asks this app to resume; see
+     * [com.vanwaaij.dunlin.resume.ResumePolicy].
+     */
+    val resume: ResumeSettings = ResumeSettings(),
 )

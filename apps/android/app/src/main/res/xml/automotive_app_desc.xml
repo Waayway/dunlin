@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Declares Dunlin as an Android Auto media app. Without this file (and the
+  com.google.android.gms.car.application meta-data in the manifest that points at it),
+  Android Auto does not list the app at all and never asks it to resume.
+
+  "media" only: no templated app, no messaging, no notification extension.
+-->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

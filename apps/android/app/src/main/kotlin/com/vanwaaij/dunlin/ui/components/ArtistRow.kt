@@ -49,7 +49,7 @@ fun ArtistRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${artist.followers} followers",
+                text = "Artist",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

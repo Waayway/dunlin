@@ -42,10 +42,14 @@ import com.vanwaaij.dunlin.ui.components.MiniPlayer
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerBar
 import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
+import com.vanwaaij.dunlin.ui.login.CheckingSplash
+import com.vanwaaij.dunlin.ui.login.LoginUiState
+import com.vanwaaij.dunlin.ui.login.LoginViewModel
 import com.vanwaaij.dunlin.ui.nav.DunlinNavHost
 import com.vanwaaij.dunlin.ui.nav.Routes
 import com.vanwaaij.dunlin.ui.nav.TopLevelDestination
 import com.vanwaaij.dunlin.ui.nav.WidthClass
+import com.vanwaaij.dunlin.ui.routes.LoginRoute
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -60,6 +64,36 @@ import kotlinx.coroutines.flow.map
  */
 @Composable
 fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
+    // The session gate, and the only one: this ViewModel is created here, routed on here,
+    // and handed to Settings for the account row. No screen decides for itself whether the
+    // app is signed in, and because it is Activity-scoped the polling job and the whole
+    // flow survive a rotation.
+    val login: LoginViewModel = viewModel(
+        factory = ContainerViewModelFactory(container) { deps ->
+            LoginViewModel(
+                backend = deps.backend,
+                // Signing out must not leave 9d's listening state behind for the next
+                // account to resume into.
+                onSignedOut = { deps.car.controller.clearStoredSession() },
+            )
+        },
+    )
+    val loginState by login.state.collectAsStateWithLifecycle()
+
+    when (loginState) {
+        is LoginUiState.Checking -> CheckingSplash(modifier)
+        is LoginUiState.LoggedIn -> SignedInShell(container, login, modifier)
+        else -> LoginRoute(viewModel = login, modifier = modifier)
+    }
+}
+
+/** The shell proper: everything that needs a session. */
+@Composable
+private fun SignedInShell(
+    container: AppContainer,
+    login: LoginViewModel,
+    modifier: Modifier = Modifier,
+) {
     val navController = rememberNavController()
     val player: PlayerViewModel = viewModel(
         factory = ContainerViewModelFactory(container) { PlayerViewModel(it.backend) },
@@ -171,6 +205,7 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
                         navController = navController,
                         container = container,
                         player = player,
+                        login = login,
                         widthClass = widthClass,
                         contentPadding = PaddingValues(),
                         modifier = Modifier.fillMaxSize().padding(padding),

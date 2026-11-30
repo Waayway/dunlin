@@ -15,4 +15,6 @@ data class Library(
 data class HistoryEntry(
     val track: Track,
     val playedAtEpochSecond: Long,
+    /** How long of it was actually heard, as the core's `listened_secs` records it. */
+    val listenedSecs: Long = 0,
 )

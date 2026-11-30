@@ -53,7 +53,7 @@ fun HistoryRoute(
         events = TrackListEvents(
             onPlayAll = { player.play(PlaySource.Tracks(ids, "History")) },
             onShuffleAll = {
-                player.setShuffle(ShuffleMode.On)
+                player.setShuffle(ShuffleMode.Tracks)
                 player.play(PlaySource.Tracks(ids, "History"))
             },
             onPlayTrack = { player.play(PlaySource.Tracks(ids, "History", startAt = it.id)) },

@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import com.vanwaaij.dunlin.domain.DurationFormat
 import com.vanwaaij.dunlin.domain.Playlist
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
@@ -43,9 +42,13 @@ fun PlaylistRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // No total duration: the core's `Playlist` carries none (TIDAL does not send
+            // one with a listing) and a row has no tracks to add up. The detail page,
+            // which does have them, still shows it.
             Text(
-                text = "${playlist.creatorName} · ${playlist.trackCount} tracks · " +
-                    DurationFormat.coarse(playlist.durationMs),
+                text = playlist.creatorName
+                    ?.let { "$it · ${playlist.trackCount} tracks" }
+                    ?: "${playlist.trackCount} tracks",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -68,8 +71,11 @@ fun PlaylistCover(
     if (playlist.coverUrl != null) {
         CoverArt(id = playlist.id.value, title = playlist.title, modifier = modifier, shape = shape)
     } else {
+        // The core sends one cover or none, never four, so the mosaic is seeded from the
+        // playlist's own id: four tiles of the same generated gradient, which is what a
+        // coverless playlist looked like before anyway.
         CoverMosaic(
-            ids = playlist.mosaicCoverUrls.ifEmpty { listOf(playlist.id.value) },
+            ids = listOf(playlist.id.value),
             title = playlist.title,
             modifier = modifier,
             shape = shape,

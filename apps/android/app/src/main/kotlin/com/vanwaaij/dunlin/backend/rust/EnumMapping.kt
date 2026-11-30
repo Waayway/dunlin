@@ -1,0 +1,74 @@
+package com.vanwaaij.dunlin.backend.rust
+
+import com.vanwaaij.dunlin.domain.PlaybackStatus
+import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.domain.RepeatMode
+import com.vanwaaij.dunlin.domain.ShuffleMode
+import com.vanwaaij.dunlin.domain.SleepTimer
+import uniffi.dunlin_ffi.PlaybackStatus as FfiPlaybackStatus
+import uniffi.dunlin_ffi.Quality as FfiQuality
+import uniffi.dunlin_ffi.RepeatMode as FfiRepeatMode
+import uniffi.dunlin_ffi.ShuffleMode as FfiShuffleMode
+import uniffi.dunlin_ffi.SleepTimer as FfiSleepTimer
+
+/**
+ * The small enums, both ways. Pure functions over values: no `DunlinCore`, no Android, no
+ * coroutines, so every one of them is unit-tested on the JVM without a native library.
+ *
+ * All four are exhaustive `when`s with no `else`, which is the point: adding a variant on
+ * the Rust side stops this file from compiling instead of silently falling into a default.
+ */
+internal object EnumMapping {
+
+    fun quality(quality: FfiQuality): Quality = when (quality) {
+        FfiQuality.NORMAL -> Quality.Normal
+        FfiQuality.HIGH -> Quality.High
+        FfiQuality.LOSSLESS -> Quality.Lossless
+        FfiQuality.HI_RES -> Quality.HiRes
+    }
+
+    fun status(status: FfiPlaybackStatus): PlaybackStatus = when (status) {
+        FfiPlaybackStatus.IDLE -> PlaybackStatus.Idle
+        FfiPlaybackStatus.PLAYING -> PlaybackStatus.Playing
+        FfiPlaybackStatus.PAUSED -> PlaybackStatus.Paused
+        FfiPlaybackStatus.BUFFERING -> PlaybackStatus.Buffering
+    }
+
+    fun shuffle(mode: FfiShuffleMode): ShuffleMode = when (mode) {
+        FfiShuffleMode.OFF -> ShuffleMode.Off
+        FfiShuffleMode.TRACKS -> ShuffleMode.Tracks
+        FfiShuffleMode.ALBUM_RUNS -> ShuffleMode.AlbumRuns
+        FfiShuffleMode.ARTIST_RUNS -> ShuffleMode.ArtistRuns
+    }
+
+    fun shuffle(mode: ShuffleMode): FfiShuffleMode = when (mode) {
+        ShuffleMode.Off -> FfiShuffleMode.OFF
+        ShuffleMode.Tracks -> FfiShuffleMode.TRACKS
+        ShuffleMode.AlbumRuns -> FfiShuffleMode.ALBUM_RUNS
+        ShuffleMode.ArtistRuns -> FfiShuffleMode.ARTIST_RUNS
+    }
+
+    fun repeat(mode: FfiRepeatMode): RepeatMode = when (mode) {
+        FfiRepeatMode.OFF -> RepeatMode.Off
+        FfiRepeatMode.ALL -> RepeatMode.All
+        FfiRepeatMode.ONE -> RepeatMode.One
+    }
+
+    fun repeat(mode: RepeatMode): FfiRepeatMode = when (mode) {
+        RepeatMode.Off -> FfiRepeatMode.OFF
+        RepeatMode.All -> FfiRepeatMode.ALL
+        RepeatMode.One -> FfiRepeatMode.ONE
+    }
+
+    fun sleepTimer(timer: FfiSleepTimer): SleepTimer = when (timer) {
+        FfiSleepTimer.Off -> SleepTimer.Off
+        is FfiSleepTimer.After -> SleepTimer.After(timer.minutes.toInt())
+        FfiSleepTimer.EndOfTrack -> SleepTimer.EndOfTrack
+    }
+
+    fun sleepTimer(timer: SleepTimer): FfiSleepTimer = when (timer) {
+        SleepTimer.Off -> FfiSleepTimer.Off
+        is SleepTimer.After -> FfiSleepTimer.After(timer.minutes.toUInt())
+        SleepTimer.EndOfTrack -> FfiSleepTimer.EndOfTrack
+    }
+}

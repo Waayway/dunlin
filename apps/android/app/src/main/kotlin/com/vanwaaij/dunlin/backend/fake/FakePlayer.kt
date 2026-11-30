@@ -1,5 +1,6 @@
 package com.vanwaaij.dunlin.backend.fake
 
+import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.QueueItem
@@ -27,40 +28,52 @@ internal class FakePlayer(private val shuffleSeed: Long) {
 
     val current: PlayerState get() = _state.value
 
+    /**
+     * Every write to the state goes through here, so `durationMs` can never drift from
+     * `current`. The real core sends the transport's own duration as a field of the
+     * snapshot; the fake has only the track's, so it mirrors that.
+     */
+    private var published: PlayerState
+        get() = _state.value
+        set(value) {
+            _state.value = value.copy(durationMs = value.current?.durationMs ?: 0)
+        }
+
     private val played = mutableListOf<Track>()
     private var entryCounter = 0
     private var elapsedMs = 0L
     private var sleepArmedAtMs = 0L
 
     /** Loads [tracks] (already AI-filtered), starting at [startAt] if it is in the list. */
-    fun load(tracks: List<Track>, contextLabel: String, startAt: Track?) {
+    fun load(tracks: List<Track>, contextLabel: String, startAt: Track?, source: PlaySource?) {
         val ordered = ShuffleOrder.shuffleTracks(tracks, current.shuffle, shuffleSeed)
         val from = ordered.indexOfFirst { it.id == startAt?.id }.takeIf { it >= 0 } ?: 0
         val queue = ordered.drop(from) + ordered.take(from)
         elapsedMs = 0
         sleepArmedAtMs = 0
         played.clear()
-        _state.value = current.copy(
+        published = current.copy(
             status = PlaybackStatus.Playing,
             current = queue.first(),
             positionMs = 0,
             contextLabel = contextLabel,
             contextQueue = queue.drop(1).toQueueItems("ctx"),
+            contextSource = source,
         )
     }
 
     fun resume(): Boolean {
         if (current.current == null) return false
-        _state.value = current.copy(status = PlaybackStatus.Playing)
+        published = current.copy(status = PlaybackStatus.Playing)
         return true
     }
 
     fun pause() {
-        _state.value = current.copy(status = PlaybackStatus.Paused)
+        published = current.copy(status = PlaybackStatus.Paused)
     }
 
     fun seek(ms: Long) {
-        _state.value = current.copy(positionMs = ms.coerceIn(0, current.durationMs))
+        published = current.copy(positionMs = ms.coerceIn(0, current.durationMs))
     }
 
     fun next() = advance()
@@ -68,16 +81,16 @@ internal class FakePlayer(private val shuffleSeed: Long) {
     /** Restarts the track unless playback is still near its start, like the desktop does. */
     fun previous() {
         if (current.positionMs > RESTART_WINDOW_MS) {
-            _state.value = current.copy(positionMs = 0)
+            published = current.copy(positionMs = 0)
             return
         }
         val earlier = played.removeLastOrNull()
         if (earlier == null) {
-            _state.value = current.copy(positionMs = 0)
+            published = current.copy(positionMs = 0)
             return
         }
         val leaving = current.current
-        _state.value = current.copy(
+        published = current.copy(
             current = earlier,
             positionMs = 0,
             contextQueue = listOfNotNull(leaving).toQueueItems("ctx") + current.contextQueue,
@@ -85,11 +98,11 @@ internal class FakePlayer(private val shuffleSeed: Long) {
     }
 
     fun enqueue(tracks: List<Track>) {
-        _state.value = current.copy(userQueue = current.userQueue + tracks.toQueueItems("user"))
+        published = current.copy(userQueue = current.userQueue + tracks.toQueueItems("user"))
     }
 
     fun removeEntry(entryId: String) {
-        _state.value = current.copy(
+        published = current.copy(
             userQueue = current.userQueue.filterNot { it.entryId == entryId },
             contextQueue = current.contextQueue.filterNot { it.entryId == entryId },
         )
@@ -102,25 +115,25 @@ internal class FakePlayer(private val shuffleSeed: Long) {
             ShuffleOrder.shuffleTracks(current.contextQueue.map { it.track }, mode, shuffleSeed)
                 .toQueueItems("ctx")
         }
-        _state.value = current.copy(shuffle = mode, contextQueue = reordered)
+        published = current.copy(shuffle = mode, contextQueue = reordered)
     }
 
     fun setRepeat(mode: RepeatMode) {
-        _state.value = current.copy(repeat = mode)
+        published = current.copy(repeat = mode)
     }
 
     fun setVolumePosition(position: Float) {
-        _state.value = current.copy(volumePosition = position.coerceIn(0f, 1f))
+        published = current.copy(volumePosition = position.coerceIn(0f, 1f))
     }
 
     fun setSleepTimer(timer: SleepTimer) {
         sleepArmedAtMs = elapsedMs
-        _state.value = current.copy(sleepTimer = timer)
+        published = current.copy(sleepTimer = timer)
     }
 
     /** Drops whatever the AI filter now rejects out of both queues. */
     fun dropTracks(predicate: (Track) -> Boolean) {
-        _state.value = current.copy(
+        published = current.copy(
             userQueue = current.userQueue.filterNot { predicate(it.track) },
             contextQueue = current.contextQueue.filterNot { predicate(it.track) },
         )
@@ -129,7 +142,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
     /** Replaces the current track in place, for a favourite toggle. */
     fun updateCurrent(transform: (Track) -> Track) {
         val track = current.current ?: return
-        _state.value = current.copy(current = transform(track))
+        published = current.copy(current = transform(track))
     }
 
     /** Advances the simulated playback by [deltaMs]: position, track change, sleep timer. */
@@ -140,7 +153,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
         val position = snapshot.positionMs + deltaMs
         val ended = position >= snapshot.durationMs
         if (SleepTimerCountdown.shouldStop(snapshot.sleepTimer, elapsedMs - sleepArmedAtMs, ended)) {
-            _state.value = snapshot.copy(
+            published = snapshot.copy(
                 status = PlaybackStatus.Paused,
                 positionMs = if (ended) snapshot.durationMs else position,
                 sleepTimer = SleepTimer.Off,
@@ -148,7 +161,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
             return
         }
         if (!ended) {
-            _state.value = snapshot.copy(positionMs = position)
+            published = snapshot.copy(positionMs = position)
             return
         }
         advance()
@@ -161,7 +174,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
     private fun advance() {
         val snapshot = current
         if (snapshot.repeat == RepeatMode.One && snapshot.current != null) {
-            _state.value = snapshot.copy(positionMs = 0, status = PlaybackStatus.Playing)
+            published = snapshot.copy(positionMs = 0, status = PlaybackStatus.Playing)
             return
         }
         snapshot.current?.let { played += it }
@@ -171,7 +184,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
             restartOrStop(snapshot)
             return
         }
-        _state.value = snapshot.copy(
+        published = snapshot.copy(
             status = PlaybackStatus.Playing,
             current = upcoming.track,
             positionMs = 0,
@@ -184,7 +197,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
         if (snapshot.repeat == RepeatMode.All && played.isNotEmpty()) {
             val again = played.toList()
             played.clear()
-            _state.value = snapshot.copy(
+            published = snapshot.copy(
                 status = PlaybackStatus.Playing,
                 current = again.first(),
                 positionMs = 0,
@@ -192,7 +205,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
             )
             return
         }
-        _state.value = snapshot.copy(status = PlaybackStatus.Idle, positionMs = 0, current = null)
+        published = snapshot.copy(status = PlaybackStatus.Idle, positionMs = 0, current = null)
     }
 
     private fun List<Track>.toQueueItems(prefix: String): List<QueueItem> = map { track ->

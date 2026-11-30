@@ -35,6 +35,13 @@
 # The whole generated package: UniFFI's callback interfaces are called *from* Rust, so R8
 # sees no caller for them and would otherwise shrink them away.
 -keep class uniffi.** { *; }
+# JNA is one jar for every platform, so it carries a desktop helper
+# (com.sun.jna.Native$AWT) that names java.awt.Component / GraphicsEnvironment /
+# HeadlessException / Window. There is no java.awt on Android and nothing here calls that
+# helper, but the keep rule above means R8 does trace it, and a missing class is an R8
+# error rather than a warning. This is the documented JNA-on-Android rule; without it the
+# staging and release builds do not minify at all.
+-dontwarn java.awt.**
 
 # ---- not used yet ----
 #

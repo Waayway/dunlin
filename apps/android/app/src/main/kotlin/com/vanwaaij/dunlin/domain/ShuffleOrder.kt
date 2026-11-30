@@ -8,7 +8,7 @@ import kotlin.random.Random
  * Guarantees, which the unit tests check:
  * - every track appears exactly once, so nothing repeats before the list is exhausted;
  * - the same seed gives the same order;
- * - [ShuffleMode.On] avoids two tracks by the same artist back to back whenever the list
+ * - [ShuffleMode.Tracks] avoids two tracks by the same artist back to back whenever the list
  *   makes that possible, instead of trusting a plain shuffle not to clump;
  * - the "keep runs" modes shuffle whole album or artist blocks and leave each block's
  *   internal order alone.
@@ -18,9 +18,9 @@ object ShuffleOrder {
     fun <T> order(items: List<T>, mode: ShuffleMode, seed: Long, artistOf: (T) -> String, albumOf: (T) -> String): List<T> =
         when (mode) {
             ShuffleMode.Off -> items
-            ShuffleMode.On -> spreadArtists(items.shuffled(Random(seed)), artistOf)
-            ShuffleMode.KeepAlbumRuns -> shuffleBlocks(items, seed, albumOf)
-            ShuffleMode.KeepArtistRuns -> shuffleBlocks(items, seed, artistOf)
+            ShuffleMode.Tracks -> spreadArtists(items.shuffled(Random(seed)), artistOf)
+            ShuffleMode.AlbumRuns -> shuffleBlocks(items, seed, albumOf)
+            ShuffleMode.ArtistRuns -> shuffleBlocks(items, seed, artistOf)
         }
 
     fun shuffleTracks(tracks: List<Track>, mode: ShuffleMode, seed: Long): List<Track> =

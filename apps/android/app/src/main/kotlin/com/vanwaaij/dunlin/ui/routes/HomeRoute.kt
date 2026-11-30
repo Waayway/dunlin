@@ -25,6 +25,8 @@ fun HomeRoute(
     HomeScreen(
         state = state,
         onAlbumClick = { navController.navigate(Routes.album(it)) },
+        onPlaylistClick = { navController.navigate(Routes.playlist(it)) },
+        onArtistClick = { navController.navigate(Routes.artist(it)) },
         onRetry = viewModel::load,
         contentPadding = contentPadding,
     )

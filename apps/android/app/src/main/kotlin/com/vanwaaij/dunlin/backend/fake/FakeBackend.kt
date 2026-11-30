@@ -2,15 +2,20 @@ package com.vanwaaij.dunlin.backend.fake
 
 import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendResult
+import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.domain.AiContext
 import com.vanwaaij.dunlin.domain.AiFilter
+import com.vanwaaij.dunlin.domain.Album
 import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
+import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.Library
+import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.LyricsLine
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -42,6 +47,8 @@ import kotlinx.coroutines.sync.withLock
 class FakeBackend(
     seed: Long = DEFAULT_SEED,
     allowAiTracks: Boolean = false,
+    /** Which scripted sign-in to play; [LoginScenario.AlreadySignedIn] skips the screen. */
+    loginScenario: LoginScenario = LoginScenario.DEFAULT,
     /** Set to make a chosen call fail, so the error state can be exercised by hand. */
     private val failing: Set<Call> = emptySet(),
 ) : Backend {
@@ -69,10 +76,28 @@ class FakeBackend(
         }
         HomeFeed(
             shelves = listOf(
-                Shelf("recent", "Recently played", shown.take(SHELF_SIZE)),
-                Shelf("for-you", "Made for you", shown.drop(2).take(SHELF_SIZE), isRecommendation = true),
-                Shelf("radio", "Dunlin radio", shown.reversed().take(SHELF_SIZE), isRecommendation = true),
-                Shelf("new", "New releases", shown.sortedByDescending { it.year }.take(SHELF_SIZE)),
+                Shelf("recent", "Recently played", shown.take(SHELF_SIZE).asHomeItems()),
+                Shelf(
+                    "for-you",
+                    "Made for you",
+                    shown.drop(2).take(SHELF_SIZE).asHomeItems(),
+                    isRecommendation = true,
+                ),
+                // A mixed shelf, because a real TIDAL shelf is: it is what exercises the
+                // three card shapes in `ShelfCard`.
+                Shelf(
+                    "radio",
+                    "Dunlin radio",
+                    shown.reversed().take(SHELF_SIZE - 2).asHomeItems() +
+                        catalogue.playlists.map { HomeItem.PlaylistItem(it) } +
+                        catalogue.artists.take(2).map { HomeItem.ArtistItem(it) },
+                    isRecommendation = true,
+                ),
+                Shelf(
+                    "new",
+                    "New releases",
+                    shown.sortedByDescending { it.year ?: 0 }.take(SHELF_SIZE).asHomeItems(),
+                ),
             ),
         )
     }
@@ -172,6 +197,7 @@ class FakeBackend(
             tracks = playable,
             contextLabel = resolved.label,
             startAt = playable.firstOrNull { it.id == resolved.startAt },
+            source = source,
         )
         BackendResult.Ok(Unit)
     }
@@ -241,6 +267,41 @@ class FakeBackend(
         BackendResult.Ok(Unit)
     }
 
+    override fun allowAiTracks(): Boolean = allowAi
+
+    // ---- session ----
+    //
+    // Signed in by default: the fake has no tokens and nothing to sign in to, and the owner
+    // must be able to walk the whole app with `-Pdunlin.backend=fake`. Settings > Developer
+    // can switch it to one of the scripted [LoginScenario]s instead, which is the only way
+    // to look at the login screen's states without a TIDAL account. See [FakeLogin].
+
+    private val login = FakeLogin(loginScenario)
+
+    override fun loginStatus(): LoginStatus = login.status
+
+    override suspend fun restoreSession(): BackendResult<Unit> = mutex.withLock { login.restoreSession() }
+
+    override suspend fun startDeviceLogin(): BackendResult<Unit> = mutex.withLock { login.startDeviceLogin() }
+
+    override suspend fun pollDeviceLogin(): BackendResult<Unit> = mutex.withLock { login.pollDeviceLogin() }
+
+    override fun deviceLoginTiming(): DeviceLoginTiming = login.timing()
+
+    override suspend fun startLogin(): BackendResult<Unit> = mutex.withLock { login.startLogin() }
+
+    override suspend fun finishLogin(redirectUrl: String): BackendResult<Unit> =
+        mutex.withLock { login.finishLogin(redirectUrl) }
+
+    override suspend fun logout(): BackendResult<Unit> = mutex.withLock { login.logout() }
+
+    /**
+     * Settings > Developer picked another scripted sign-in. Applied immediately rather than
+     * on the next start, because the point of the switch is to *see* the screen: the
+     * session resets, the login route takes over and the script runs from its first state.
+     */
+    suspend fun applyLoginScenario(scenario: LoginScenario) = mutex.withLock { login.apply(scenario) }
+
     // ---- the simulated clock ----
 
     /**
@@ -258,6 +319,9 @@ class FakeBackend(
 
     private fun Track.withFavoriteOverride(): Track =
         favorites[id.value]?.let { copy(isFavorite = it) } ?: this
+
+    private fun List<Album>.asHomeItems(): List<HomeItem> =
+        map { HomeItem.AlbumItem(it) }
 
     private inline fun <T> guard(call: Call, body: () -> T): BackendResult<T> =
         if (call in failing) BackendResult.Failed(failureMessage(call)) else BackendResult.Ok(body())

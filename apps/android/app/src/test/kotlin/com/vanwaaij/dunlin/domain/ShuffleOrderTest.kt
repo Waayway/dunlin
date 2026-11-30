@@ -39,36 +39,36 @@ class ShuffleOrderTest {
 
     @Test
     fun `the same seed gives the same order and a different seed does not`() {
-        val a = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.On, seed = 42)
-        val b = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.On, seed = 42)
-        val c = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.On, seed = 43)
+        val a = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.Tracks, seed = 42)
+        val b = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.Tracks, seed = 42)
+        val c = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.Tracks, seed = 43)
         assertEquals(a, b)
         assertNotEquals(a, c)
     }
 
     @Test
     fun `shuffle does not actually leave the list in its original order`() {
-        assertNotEquals(tracks, ShuffleOrder.shuffleTracks(tracks, ShuffleMode.On, seed = 9))
+        assertNotEquals(tracks, ShuffleOrder.shuffleTracks(tracks, ShuffleMode.Tracks, seed = 9))
     }
 
     @Test
     fun `shuffle avoids putting the same artist back to back`() {
         // Six artists over 24 tracks: a correct spread leaves no adjacent pair at all.
-        val out = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.On, seed = 5)
+        val out = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.Tracks, seed = 5)
         val adjacent = out.zipWithNext().count { (a, b) -> a.artistName == b.artistName }
         assertEquals(0, adjacent)
     }
 
     @Test
     fun `keeping album runs holds each album together`() {
-        val out = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.KeepAlbumRuns, seed = 3)
+        val out = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.AlbumRuns, seed = 3)
         val blockCount = out.map { it.albumTitle }.zipWithNext().count { (a, b) -> a != b } + 1
         assertEquals(tracks.map { it.albumTitle }.distinct().size, blockCount)
     }
 
     @Test
     fun `keeping artist runs holds each artist together and keeps the inner order`() {
-        val out = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.KeepArtistRuns, seed = 3)
+        val out = ShuffleOrder.shuffleTracks(tracks, ShuffleMode.ArtistRuns, seed = 3)
         val blockCount = out.map { it.artistName }.zipWithNext().count { (a, b) -> a != b } + 1
         assertEquals(tracks.map { it.artistName }.distinct().size, blockCount)
         tracks.map { it.artistName }.distinct().forEach { artist ->
@@ -82,6 +82,6 @@ class ShuffleOrderTest {
     @Test
     fun `a list too short to spread is returned as shuffled`() {
         val two = tracks.take(2)
-        assertTrue(ShuffleOrder.shuffleTracks(two, ShuffleMode.On, seed = 1).size == 2)
+        assertTrue(ShuffleOrder.shuffleTracks(two, ShuffleMode.Tracks, seed = 1).size == 2)
     }
 }

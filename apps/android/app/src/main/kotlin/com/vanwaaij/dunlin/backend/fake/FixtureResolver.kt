@@ -36,7 +36,7 @@ internal fun FixtureCatalogue.resolve(source: PlaySource): ResolvedSource? = whe
             ResolvedSource(tracks, artists.firstOrNull { it.id == source.id }?.name ?: "Artist", source.startAt)
         }
 
-    is PlaySource.Tracks -> source.tracks
+    is PlaySource.Tracks -> source.ids
         .mapNotNull { id -> allTracks.firstOrNull { it.id == id } }
         .takeIf { it.isNotEmpty() }
         ?.let { ResolvedSource(it, source.label, source.startAt) }

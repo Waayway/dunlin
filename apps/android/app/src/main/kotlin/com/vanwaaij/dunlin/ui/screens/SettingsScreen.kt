@@ -11,11 +11,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.LoginScenario
+import com.vanwaaij.dunlin.di.Diagnostics
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.domain.AiFilter
 import com.vanwaaij.dunlin.domain.Quality
@@ -32,10 +36,18 @@ fun SettingsScreen(
     onAllowAiChange: (Boolean) -> Unit,
     onQualityChange: (Quality) -> Unit,
     onThemeChange: (ThemeChoice) -> Unit,
+    onOpenCarSettings: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    /** Who is signed in, or null; drives Settings > Account. */
+    signedInAs: String? = null,
+    onSignOut: () -> Unit = {},
     /** True only in a debug or staging build; see `perf/PerfTools.kt`. */
     showFrameStatsSwitch: Boolean = false,
+    onBackendChange: (BackendChoice) -> Unit = {},
+    onLoginScenarioChange: (LoginScenario) -> Unit = {},
+    diagnostics: Diagnostics = Diagnostics.of(BackendChoice.DEFAULT, BackendChoice.DEFAULT),
+    onCopyDiagnostics: () -> Unit = {},
     onShowFrameStatsChange: (Boolean) -> Unit = {},
 ) {
     Column(
@@ -46,6 +58,10 @@ fun SettingsScreen(
             .padding(Dimens.gutter),
         verticalArrangement = Arrangement.spacedBy(Dimens.gap),
     ) {
+        AccountSection(user = signedInAs, onSignOut = onSignOut)
+
+        HorizontalDivider()
+
         SwitchRow(
             title = "Allow AI-generated tracks",
             body = if (settings.allowAiTracks) {
@@ -57,6 +73,17 @@ fun SettingsScreen(
             checked = settings.allowAiTracks,
             onCheckedChange = onAllowAiChange,
         )
+
+        HorizontalDivider()
+
+        Text("Android Auto and car", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "What to resume when the car asks, whether it remembered the last track, " +
+                "and why playback did or did not start.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onOpenCarSettings) { Text("Open") }
 
         HorizontalDivider()
 
@@ -111,8 +138,74 @@ fun SettingsScreen(
                 checked = settings.showFrameStats,
                 onCheckedChange = onShowFrameStatsChange,
             )
+
+            Text("Backend", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Which engine the app runs on. Takes effect the next time Dunlin " +
+                    "starts (force-stop it, or swipe it away and reopen).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BackendChoice.entries.forEach { choice ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = settings.backend == choice,
+                        onClick = { onBackendChange(choice) },
+                        label = { Text(choice.label) },
+                    )
+                    Text(
+                        text = choice.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Dimens.gapSmall),
+                    )
+                }
+            }
+
+            Text("Fake sign-in", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Only the Kotlin fake obeys this. It is how every state of the " +
+                    "sign-in screen can be looked at without a TIDAL account: picking a " +
+                    "scenario resets the fake's session immediately, so the app drops " +
+                    "straight to the login screen and plays the script.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LoginScenario.entries.forEach { scenario ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = settings.loginScenario == scenario,
+                        onClick = { onLoginScenarioChange(scenario) },
+                        label = { Text(scenario.label) },
+                    )
+                    Text(
+                        text = scenario.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Dimens.gapSmall),
+                    )
+                }
+            }
+
+            DiagnosticsCard(diagnostics = diagnostics, onCopy = onCopyDiagnostics)
         }
     }
+}
+
+/**
+ * Everything someone debugging this build on a phone needs, and a button that puts it on
+ * the clipboard so it can be pasted into a message. There is no other way to get a fact
+ * off the owner's phone.
+ */
+@Composable
+private fun DiagnosticsCard(diagnostics: Diagnostics, onCopy: () -> Unit) {
+    Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
+    Text(
+        text = diagnostics.asText().trimEnd(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(onClick = onCopy) { Text("Copy diagnostics") }
 }
 
 @Composable

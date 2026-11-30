@@ -28,7 +28,6 @@ class FixtureCatalogue(seed: Long) {
         Artist(
             id = ArtistId("ar${index + 1}"),
             name = name,
-            followers = 1_000 + random.nextInt(900_000),
         )
     }
 
@@ -66,8 +65,8 @@ class FixtureCatalogue(seed: Long) {
                     isExplicit = index % 5 == 2 && position % 3 == 0,
                     isAiGenerated = ai,
                     isFavorite = position == 0 && index % 2 == 0,
-                    releaseEpochDay = (year - 1970) * 365L,
-                    addedAtEpochDay = null,
+                    releaseYear = year,
+                    addedAtEpochSecond = null,
                 )
             }
             builtAlbums += Album(
@@ -79,6 +78,7 @@ class FixtureCatalogue(seed: Long) {
                 trackCount = tracks.size,
                 quality = quality,
                 isExplicit = tracks.any { it.isExplicit },
+                isAiGenerated = title == AI_ALBUM_TITLE,
             )
             byAlbum[albumId.value] = tracks
         }
@@ -89,16 +89,13 @@ class FixtureCatalogue(seed: Long) {
     val allTracks: List<Track> = tracksByAlbum.values.flatten()
 
     val playlists: List<Playlist> = PLAYLIST_TITLES.mapIndexed { index, title ->
-        val tracks = playlistTracks(index)
         Playlist(
             id = PlaylistId("pl${index + 1}"),
             title = title,
             creatorName = if (index == 0) "You" else "Dunlin",
-            trackCount = tracks.size,
-            durationMs = tracks.sumOf { it.durationMs },
+            trackCount = playlistTracks(index).size,
             // No cover on the second playlist on purpose: it exercises the 2x2 mosaic.
             coverUrl = if (index == 1) null else "fixture://playlist/${index + 1}",
-            mosaicCoverUrls = tracks.take(4).map { "fixture://album/${it.albumId.value}" },
         )
     }
 
@@ -110,7 +107,7 @@ class FixtureCatalogue(seed: Long) {
     fun playlistTracks(index: Int): List<Track> {
         val rotated = allTracks.drop(index * 7) + allTracks.take(index * 7)
         return rotated.take(60).mapIndexed { position, track ->
-            track.copy(addedAtEpochDay = 20_000L + ((position * 13 + index * 5) % 400))
+            track.copy(addedAtEpochSecond = 20_000L + ((position * 13 + index * 5) % 400))
         }
     }
 

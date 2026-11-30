@@ -13,6 +13,8 @@ data class Lyrics(
     val trackId: TrackId,
     val lines: List<LyricsLine>,
     val isSynced: Boolean,
+    /** Who supplied them, for the attribution line TIDAL's provider requires. */
+    val provider: String? = null,
 ) {
     /** Index of the line that should be highlighted at [positionMs], or null. */
     fun activeLineAt(positionMs: Long): Int? {

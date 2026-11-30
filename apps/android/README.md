@@ -1,8 +1,9 @@
 # Dunlin for Android
 
 Native Jetpack Compose UI (Material 3) for Dunlin, the unofficial TIDAL client. Phase 9a: every screen is
-driven by the `Backend` interface and a deterministic `FakeBackend`, so no network, no TIDAL account and no
-audio engine are involved yet. Phase 8 swaps in `RustBackend` over the UniFFI bindings of the shared Rust core.
+driven by the `Backend` interface. Phase 9e added `RustBackend`, the same interface over the shared Rust core
+through UniFFI; `FakeBackend` stays as the deterministic fixture backend. See "The Rust core" below for which
+backend a build runs on.
 
 Dunlin is an unofficial third-party client. No TIDAL branding, logos or colours are used. English only.
 
@@ -70,7 +71,130 @@ adb shell dumpsys gfxinfo com.vanwaaij.dunlin.staging reset
 R8 keep rules are in `app/proguard-rules.pro`. Two things are kept for reasons that are not
 obvious: the enum constant *names* under `com.vanwaaij.dunlin` (settings are persisted by
 `Quality.name` / `ThemeChoice.name`, and the theme chips show those names), and the whole
-`com.sun.jna.**` / `uniffi.**` surface that phase 8's Rust bridge will resolve by name at runtime.
+`com.sun.jna.**` / `uniffi.**` surface, which the Rust bridge resolves by name at runtime.
+
+## Android Auto and resuming in the car
+
+The owner's complaint: "TIDAL doesn't just start playing when I step into my car; I always have to
+select a song." Two separate things have to be true for that to work, and only one of them is ours.
+
+**1. Android Auto's own setting decides *when* music starts.** Phone Settings → Connected devices →
+Android Auto → Startup → **"Start music automatically"** (on by default, works over USB and
+wireless). When a drive starts, Android Auto asks the *last used* media app to resume, through its
+media session. No app and no car can turn that setting on, and a media app must **not** start
+playing by itself when Android Auto connects — the Android for Cars documentation is explicit about
+it, so Dunlin has no `CarConnection` watcher and no connect-triggered autoplay.
+
+**2. The app has to still know what was playing.** That is ours, and it is what this phase builds:
+
+| piece | file |
+|---|---|
+| the media session Android Auto talks to | `playback/PlaybackService.kt` (`MediaLibraryService`) |
+| the player it drives, over the existing `Backend` | `playback/DunlinPlayer.kt` (`SimpleBasePlayer`) |
+| the browse tree (Recent, Playlists, Albums, Favourites, Search) | `playback/BrowseTree.kt` |
+| what gets remembered, and when | `resume/ResumeRecorder.kt`, `resume/ResumeWrite.kt` |
+| where it is remembered (atomic, versioned, corrupt-tolerant) | `resume/FileResumeStore.kt`, `resume/ResumeCodec.kt` |
+| whether a resume request starts music | `resume/ResumePolicy.kt` (pure, one test per row) |
+| the one code path every resume request takes | `resume/ResumeController.kt` |
+| the screen, the log and the deep link | Settings → **Android Auto and car** |
+
+The queue, the current item, the position, shuffle/repeat, the context and a metadata snapshot
+(title, artist, album, duration, artwork URI) are written to the app's internal storage on every
+track change, play/pause, queue edit and mode change, plus the position alone every 5 seconds while
+playing, and on activity `onStop`, service `onDestroy`/`onTaskRemoved` and `Player.release`. It is
+**never** cleared by playback itself — not when a track ends, not when the queue runs out — only by
+"Clear listening state" in Settings or an explicit logout. A 500-track queue is about 45 KB and
+takes ~14 ms to write.
+
+```sh
+# The resume state on the phone, as the app stores it:
+adb shell run-as com.vanwaaij.dunlin cat files/resume/resume-session | head -8
+adb shell run-as com.vanwaaij.dunlin cat files/resume/resume-position
+
+# Every resume decision, as it happens:
+adb logcat -s DunlinCar
+#   I DunlinCar: session: Android Auto connected (com.google.android.projection.gearhead)
+#   I DunlinCar: resume: com.google.android.projection.gearhead asked -> played: resuming "Blue Hour" at 1:23
+
+# What the system thinks of our session:
+adb shell dumpsys media_session | sed -n '/com.vanwaaij.dunlin/,/^$/p'
+```
+
+### Owner checklist for the car test
+
+Nothing below can be verified on the build host: it has no phone, no car and no Android Auto. These
+are the steps, in order, and what should happen at each one.
+
+1. **Check Android Auto's setting first.** Phone Settings → Connected devices → Android Auto →
+   Startup → "Start music automatically" **on**. (Settings → Android Auto and car → "Open Android
+   Auto settings" in Dunlin jumps there; if the deep link cannot be resolved it falls back to the
+   system settings page rather than crashing.)
+2. **Install and prime it.** `./gradlew :app:assembleStaging` (or `assembleDebug`), install, open
+   Dunlin, play something for a minute, then close the app with the back gesture or by swiping it
+   away. Open Settings → Android Auto and car and check the line
+   **"Will resume: &lt;title&gt; — &lt;artist&gt; at 1:23, saved 2 min ago"**. If it says "Nothing stored",
+   stop here and send that fact back — the problem is before the car.
+3. **Connect the car**, USB first, then wireless.
+4. **What to look for.** Android Auto should list Dunlin, and its "Recent" row should show the
+   stored track *with its cover*. When the drive starts, playback should begin on its own: the
+   notification shows the title, artist, cover and a pause button, and the position advances.
+5. **Then read the log.** Settings → Android Auto and car → **"Why did/didn't it start?"** lists the
+   last 20 decisions with the time, who asked (`Android Auto`, `System media controls`,
+   `Bluetooth media button`, `Test resume now`), the verdict and the reason. Send those lines back.
+6. **If you can, also send** `adb logcat -s DunlinCar` from around the time you connected.
+
+**Be honest about what "it works" means here:** the fake backend produces **no sound**. The check is
+that playback *starts* — state, notification, advancing position, the right track and position — not
+that music is audible. Audio arrives with the Rust engine in phase 8.
+
+"Test resume now" in Settings runs the identical code path (service start → session restore →
+`ResumePolicy` → backend) without Android Auto, so most of a bad result can be reproduced on the
+sofa.
+
+## Sign-in
+
+One ViewModel owns the whole sign-in — `ui/login/LoginViewModel.kt` — and `ui/DunlinApp.kt` routes on
+its state: `Checking` draws the splash, `LoggedIn` draws the shell, anything else draws
+`ui/routes/LoginRoute.kt`. No screen decides for itself whether the app is signed in, and Settings gets
+the *same* instance through `DunlinNavHost`, so the account row and the route cannot disagree.
+
+Two flows, the same two the desktop has:
+
+| | |
+|---|---|
+| **Device code** (primary) | A six-character code and a page to type it on. The app polls by itself, so there is no "I did it" button; the code's countdown and the poll interval are the server's numbers, read from `Backend.deviceLoginTiming()`. Cancel stops the polling, and so does back. |
+| **Hi-res sign-in (paste a link)** (secondary) | Opens TIDAL's sign-in page, then takes the address the browser finished on. The shape is checked locally first (`ui/login/RedirectLink.kt`: an absolute URL with a `code=` parameter and no `error=`), so a wrong paste costs a sentence rather than a round trip. The text survives a rotation. |
+
+The page opens in a Custom Tab (`androidx.browser`), falling back to an `ACTION_VIEW` intent, and then
+to a message next to a copy button when the phone has no browser at all. **Your password is never typed
+into Dunlin**: the sign-in happens on TIDAL's own pages.
+
+Back from the sign-in choices exits the app. That is deliberate and it is why the login screen is *not*
+a `NavHost` destination: with no back stack there is no half-loaded shell to land on.
+
+Signing out is **Settings → Account → Sign out**, with a confirmation. It calls `Backend.logout()` and
+clears the listening state in the same action (the same thing as "Clear listening state" in
+Settings → Android Auto and car), because a stored queue must not outlive the account that filled it.
+While signed out, a resume request from the car answers **"Nothing to resume: sign in"** — in the
+notification, in the "Why did/didn't it start?" log and on the "Will it remember?" line — and takes no
+audio focus, so it cannot silence whatever else is playing.
+
+### Seeing every state without a TIDAL account (debug and staging)
+
+**Settings → Developer → Fake sign-in** scripts the Kotlin fake. Picking a scenario resets the fake's
+session immediately, so the app drops straight to the login screen and plays the script:
+
+| scenario | what it shows |
+|---|---|
+| Signed in | the default — no login screen at all, the whole app is walkable |
+| Device code succeeds | logged out → code `DUNL1N` → two pending polls → signed in (1 s interval) |
+| Slow device code | the same with a 5 s interval and six pending polls: the waiting state, properly |
+| Code expires | never approved, dies after 30 s → the `Expired` screen |
+| Sign-in fails | the second poll returns an error → `Failed` with a retry |
+| Offline | asking for a code fails outright, as it does with no connection |
+
+The fake's verification URL is `https://example.com/dunlin-fake-device-login`, deliberately not a TIDAL
+address: that button really does open a browser, and a fake sign-in must not send you to a real one.
 
 ## Navigation motion
 
@@ -88,6 +212,165 @@ Compose's own default, which is `fadeIn(tween(700))` / `fadeOut(tween(700))` —
 screen change, and the reason this phase exists. The specs are ordinary `tween`s, so Compose's
 `MotionDurationScale` still scales them by the system's animator duration scale: "remove animations"
 in Developer options or an accessibility setting turns them off without any code of ours.
+
+## The Rust core (phase 9e)
+
+The app can run on three backends. Which one it builds is `BuildConfig.BACKEND` (the Gradle property
+`-Pdunlin.backend=...`, default `fake`), and in a **debug or staging** build it can be changed at runtime in
+**Settings → Developer → Backend**. The switch takes effect the next time Dunlin starts, because the backend
+is built once per process.
+
+| id | what it is | network | sound |
+|---|---|---|---|
+| `fake` | the Kotlin fixtures of phase 9a | no | no |
+| `rustfake` | **the real FFI** over `Core::fake(seed)` — the library, JNA, the records, the error enum, the player subscription | no | no |
+| `rust` | the real wiring: sign in, browse TIDAL, play audio | yes | yes |
+
+`rustfake` exists because it separates two failures that otherwise look the same on a phone. If the app shows
+fixtures through `rustfake`, the native library loads and the whole bridge works; anything that then goes
+wrong with `rust` is login, network or audio, not the FFI.
+
+### How the Rust side gets into the APK
+
+Two Gradle tasks, both of which shell out to the **repository root** flake (this directory's flake has the
+JDK, Gradle and the Android SDK; the Rust toolchain, the NDK and `cargo-ndk` are in the root one):
+
+```sh
+./gradlew :app:buildRustLibs            # scripts/build-android-libs.sh -> target/android-libs/<abi>/libdunlin_ffi.so
+./gradlew :app:generateUniffiBindings   # scripts/gen-bindings.sh -> app/build/generated/uniffi/uniffi/dunlin_ffi/dunlin_ffi.kt
+
+# Iterating on Kotlin only: skip both cargo steps once their outputs exist on disk
+# (target/android-libs/<abi>/ and target/bindings/kotlin/). Both tasks are deliberately
+# never up-to-date - cargo is the incremental layer, not a Gradle timestamp - so skipping
+# them by hand is the only way not to pay for cargo on every unit-test run. Drop the -x
+# flags for anything that packages an APK.
+./gradlew :app:testDebugUnitTest -x buildRustLibs -x runUniffiBindgen
+./gradlew :app:lintDebug -x buildRustLibs -x runUniffiBindgen
+```
+
+Both run automatically: `preBuild` and the `jniLibs` merge depend on the first, every Kotlin compilation on
+the second. Neither output is committed — the bindings are generated from the built library's own metadata,
+so there is no second copy of the FFI surface to keep in step, and `target/android-libs` is cargo's output
+directory, pointed at directly by `android.sourceSets.main.jniLibs.srcDirs`.
+
+`debug` and `staging` carry **`arm64-v8a` only**: `libdunlin_ffi.so` is ~4 MiB per ABI on an APK that is
+otherwise ~2 MiB (staging), and every phone involved is arm64. For an emulator, add x86_64 for one build:
+
+```sh
+./gradlew :app:assembleDebug -Pdunlin.abi.x86_64
+```
+
+`release` is unfiltered and carries all three ABIs.
+
+### Check an APK really has the library in it
+
+```sh
+unzip -l app/build/outputs/apk/staging/app-staging.apk | grep '\.so$'
+#   lib/arm64-v8a/libdunlin_ffi.so      <- the Rust core
+#   lib/arm64-v8a/libjnidispatch.so     <- JNA's own native part, from the jna @aar
+```
+
+Both have to be there. `libjnidispatch.so` comes from `net.java.dev.jna:jna:<version>@aar` — the plain jar
+carries desktop natives only and fails to load on a phone, which is the classic version of this mistake.
+The generated bindings ask for the library by the name `dunlin_ffi`, i.e. `libdunlin_ffi.so`, which is what
+`cargo-ndk` writes.
+
+## Owner test stages
+
+In this order. Each stage tells you what to look at and what to send back; a stage that fails makes the
+later ones meaningless, so stop at the first failure and send that.
+
+Settings → Developer → **Diagnostics** has a **Copy diagnostics** button. Its text (which backend was asked
+for, which is live, how the library loaded, the core version, the last error, audio-sink counters) is the
+single most useful thing to paste back from any stage.
+
+```sh
+# The three logcat tags this app writes, all at once:
+adb logcat -s DunlinCore DunlinCar DunlinAudio
+# Everything from the app, when the tags are not enough:
+adb logcat --pid=$(adb shell pidof -s com.vanwaaij.dunlin.staging)
+```
+
+### Stage A — `rustfake`: the UI works through the FFI
+
+This is the one that proves the native library loads on *your* phone.
+
+1. Install the staging build and open **Settings → Developer → Backend → "Rust core, fake data"**.
+2. Force-stop Dunlin (swipe it away, or `adb shell am force-stop com.vanwaaij.dunlin.staging`) and reopen it.
+3. Look at **Settings → Developer → Diagnostics**: `backend live: rustfake` and
+   `library load: libdunlin_ffi.so loaded, fake(seed=...)`.
+
+Look for: Home fills with shelves (one of them mixes albums, playlists and artist avatars — that is the Rust
+shelf shape, and it is new); an album opens and lists tracks; search finds something; pressing play advances
+the position and the mini player follows; the queue screen lists what is coming.
+
+Send back: the copied diagnostics, and whether anything was *empty* that should not have been.
+
+If Diagnostics says `library load: FAILED`, send that line — it names the exception, and that is the whole
+answer to "which ABI/library/symbol is missing".
+
+### Stage B — `rust`: sign in with the device code
+
+The screen itself can be reviewed *before* this stage, on the Kotlin fake: Settings → Developer →
+Fake sign-in, above. Do that first — it is the only way to see the expiry, failure and offline states,
+and it costs no account.
+
+Then switch the backend to **"Rust core, real TIDAL"**, force-stop the app and reopen it. Note that
+stage B needs phase 9e's step 6 (the real wiring constructor), which is not built yet: until it is,
+`BackendChoice.Rust` falls back to the Kotlin fake and Diagnostics says so, so a sign-in against TIDAL
+cannot be run from this build.
+
+1. **Device code.** Tap **Sign in with TIDAL**. A six-character code appears with a countdown, and
+   **Open the sign-in page** should open a TIDAL page in a browser tab on top of Dunlin.
+2. Enter the code there. Come back to Dunlin **without** tapping anything: within one poll interval
+   (5 s) the screen should become the shell on its own.
+3. **Cancel and back.** Start it again, then tap Cancel — the polling must stop and the choices come
+   back. Start it again and press back instead: the same. Press back on the choices themselves: the app
+   should *close*, not show a half-drawn Home.
+4. **Rotation.** With a code on screen, turn the phone. The same code, the same countdown continuing
+   from where it was, and no second code.
+5. **Font size.** Settings → Display → Font size at the largest setting, then look at the code screen:
+   everything should still be readable and reachable by scrolling, with nothing cut off.
+6. **TalkBack**, if you are willing: the code should be read out character by character
+   ("D, U, N, L, one, N"), not as a word, and the countdown as a sentence.
+7. **Hi-res sign-in.** Sign out (Settings → Account), then take the second route: tap **Hi-res sign-in
+   (paste a link)**, sign in on the page that opens, copy the address the browser ends on and paste it
+   back with the **Paste** button.
+8. **Sign out.** Settings → Account → Sign out → confirm. You should land back on the sign-in screen,
+   and Settings → Android Auto and car should then say "Nothing to resume: sign in".
+
+Send back: at which of those eight points something looked wrong, and what it looked like instead;
+whether the browser opened on a TIDAL page or on something else; and Diagnostics after you come back to
+the app.
+
+### Stage C — browse and search real TIDAL
+
+Home, Collection (favourites, albums, artists, playlists), an album page, an artist page, a playlist, search.
+
+Look for: covers appearing; the quality pill matching what you expect from your subscription; playlists with
+no "By …" line where TIDAL has no creator name (that is correct, not a bug); the Search screen's playlist
+section being empty (the core's search does not return playlists yet).
+
+Send back: anything that is empty, slow or wrong, with the screen's name.
+
+### Stage D — play a track and hear it
+
+Press play on a track you know.
+
+Look for: sound; the position and the seek bar advancing together; seek landing where you dropped it; pause
+and resume; next and previous; the quality pill on Now Playing; the notification and the lock-screen controls
+showing the right track, artist and artwork, and their buttons working.
+
+Send back: whether there was sound at all, any gap or stutter at a track change, and the `audio sink` line
+from Diagnostics (sample rate, channels, opens, underruns).
+
+### Stage E — the car, with real audio
+
+The phase-9d checklist below, repeated on the `rust` backend: play for a minute, close the app, connect
+Android Auto, and see whether it starts on its own **and makes sound**.
+
+Send back: Settings → Android Auto and car → **"Why did/didn't it start?"** (the last 20 decisions with their
+reasons), plus `adb logcat -s DunlinCar DunlinAudio` from around the moment of connecting.
 
 ## Install and run on a phone
 
@@ -115,8 +398,9 @@ adb uninstall com.vanwaaij.dunlin
 ```
 
 What to expect: the app opens on Home with a fake catalogue of invented artists and albums. Playback is
-simulated — the position ticks and the mini player animates, but no sound is produced; there is no audio
-engine until phase 8. "Allow AI-generated tracks" in Settings is off by default; turning it on makes the
+simulated on the `fake` and `rustfake` backends — the position ticks and the mini player animates, but no
+sound is produced: there is no audio sink on those two. "Allow AI-generated tracks" in Settings is off by
+default; turning it on makes the
 AI-tagged fixture tracks playable and brings them back into the Home shelves.
 
 ## Measuring smoothness (the phone is the only measuring device)
@@ -182,8 +466,10 @@ domain/        plain Kotlin types mirroring the Rust app-core domain (no Android
 backend/       Backend.kt: the only interface the UI talks to; BackendResult; the AI filter
 backend/fake/  FakeBackend + the fixture catalogue, seeded so runs are repeatable
 backend/rust/  RustBackend stub for phase 8 (no UniFFI dependency yet)
-di/            AppContainer: manual DI, picks the backend, owns the settings store
-playback/      PlaybackService placeholder (no audio yet)
+di/            AppContainer: manual DI, picks the backend, owns the settings store; CarDeps
+car/           the one log tag (DunlinCar) and the Android Auto settings deep link
+playback/      the Media3 session: DunlinPlayer over Backend, the browse tree, audio focus
+resume/        what to resume: the durable store, the recorder, the policy and the log
 ui/theme/      the only colours, sizes, shapes and type in the app
 ui/nav/        routes and the adaptive navigation shell (bottom bar / rail)
 ui/screens/    one file per screen + one ViewModel per screen
