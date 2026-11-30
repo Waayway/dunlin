@@ -42,14 +42,21 @@ use crate::settings::Settings;
 /// - **9** — `allow_ai_tracks` exists (D4's AI filter). Additive as well, and the
 ///   default an older file gets from `Default` (`false`, AI tracks kept out of playback)
 ///   is the behaviour the owner asked for, so there is no `upgrade_8_to_9` either.
-/// - **10** — today: `loudness_leveling` and `loudness_target` exist (EBU R128 leveling
+/// - **10** — `loudness_leveling` and `loudness_target` exist (EBU R128 leveling
 ///   of tracks TIDAL has no ReplayGain tag for, [`app_core::LoudnessTarget`]). Additive
 ///   once more: an older file gets `false` and -14 LUFS from `Default`, i.e. leveling
 ///   off, which is the only safe upgrade — the measurements it needs do not exist yet on
 ///   an older install, and switching it on behind the user's back would change how a
 ///   library already tuned with ReplayGain and a pre-amp sounds. So there is no
 ///   `upgrade_9_to_10`, only the version bump.
-pub const CURRENT_VERSION: u32 = 10;
+/// - **11** — today: `equalizer` exists, the ten-band equalizer's chosen preset together
+///   with the curve drawn by hand ([`app_core::EqualizerSettings`]). Additive once more,
+///   and the default an older file gets from `Default` is Flat — which the engine
+///   bypasses bit for bit, so an upgraded install sounds exactly as it did before. Flat
+///   is also the only answer available: no earlier version stored a curve, so there is
+///   nothing to convert and inventing one would re-voice someone's whole library. Hence
+///   no `upgrade_10_to_11`, only the version bump.
+pub const CURRENT_VERSION: u32 = 11;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -444,12 +451,65 @@ mod tests {
         assert_eq!(settings.replay_gain, ReplayGainMode::Track);
     }
 
-    /// The last three steps walked together, because they were written on separate
-    /// branches and met here: a v7 file has to pick up *every* new default, a v8 file all
-    /// but the crossfade it chose, a v9 file only the loudness pair, and a v10 file
-    /// nothing — and none of the four may lose a field the file did store.
+    /// v11 added `equalizer`. Every older file has to land on Flat: nothing before it
+    /// stored a curve, Flat is what the engine bypasses bit for bit, and any other answer
+    /// would re-voice a library because its owner installed an update.
     #[test]
-    fn the_v7_to_v10_ladder_fills_in_each_new_field_and_loses_nothing() {
+    fn a_file_from_before_the_equalizer_is_flat() {
+        for text in [
+            r#"{"version": 10, "loudness_leveling": true}"#,
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            r#"{"version": 1, "replay_gain": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert_eq!(
+                settings.equalizer,
+                app_core::EqualizerSettings::FLAT,
+                "{text}"
+            );
+            assert!(settings.equalizer.is_flat(), "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v11_file_keeps_the_preset_and_the_curve_it_stored() {
+        let settings = parse(
+            r#"{
+                "version": 11,
+                "equalizer": {"preset": "custom", "custom": [6, 5, 3, 1, 0, 0, 0, 0, -2, -3]}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(settings.equalizer.preset, app_core::EqPreset::Custom);
+        assert_eq!(settings.equalizer.bands().gain_db(0), 6.0);
+        assert_eq!(settings.equalizer.bands().gain_db(9), -3.0);
+        assert!(!settings.equalizer.is_flat());
+
+        // A named preset is kept as the preset, with the drawn curve underneath it.
+        let named = parse(
+            r#"{
+                "version": 11,
+                "equalizer": {"preset": "rock", "custom": [6, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(named.equalizer.preset, app_core::EqPreset::Rock);
+        assert_eq!(
+            named.equalizer.bands(),
+            app_core::EqPreset::Rock.gains().unwrap()
+        );
+        assert_eq!(named.equalizer.custom.gain_db(0), 6.0);
+    }
+
+    /// The last four steps walked together, because they were written on separate
+    /// branches and met here: a v7 file has to pick up *every* new default, a v8 file all
+    /// but the crossfade it chose, a v9 file the loudness pair and the equalizer, a v10
+    /// file only the equalizer, and a v11 file nothing — and none of the five may lose a
+    /// field the file did store.
+    #[test]
+    fn the_v7_to_v11_ladder_fills_in_each_new_field_and_loses_nothing() {
         // Everything older than v8 knows about, so "nothing lost" is a real claim.
         let kept = r#"
             "quality": "lossless",
@@ -483,17 +543,26 @@ mod tests {
             r#", "crossfade_secs": 6, "allow_ai_tracks": true,
                "loudness_leveling": true, "loudness_target": -18"#,
         );
+        let v11 = at(
+            11,
+            r#", "crossfade_secs": 6, "allow_ai_tracks": true,
+               "loudness_leveling": true, "loudness_target": -18,
+               "equalizer": {"preset": "custom", "custom": [4,3,0,0,0,0,0,0,0,-2]}"#,
+        );
 
         // The new field of each step, defaulted for the versions that predate it.
         assert_eq!(v7.crossfade_secs, app_core::CrossfadeSecs::OFF);
         assert!(!v7.allow_ai_tracks);
         assert!(!v7.loudness_leveling);
+        assert!(v7.equalizer.is_flat());
         assert_eq!(v8.crossfade_secs, app_core::CrossfadeSecs::new(6));
         assert!(!v8.allow_ai_tracks);
         assert!(!v8.loudness_leveling);
+        assert!(v8.equalizer.is_flat());
         assert_eq!(v9.crossfade_secs, app_core::CrossfadeSecs::new(6));
         assert!(v9.allow_ai_tracks);
         assert!(!v9.loudness_leveling);
+        assert!(v9.equalizer.is_flat());
         assert_eq!(
             v9.loudness_target,
             app_core::LoudnessTarget::DEFAULT,
@@ -503,9 +572,18 @@ mod tests {
         assert!(v10.allow_ai_tracks);
         assert!(v10.loudness_leveling);
         assert_eq!(v10.loudness_target, app_core::LoudnessTarget::new(-18));
+        assert_eq!(
+            v10.equalizer,
+            app_core::EqualizerSettings::FLAT,
+            "a file from before the equalizer plays flat"
+        );
+        assert_eq!(v11.loudness_target, app_core::LoudnessTarget::new(-18));
+        assert_eq!(v11.equalizer.preset, app_core::EqPreset::Custom);
+        assert_eq!(v11.equalizer.bands().gain_db(0), 4.0);
+        assert_eq!(v11.equalizer.bands().gain_db(9), -2.0);
 
-        // …and every older field survives all four steps unchanged.
-        for (version, settings) in [(7, &v7), (8, &v8), (9, &v9), (10, &v10)] {
+        // …and every older field survives all five steps unchanged.
+        for (version, settings) in [(7, &v7), (8, &v8), (9, &v9), (10, &v10), (11, &v11)] {
             let at = |what: &str| format!("v{version} lost {what}");
             assert_eq!(settings.version, CURRENT_VERSION, "{}", at("its version"));
             assert_eq!(

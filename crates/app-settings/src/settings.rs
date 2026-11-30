@@ -1,6 +1,6 @@
 use app_core::{
-    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, LoudnessTarget,
-    OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
+    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, EqualizerSettings,
+    LoudnessTarget, OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
 };
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,13 @@ pub struct Settings {
     /// How long one track overlaps the next. `0` keeps every boundary gapless, which is
     /// what a fresh install does.
     pub crossfade_secs: CrossfadeSecs,
+    /// The ten-band equalizer: the chosen preset plus the curve drawn by hand. Flat out of
+    /// the box, which the engine passes through bit for bit.
+    ///
+    /// Written here between the normalisation fields above and the volume below because
+    /// that is the order the engine applies them in: ReplayGain/leveling, then the
+    /// equalizer (with its automatic headroom), then the volume slider.
+    pub equalizer: EqualizerSettings,
     /// The volume **slider position** (`0.0..=1.0`), not a gain and not a percentage:
     /// the slider is a dB curve (`app_core::volume`), and persisting the position is
     /// what keeps the saved setting meaningful if that curve is ever retuned. 0 is mute.
@@ -111,6 +118,7 @@ impl Default for Settings {
             loudness_leveling: false,
             loudness_target: LoudnessTarget::DEFAULT,
             crossfade_secs: CrossfadeSecs::OFF,
+            equalizer: EqualizerSettings::FLAT,
             volume: app_core::volume::DEFAULT_POSITION,
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
@@ -140,6 +148,9 @@ impl Settings {
         // Same story: the file holds the bare number, so the type's range is re-applied
         // here as well as in `LoudnessTarget::new`.
         self.loudness_target = self.loudness_target.clamped();
+        // And again: the file holds ten bare numbers, so a hand-edited +40 dB band is
+        // pulled back into range here rather than only in `EqBandGains::new`.
+        self.equalizer = self.equalizer.clamped();
         // A NaN volume is the one field where "clamp to the safe end" is wrong: silence
         // on startup reads as "the app is broken". A hand-edited 400 % is still clamped
         // down to unity, though — nothing may amplify.
@@ -267,6 +278,12 @@ mod tests {
         );
         assert_eq!(settings.loudness_target, LoudnessTarget::DEFAULT);
         assert_eq!(settings.loudness_target.lufs(), -14.0);
+        assert_eq!(
+            settings.equalizer,
+            EqualizerSettings::FLAT,
+            "a fresh install plays flat, with the equalizer bypassed"
+        );
+        assert!(settings.equalizer.is_flat());
         // Position 0.7 on the dB curve: -18 dB, the fresh-install volume.
         assert_eq!(settings.volume, 0.7);
         assert_eq!(app_core::volume_label(settings.volume), "-18 dB");
@@ -385,6 +402,48 @@ mod tests {
         assert_eq!(
             hand_edited.sanitized().loudness_target,
             LoudnessTarget::new(LoudnessTarget::MIN_LUFS)
+        );
+    }
+
+    #[test]
+    fn an_equalizer_curve_round_trips_and_a_hand_edited_one_is_clamped() {
+        let settings = Settings {
+            equalizer: EqualizerSettings::FLAT.stepped(0, 6).stepped(9, -4),
+            ..Settings::default()
+        };
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert!(text.contains("\"preset\": \"custom\""), "{text}");
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+        assert_eq!(settings.equalizer.bands().gain_db(0), 6.0);
+
+        let hand_edited: Settings = serde_json::from_str(
+            r#"{"equalizer": {"preset": "custom", "custom": [99,0,0,0,0,0,0,0,0,0]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            hand_edited.sanitized().equalizer.bands().gain_db(0),
+            app_core::EqBandGains::MAX_DB as f32
+        );
+    }
+
+    /// Picking a preset must not throw the drawn curve away: the file keeps both, which is
+    /// what makes Flat an A/B switch rather than a reset.
+    #[test]
+    fn a_preset_and_the_drawn_curve_are_both_persisted() {
+        let settings = Settings {
+            equalizer: EqualizerSettings::FLAT
+                .stepped(3, 5)
+                .with_preset(app_core::EqPreset::Vocal),
+            ..Settings::default()
+        };
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        let reloaded: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(reloaded.equalizer.preset, app_core::EqPreset::Vocal);
+        assert_eq!(reloaded.equalizer.custom.gain_db(3), 5.0);
+        assert_eq!(
+            reloaded.equalizer.bands(),
+            app_core::EqPreset::Vocal.gains().unwrap(),
+            "the preset is what plays"
         );
     }
 
