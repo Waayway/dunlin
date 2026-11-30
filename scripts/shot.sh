@@ -102,6 +102,12 @@
 #                 leveling is on.".
 #   settings-loudness-on  the same two rows after turning leveling on and clicking the
 #                 target's "+" twice: -12 LUFS, with the description naming the target.
+#   settings-equalizer  the settings page scrolled to the Equalizer section with the
+#                 preset row on Flat and all ten bands at 0 dB: the bypassed state a
+#                 fresh install plays.
+#   settings-equalizer-rock  the same section after clicking the "Rock" preset: the ten
+#                 band readouts show that curve, with the preset description changing
+#                 from the bypass wording to the headroom one.
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
 #                 integration reports chosen by --fake-integration-state.
@@ -175,13 +181,14 @@ case "$page" in
     history | activity | blocked | \
     history-top | settings | settings-bottom | settings-crossfade | settings-crossfade-on | \
     settings-loudness | settings-loudness-on | \
+    settings-equalizer | settings-equalizer-rock | \
     integrations | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -854,6 +861,34 @@ case "$page" in
       DISPLAY="$display" xdotool mousemove --sync 423 483 click 1
       sleep 1
     done
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer)
+    # The Equalizer section as a fresh install has it: the preset row on Flat and all ten
+    # bands reading 0 dB. The pointer parks in the right-hand margin so no row shows a
+    # hover state. Pair with --height 900: the card is eleven rows tall and the last band
+    # sits under the player bar in an 800px window.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  settings-equalizer-rock)
+    # As settings-equalizer, then the "Rock" preset clicked: the ten readouts show that
+    # curve and the description changes from the bypass wording to the headroom one.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 595 141 click 1
+    sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
     ;;
