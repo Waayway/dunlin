@@ -55,7 +55,7 @@ impl PcmSinkCallback for CountingSink {
         0
     }
 
-    fn close(&self) {
+    fn release(&self) {
         self.calls.fetch_add(1, Ordering::Relaxed);
     }
 }

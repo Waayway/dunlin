@@ -31,7 +31,7 @@ use thiserror::Error;
 #[uniffi::export(with_foreign)]
 pub trait PcmSinkCallback: Send + Sync {
     /// Opens (or reopens) the output at this format. Called before the first `write` of a
-    /// track, and again — always after a [`PcmSinkCallback::close`] — when the next
+    /// track, and again — always after a [`PcmSinkCallback::release`] — when the next
     /// track's sample rate or channel count differs.
     fn open(&self, sample_rate: u32, channels: u16) -> Result<(), SinkError>;
 
@@ -53,8 +53,16 @@ pub trait PcmSinkCallback: Send + Sync {
 
     /// Stops the output and releases the device. Called at the end of a track with
     /// nothing queued behind it, and before a reopen at a different format. Must be
-    /// idempotent: the engine may close a sink it never opened.
-    fn close(&self);
+    /// idempotent: the engine may release a sink it never opened.
+    ///
+    /// Named `release`, not `close`, for one hard reason: UniFFI gives every
+    /// foreign-trait implementation a generated `close()` of its own (the handle
+    /// cleanup it inherits from `AutoCloseable`), so a trait method called `close`
+    /// makes the generated Kotlin fail to compile with "conflicting overloads" —
+    /// `scripts/check-kotlin-bindings.sh` caught exactly that. It happens to be the
+    /// better name anyway: `AudioTrack`'s own teardown call is `release()`. It maps to
+    /// `AudioSink::close`.
+    fn release(&self);
 }
 
 /// Why a [`PcmSinkCallback`] call failed.

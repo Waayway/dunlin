@@ -201,7 +201,7 @@ mod tests {
             0
         }
 
-        fn close(&self) {}
+        fn release(&self) {}
     }
 
     fn core_with_sink(
@@ -305,7 +305,7 @@ mod tests {
                 5
             }
 
-            fn close(&self) {}
+            fn release(&self) {}
         }
 
         let dir = tempfile::tempdir().expect("a temp dir");

@@ -1,4 +1,4 @@
-//! A foreign [`PcmSinkCallback`] as the engine's own [`AudioSink`].
+//! | `close(&mut self)` | `release()` | infallible and idempotent on both sides. Renamed because UniFFI generates a `close()` of its own on every foreign-trait implementation and the Kotlin would not compile; `release()` is `AudioTrack`-s own word for it. |A foreign [`PcmSinkCallback`] as the engine's own [`AudioSink`].
 //!
 //! The mapping, method by method. `audio_engine::AudioSink` is the left column and it is
 //! the one that cannot change: the engine's writer loop, its position reporting and its
@@ -128,7 +128,7 @@ impl AudioSink for ForeignPcmSink {
     }
 
     fn close(&mut self) {
-        self.callback.close();
+        self.callback.release();
     }
 }
 
@@ -202,7 +202,7 @@ mod tests {
             17
         }
 
-        fn close(&self) {
+        fn release(&self) {
             self.closes.fetch_add(1, Ordering::Relaxed);
         }
     }

@@ -27,6 +27,7 @@ mod records;
 mod runtime;
 mod secrets;
 mod sink_callback;
+mod sink_self_test;
 mod sink_stats;
 
 pub use callbacks::{PlayerListener, SubscriptionHandle};
@@ -35,6 +36,7 @@ pub use error::DunlinError;
 pub use real_config::{CoreConfig, CoreInfo};
 pub use secrets::SecretStoreCallback;
 pub use sink_callback::{PcmSinkCallback, SinkError};
+pub use sink_self_test::check_pcm_sink;
 pub use sink_stats::SinkStats;
 
 uniffi::setup_scaffolding!();
