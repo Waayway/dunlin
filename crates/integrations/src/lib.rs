@@ -8,6 +8,7 @@
 //! A missing service (no D-Bus session bus, no Discord, no network, no token) is never a
 //! panic: `start` returns a handle whose parts log at warn/debug and retry with backoff.
 
+pub mod awake;
 mod backoff;
 mod error;
 mod handle;

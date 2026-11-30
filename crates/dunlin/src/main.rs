@@ -1,6 +1,7 @@
 mod art_urls;
 mod integrations_control;
 mod integrations_runtime;
+mod keep_awake_runtime;
 mod secret_store;
 mod tokio_bridge;
 mod window_control;
@@ -16,6 +17,7 @@ use clap::Parser;
 use gpui::{App, AppContext, Focusable, TitlebarOptions, WindowOptions, px, size};
 use integrations_control::AppIntegrationsControl;
 use integrations_runtime::IntegrationsRuntime;
+use keep_awake_runtime::KeepAwakeRuntime;
 use tokio_bridge::TokioRuntimeBridge;
 
 /// `dunlin --fake` (default for screenshots) runs entirely on in-memory fakes: no
@@ -477,10 +479,19 @@ fn main() {
             if let Some(control) = control {
                 services.integrations = control;
             }
+            // The idle inhibitor is a system service like the integrations are, and it is
+            // off for the same `--fake` reason: a screenshot run must touch nothing.
+            let mut keep_awake = if cli.fake && !cli.fake_integrations {
+                KeepAwakeRuntime::off()
+            } else {
+                KeepAwakeRuntime::start(Arc::clone(&services.player), &settings_hub)
+            };
             // Joins every integration thread before the process goes away, so a scrobble
-            // worker gets to finish writing its queue and the bus name is released.
+            // worker gets to finish writing its queue, the bus name is released and a held
+            // inhibitor is given back rather than leaking until logind notices the exit.
             cx.on_app_quit(move |_cx| {
                 integrations.shutdown();
+                keep_awake.shutdown();
                 std::future::ready(())
             })
             .detach();
