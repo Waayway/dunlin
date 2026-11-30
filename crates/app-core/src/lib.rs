@@ -42,6 +42,7 @@ mod repeat_mode;
 mod replay_gain_mode;
 mod services;
 mod session;
+mod shuffle_mode;
 mod stream;
 mod stream_resolver;
 #[cfg(test)]
@@ -96,6 +97,7 @@ pub use repeat_mode::RepeatMode;
 pub use replay_gain_mode::{PRE_AMP_MAX_DB, PRE_AMP_MIN_DB, ReplayGainMode, clamp_pre_amp_db};
 pub use services::Services;
 pub use session::Session;
+pub use shuffle_mode::ShuffleMode;
 pub use stream::{ReplayGainTags, ResolvedStream, StreamInfo, StreamSource};
 pub use stream_resolver::StreamResolver;
 pub use top_period::TopPeriod;
