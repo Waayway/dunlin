@@ -22,6 +22,7 @@ mod player_watch;
 mod playlist_edit;
 pub mod queue_action;
 mod queue_persist;
+mod radio_action;
 mod settings_action;
 mod settings_watch;
 mod sleep_state;

@@ -36,6 +36,27 @@ impl AppShell {
             ),
         )];
 
+        let allow_ai = settings.allow_ai_tracks;
+        rows.push(setting_row(
+            theme,
+            "Allow AI-generated tracks",
+            Some(
+                "Off by default: tracks TIDAL labels as wholly AI-generated are kept out \
+                 of radio stations and anything else Dunlin queues for you. Search still \
+                 finds them, with their AI badge, so an exact title always comes up. \
+                 Untagged AI tracks cannot be recognised by anyone."
+                    .into(),
+            ),
+            toggle_row(
+                theme,
+                "allow-ai-tracks",
+                allow_ai,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.allow_ai_tracks = !allow_ai, cx);
+                }),
+            ),
+        ));
+
         if settings.blocked_artists.is_empty() && settings.blocked_tracks.is_empty() {
             rows.push(setting_row(
                 theme,

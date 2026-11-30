@@ -82,7 +82,20 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let count = self.services.player.state().remaining_count();
+        let state = self.services.player.state();
+        let count = state.remaining_count();
+        // Only with something in the queue to seed from: a radio built from nothing
+        // would be TIDAL's charts, not this queue's station.
+        let radio = state.current_track().is_some().then(|| {
+            self.queue_button(
+                theme,
+                "queue-start-radio",
+                "Start radio",
+                QueueButtonAction::StartRadio,
+                cx,
+            )
+            .into_any_element()
+        });
         let body = self.queue_contents(theme, window, cx);
 
         div()
@@ -102,8 +115,16 @@ impl AppShell {
                     .child(div().text_color(theme.text).child("Queue"))
                     .child(
                         div()
-                            .text_color(theme.text_muted)
-                            .child(format!("{count} tracks")),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap)
+                            .child(
+                                div()
+                                    .text_color(theme.text_muted)
+                                    .child(format!("{count} tracks")),
+                            )
+                            .children(radio),
                     ),
             )
             .child(div().flex_1().min_h(gpui::px(0.0)).child(body))
@@ -401,6 +422,7 @@ impl AppShell {
                     QueueButtonAction::Context(action) => this.dispatch_queue_action(action, cx),
                     QueueButtonAction::User(action) => this.dispatch_user_queue_action(action, cx),
                     QueueButtonAction::Player(action) => this.dispatch_player_action(action, cx),
+                    QueueButtonAction::StartRadio => this.start_radio(cx),
                 }
             }))
             .child(label)
@@ -449,12 +471,15 @@ fn heading_row(
 }
 
 /// Lets `queue_button` take either section's action type — or a player-bar action, for
-/// the reshuffle button, which is a transport mode change rather than a queue edit —
-/// without three near-identical methods.
+/// the reshuffle button, which is a transport mode change rather than a queue edit, or
+/// "Start radio", which is neither — without four near-identical methods.
+#[derive(Clone, Copy)]
 enum QueueButtonAction {
     Context(QueueAction),
     User(UserQueueAction),
     Player(PlayerBarAction),
+    /// Extend the queue with a station seeded from it (`radio_action`).
+    StartRadio,
 }
 
 impl From<QueueAction> for QueueButtonAction {
