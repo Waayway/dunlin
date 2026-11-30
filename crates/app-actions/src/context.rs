@@ -2,6 +2,8 @@ use app_catalog::{TrackListKind, TrackSort};
 use app_core::{CrossfadeSecs, EqPreset, PlaybackSpeed, RepeatMode, ShuffleMode};
 use app_settings::ThemeChoice;
 
+use crate::keymap::Keymap;
+
 /// A snapshot of everything the registry's predicates and argument lists read.
 ///
 /// Built by the shell once per palette render (or once per keystroke) and handed in by
@@ -34,6 +36,10 @@ pub struct ActionContext {
     pub equalizer_preset: EqPreset,
     pub theme: ThemeChoice,
     pub allow_ai_tracks: bool,
+    /// Which key runs what, the user's own rebindings included. Here rather than read
+    /// from the registry directly, so a palette row and the keyboard page cannot disagree
+    /// about what a shortcut is: both read the context they were handed.
+    pub keys: Keymap,
 }
 
 impl Default for ActionContext {
@@ -54,6 +60,7 @@ impl Default for ActionContext {
             equalizer_preset: EqPreset::Flat,
             theme: ThemeChoice::System,
             allow_ai_tracks: false,
+            keys: Keymap::defaults(),
         }
     }
 }

@@ -25,21 +25,27 @@ mod action;
 mod action_arg;
 mod action_group;
 mod action_id;
+mod conflict;
 mod context;
 mod entry;
 pub mod fuzzy;
 mod invocation;
+mod keymap;
 mod registry;
+pub mod reserved;
 
 pub use action::AppAction;
 pub use action_arg::{ActionArg, ArgumentChoice, ArgumentKind};
 pub use action_group::ActionGroup;
 pub use action_id::ActionId;
+pub use conflict::Conflict;
 pub use context::ActionContext;
 pub use entry::{ActionEntry, entries};
 pub use fuzzy::{Candidate, Ranked, fuzzy_score, rank};
 pub use invocation::Invocation;
+pub use keymap::Keymap;
 pub use registry::{all, find, for_shortcut, shortcuts};
+pub use reserved::{RESERVED, ReservedChord};
 // Re-exported so a shell needs one import for "an action and the keys that run it". The
 // chord vocabulary itself lives in `app-keys`, below the settings file (which stores the
 // user's own chords) and so below this crate.

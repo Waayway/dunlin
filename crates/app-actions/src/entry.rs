@@ -18,8 +18,9 @@ pub struct ActionEntry {
     pub label: String,
     pub group: ActionGroup,
     pub keywords: &'static [&'static str],
-    /// The shortcut hint, on the row that runs the action with no argument — a choice
-    /// row never shows one, because the binding runs the action, not that choice.
+    /// The shortcut hint as the user's own keymap has it, on the row that runs the action
+    /// with no argument — a choice row never shows one, because the binding runs the
+    /// action, not that choice.
     pub shortcut: Option<Shortcut>,
     /// Whether this is the choice already in force (a tick in the row).
     pub checked: bool,
@@ -46,7 +47,9 @@ pub fn entries(context: &ActionContext) -> Vec<ActionEntry> {
                 label: action.label.to_string(),
                 group: action.group,
                 keywords: action.keywords,
-                shortcut: action.shortcut,
+                // The user's chord, not the registry's default: the palette shows what
+                // actually works today (`ActionContext::keys`).
+                shortcut: context.keys.shortcut(action.id),
                 checked: false,
                 enabled,
             });
@@ -95,6 +98,34 @@ mod tests {
                 .filter(|row| row.id() == ActionId::PlayPause)
                 .count(),
             1
+        );
+    }
+
+    /// What the brief calls "the palette shows the user's chord": the hint on a row is
+    /// whatever the keymap says today, not the registry's default.
+    #[test]
+    fn a_rebound_action_shows_the_users_own_chord() {
+        let mut keys = crate::Keymap::defaults();
+        keys.rebind(ActionId::PlayPause, app_keys::Shortcut::primary("space"));
+        keys.unbind(ActionId::GoLyrics);
+        let rows = entries(&ActionContext {
+            keys,
+            ..ActionContext::default()
+        });
+        let hint = |id: ActionId| {
+            rows.iter()
+                .find(|row| row.id() == id)
+                .and_then(|row| row.shortcut)
+                .map(|chord| chord.label())
+        };
+        assert_eq!(
+            hint(ActionId::PlayPause),
+            Some(app_keys::Shortcut::primary("space").label().to_string())
+        );
+        assert_eq!(hint(ActionId::GoLyrics), None, "a cleared chord shows none");
+        assert!(
+            hint(ActionId::GoQueue).is_some(),
+            "an action the user left alone keeps its default hint"
         );
     }
 
