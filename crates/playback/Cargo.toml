@@ -17,3 +17,4 @@ tracing = "0.1"
 
 [dev-dependencies]
 app-fakes = { path = "../app-fakes" }
+app-loudness = { path = "../app-loudness" }

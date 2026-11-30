@@ -1,4 +1,5 @@
 use super::command::TrackMeta;
+use crate::loudness::LoudnessMeasurement;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,14 @@ pub enum EngineEvent {
     TrackStarted {
         hint: TrackMeta,
     },
+    /// A track the engine was asked to measure reached its end, and this is what it
+    /// measured. Emitted immediately before that track's `TrackEnded`, so a caller that
+    /// keys a cache by "the track that is playing" is still looking at the right one.
+    ///
+    /// Only ever emitted for a track played through to its end: a `Load`, `Stop` or seek
+    /// throws the half-finished measurement away rather than reporting the loudness of
+    /// the part that happened to play.
+    LoudnessMeasured(LoudnessMeasurement),
     Error(String),
     FormatChanged {
         sample_rate: u32,

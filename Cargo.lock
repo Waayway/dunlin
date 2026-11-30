@@ -332,6 +332,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-loudness"
+version = "0.0.0"
+dependencies = [
+ "app-core",
+ "directories",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "app-queue"
 version = "0.0.0"
 dependencies = [
@@ -1850,6 +1863,7 @@ dependencies = [
  "app-fakes",
  "app-history",
  "app-images",
+ "app-loudness",
  "app-settings",
  "app-store",
  "app-ui",
@@ -5952,6 +5966,7 @@ version = "0.0.0"
 dependencies = [
  "app-core",
  "app-fakes",
+ "app-loudness",
  "app-queue",
  "audio-engine",
  "pollster 0.4.0",

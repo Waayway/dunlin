@@ -91,7 +91,7 @@ fn silence_and_a_too_short_fragment_measure_nothing() {
     brief.push(&sine(0.5, 997.0, 2, 0.2));
     assert_eq!(brief.measurement(), None);
 
-    let mut nothing = LoudnessMeter::new(RATE, 2);
+    let nothing = LoudnessMeter::new(RATE, 2);
     assert_eq!(nothing.measurement(), None);
 }
 

@@ -1,4 +1,6 @@
-use crate::{CoreError, CrossfadeSecs, OutputRatePolicy, QualityPreference, ReplayGainMode};
+use crate::{
+    CoreError, CrossfadeSecs, LoudnessTarget, OutputRatePolicy, QualityPreference, ReplayGainMode,
+};
 
 /// The settings a running player applies live, split out of [`crate::Player`] so the
 /// settings page can hold just this (and so a view that only changes settings cannot
@@ -22,6 +24,14 @@ pub trait PlayerSettings: Send + Sync {
     /// `pre_amp_db` is ignored when `mode` is [`ReplayGainMode::Off`]. Applies to the
     /// next track; the gain of the one already decoding is fixed when it was loaded.
     fn set_replay_gain(&self, mode: ReplayGainMode, pre_amp_db: f32) -> Result<(), CoreError>;
+
+    /// Loudness leveling: pull tracks the catalog has no ReplayGain tag for towards
+    /// `target`, measuring each of them the first time it plays through. Tags stay first
+    /// choice, so a tagged track is unaffected either way. Applies to the next track;
+    /// the one already decoding keeps the scale it was loaded with, same as
+    /// [`PlayerSettings::set_replay_gain`].
+    fn set_loudness_leveling(&self, enabled: bool, target: LoudnessTarget)
+    -> Result<(), CoreError>;
 
     /// How long the next track overlaps the one playing.
     /// [`CrossfadeSecs::OFF`] keeps every boundary gapless. Applies from the next track

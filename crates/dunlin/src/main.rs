@@ -181,6 +181,9 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         handle.clone(),
         bridge.handle(),
     ));
+    // Measured loudness from earlier runs, so a track the user has heard before is
+    // levelled from its first second rather than from its second play.
+    let loudness_cache = app_loudness::real_cache("com", "dunlin", "dunlin");
     // The saved settings are applied as the player is built rather than pushed in
     // afterwards, so the very first track resolves at the user's quality and on the
     // user's device instead of briefly at the defaults.
@@ -193,6 +196,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         reporter,
         bridge.clone(),
         settings.quality,
+        loudness_cache.clone(),
         settings.output_rate_policy,
     ));
     if let Some(device) = settings.output_device.clone() {

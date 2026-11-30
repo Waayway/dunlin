@@ -29,7 +29,7 @@ fn play_pair(
         Command::Load {
             source: Box::new(FileSource::open(path_a).unwrap()),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -44,7 +44,7 @@ fn play_pair(
                 title: Some("b".to_string()),
                 duration_hint: None,
             },
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);
@@ -225,7 +225,7 @@ fn a_rate_change_at_the_boundary_falls_back_to_the_gapless_switch() {
         Command::Load {
             source: Box::new(FileSource::open(&path_a).unwrap()),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -237,7 +237,7 @@ fn a_rate_change_at_the_boundary_falls_back_to_the_gapless_switch() {
         Command::QueueNext {
             source: Box::new(FileSource::open(&path_b).unwrap()),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);
@@ -278,7 +278,7 @@ fn with_nothing_queued_a_track_ends_on_its_own_rather_than_fading_into_silence()
         Command::Load {
             source: Box::new(FileSource::open(&path).unwrap()),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);

@@ -6,6 +6,7 @@ use super::event::{EngineEvent, PlaybackState};
 use super::gain::{FadeGoal, GainRamp};
 use super::output_rate::OutputRatePolicy;
 use crate::decoder::{Decoder, TrackFormat};
+use crate::loudness::{LevelingSettings, LoudnessMeter};
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
 use crate::source::TimeSeekSource;
@@ -21,7 +22,10 @@ const WRITE_RETRY_DELAY: Duration = Duration::from_millis(2);
 struct QueuedTrack {
     decoder: Decoder,
     resampler: Option<Resampler>,
-    replaygain_scale: f32,
+    track_scale: f32,
+    /// Whether this track still has to be measured while it plays — decided when it was
+    /// queued, from the same (tags, cached measurement) pair the scale came from.
+    measure: bool,
     format: TrackFormat,
     hint: TrackMeta,
     time_seek: Option<Arc<dyn TimeSeekSource>>,
@@ -45,9 +49,19 @@ struct Worker<F> {
     /// The overlap in progress, if any — the *previous* track fading out under the one
     /// that is now playing. See [`Crossfade`].
     fade: Option<Crossfade>,
-    replaygain_scale: f32,
+    /// The one normalisation multiplier for the track being decoded: its ReplayGain tag
+    /// if it had a usable one, otherwise what a previous play measured, otherwise 1.0.
+    /// See [`crate::loudness::track_scale`].
+    track_scale: f32,
     /// The live ReplayGain tuning, changed by `Command::SetReplayGain`.
     replaygain: crate::replaygain::ReplayGainSettings,
+    /// The live loudness-leveling tuning, changed by `Command::SetLoudness`.
+    leveling: LevelingSettings,
+    /// Whether the track being decoded is being measured as it plays.
+    measure: bool,
+    /// That track's meter, built on the first buffer that reaches the sink (which is
+    /// where the rate and channel count the samples arrive at are known).
+    meter: Option<LoudnessMeter>,
     policy: OutputRatePolicy,
     output_rate: u32,
     output_channels: u16,
@@ -92,8 +106,11 @@ pub(super) fn run<F>(
         fade_goal: FadeGoal::None,
         crossfade: Duration::ZERO,
         fade: None,
-        replaygain_scale: 1.0,
+        track_scale: 1.0,
         replaygain: crate::replaygain::ReplayGainSettings::default(),
+        leveling: LevelingSettings::default(),
+        measure: false,
+        meter: None,
         policy,
         output_rate: 0,
         output_channels: 0,
@@ -232,11 +249,15 @@ where
         let (Some(next), Some(decoder)) = (self.next.take(), self.decoder.take()) else {
             return;
         };
-        let tail = Tail::new(decoder, self.resampler.take(), self.replaygain_scale);
+        let tail = Tail::new(decoder, self.resampler.take(), self.track_scale);
         self.fade = Some(Crossfade::new(overlap.min(remaining), tail));
         // The same pair of events a gapless boundary emits, in the same order: as far as
         // everything above the engine is concerned the next track starts here, which is
-        // exactly what a crossfade means.
+        // exactly what a crossfade means. The outgoing track is therefore measured up to
+        // here rather than through its own tail: the seconds it spends fading out under
+        // the incoming track are a small part of a gated measurement, and not worth a
+        // second meter inside `Tail`.
+        self.emit_measurement();
         self.emit(EngineEvent::TrackEnded);
         self.start_track(next);
     }
@@ -270,6 +291,10 @@ where
                 _ => {}
             }
         }
+        // After the resampler flush above, so the meter has seen every sample the sink
+        // did, and before `TrackEnded`, so a caller keying a cache by "the track that is
+        // playing" is still looking at the track this measurement belongs to.
+        self.emit_measurement();
         // A track that ends while it is still fading in was shorter than the overlap it
         // was given (a 5-second interlude under a 12-second crossfade, say). The outgoing
         // track's remaining audio is dropped rather than left mixing under a third track.
@@ -338,7 +363,11 @@ where
         // one's elapsed time (and, across a rate change, scaled by the wrong
         // rate).
         self.frames_written = 0;
-        self.replaygain_scale = next.replaygain_scale;
+        self.track_scale = next.track_scale;
+        // The meter belongs to the track, not to the sink: a fresh one per track, built
+        // when its first buffer arrives.
+        self.measure = next.measure;
+        self.meter = None;
         self.duration_hint = next.hint.duration_hint;
         self.emit(EngineEvent::TrackStarted { hint: next.hint });
         // `state` stays `Playing`: no stop/restart, no silence inserted.
@@ -362,9 +391,13 @@ where
         if buffer.samples.is_empty() {
             return;
         }
-        // During an overlap the mix applies *both* tracks' ReplayGain scales itself, so
-        // the master ramp below must not apply this track's a second time.
-        let scale = self.replaygain_scale;
+        // Measured before anything is applied to it — the point is to measure the track
+        // as mastered — and before the mix below, which would otherwise fold the
+        // outgoing track of an overlap into the incoming one's measurement.
+        self.measure_buffer(&buffer);
+        // During an overlap the mix applies *both* tracks' normalisation scales itself,
+        // so the master ramp below must not apply this track's a second time.
+        let scale = self.track_scale;
         let mut extra_scale = scale;
         if let Some(fade) = self.fade.as_mut() {
             let finished = fade.mix(&mut buffer.samples, buffer.channels, scale);
@@ -386,6 +419,41 @@ where
         self.write_to_sink(&buffer.samples, buffer.channels);
         self.settle_fade();
         self.maybe_emit_position();
+    }
+
+    /// Feeds the meter, building it on the first buffer of a track — and rebuilding it if
+    /// the format changes mid-track, which would otherwise weight the rest of the track
+    /// with filter coefficients derived for the wrong sample rate.
+    fn measure_buffer(&mut self, buffer: &crate::decoder::AudioBuffer) {
+        if !self.measure {
+            return;
+        }
+        let fits = self
+            .meter
+            .as_ref()
+            .is_some_and(|meter| meter.fits(buffer.sample_rate, buffer.channels));
+        if !fits {
+            self.meter = Some(LoudnessMeter::new(buffer.sample_rate, buffer.channels));
+        }
+        if let Some(meter) = self.meter.as_mut() {
+            meter.push(&buffer.samples);
+        }
+    }
+
+    /// Reports what the track that just ended measured, if it was being measured at all
+    /// and there was enough of it to gate. Takes the meter either way, so a measurement
+    /// is never reported twice or carried into the next track.
+    pub(super) fn emit_measurement(&mut self) {
+        if let Some(measurement) = self.meter.take().and_then(|meter| meter.measurement()) {
+            self.emit(EngineEvent::LoudnessMeasured(measurement));
+        }
+    }
+
+    /// Gives up on measuring the current track, without reporting anything: what played
+    /// is no longer the whole track in order, so its integrated loudness would be wrong.
+    pub(super) fn abandon_measurement(&mut self) {
+        self.meter = None;
+        self.measure = false;
     }
 
     fn write_to_sink(&mut self, samples: &[f32], channels: u16) {

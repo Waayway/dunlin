@@ -4,8 +4,8 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CrossfadeSecs, PlayReporter, PlaybackStatus, StreamInfo,
-    StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, PlayReporter, PlaybackStatus,
+    StreamInfo, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 
@@ -26,6 +26,9 @@ pub(crate) struct Deps {
     /// Read on every position tick: a crossfade has to be prefetched earlier than a
     /// gapless boundary does. See [`crate::crossfade_cell::CrossfadeCell`].
     pub(crate) crossfade: Arc<crate::crossfade_cell::CrossfadeCell>,
+    /// Read on every resolve (what a previous play measured) and written when the engine
+    /// reports a measurement, which is the only place in the app that writes it.
+    pub(crate) loudness: Arc<dyn LoudnessCache>,
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -73,6 +76,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                                 &hub,
                                 &sender,
                                 deps.resolver.as_ref(),
+                                deps.loudness.as_ref(),
                                 deps.preference.get(),
                                 next_track,
                             )
@@ -120,6 +124,15 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 start_new_listen_tracker(inner);
                 recompute_stream_info(inner);
             });
+        }
+        // The engine emits this just before the `TrackEnded` of the track it measured, so
+        // the queue has not moved on yet and `current()` is still that track.
+        EngineEvent::LoudnessMeasured(measured) => {
+            let track = hub.mutate(|inner| inner.queue.current().map(|track| track.id.clone()));
+            if let Some(track) = track {
+                deps.loudness
+                    .store(&track, crate::source_factory::to_core_loudness(measured));
+            }
         }
         EngineEvent::Error(message) => {
             let to_load = hub.mutate(|inner| {
@@ -259,6 +272,7 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
                 &hub,
                 &sender,
                 deps.resolver.as_ref(),
+                deps.loudness.as_ref(),
                 deps.preference.get(),
                 track,
             )

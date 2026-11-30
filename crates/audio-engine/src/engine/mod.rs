@@ -3,11 +3,13 @@ mod crossfade;
 mod event;
 mod gain;
 mod output_rate;
+mod track_gain;
 mod worker;
 
 pub use command::{Command, TrackMeta};
 pub use event::{EngineEvent, PlaybackState};
 pub use output_rate::OutputRatePolicy;
+pub use track_gain::TrackGain;
 
 use crate::sink::AudioSink;
 use std::sync::mpsc::{self, Receiver, Sender};

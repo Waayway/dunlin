@@ -1,4 +1,6 @@
 use app_core::{CoreError, DashSegments, DashStream, ReplayGainTags, StreamSource};
+use audio_engine::engine::TrackGain;
+use audio_engine::loudness::LoudnessMeasurement;
 use audio_engine::replaygain::ReplayGainInfo;
 use audio_engine::source::{
     AudioSource, DashSegments as EngineSegments, DashSource, DashStream as EngineDash, FileSource,
@@ -62,6 +64,19 @@ pub(crate) fn to_engine_dash(stream: &DashStream) -> EngineDash {
     }
 }
 
+/// Everything the engine needs to know about one track's level: the tags the resolver
+/// found, plus whatever a previous play of it measured (`None` until the loudness cache
+/// is asked, which is `load`'s job).
+pub(crate) fn to_track_gain(
+    resolved: &app_core::ResolvedStream,
+    measured: Option<app_core::TrackLoudness>,
+) -> TrackGain {
+    TrackGain {
+        tags: resolved.replay_gain.map(to_engine_gain),
+        measured: measured.map(to_engine_loudness),
+    }
+}
+
 /// `app-core`'s wire-agnostic ReplayGain tags -> the engine's own gain/peak type.
 pub(crate) fn to_engine_gain(tags: ReplayGainTags) -> ReplayGainInfo {
     ReplayGainInfo {
@@ -69,6 +84,23 @@ pub(crate) fn to_engine_gain(tags: ReplayGainTags) -> ReplayGainInfo {
         track_peak: tags.track_peak,
         album_gain_db: tags.album_gain_db,
         album_peak: tags.album_peak,
+    }
+}
+
+/// `app-core`'s stored measurement -> the engine's own. Same split and same reason as
+/// [`to_engine_gain`].
+pub(crate) fn to_engine_loudness(loudness: app_core::TrackLoudness) -> LoudnessMeasurement {
+    LoudnessMeasurement {
+        integrated_lufs: loudness.integrated_lufs,
+        peak: loudness.peak,
+    }
+}
+
+/// The way back: what the engine measured, in the form the cache stores.
+pub(crate) fn to_core_loudness(measured: LoudnessMeasurement) -> app_core::TrackLoudness {
+    app_core::TrackLoudness {
+        integrated_lufs: measured.integrated_lufs,
+        peak: measured.peak,
     }
 }
 
@@ -131,6 +163,42 @@ mod tests {
             to_engine_dash(&stream).segments,
             EngineSegments::Urls(vec!["https://cdn.example/a.m4s".to_string()])
         );
+    }
+
+    #[test]
+    fn a_measurement_maps_both_ways_without_losing_anything() {
+        let stored = app_core::TrackLoudness::new(-9.03, 0.5);
+        let engine = to_engine_loudness(stored);
+        assert_eq!(engine.integrated_lufs, -9.03);
+        assert_eq!(engine.peak, 0.5);
+        assert_eq!(to_core_loudness(engine), stored);
+    }
+
+    #[test]
+    fn a_track_gain_carries_the_tags_and_the_measurement_together() {
+        let resolved = app_core::ResolvedStream {
+            source: StreamSource::Url("file:///tone.flac".to_string()),
+            quality: app_core::Quality::Lossless,
+            codec: "flac".to_string(),
+            sample_rate: Some(44_100),
+            bit_depth: Some(16),
+            replay_gain: Some(ReplayGainTags {
+                track_gain_db: Some(-4.59),
+                track_peak: Some(0.94),
+                album_gain_db: None,
+                album_peak: None,
+            }),
+        };
+        let gain = to_track_gain(&resolved, Some(app_core::TrackLoudness::new(-9.0, 0.5)));
+        assert_eq!(gain.tags.and_then(|tags| tags.track_gain_db), Some(-4.59));
+        assert_eq!(gain.measured.map(|m| m.integrated_lufs), Some(-9.0));
+
+        // An untagged track with nothing measured is the engine's "know nothing" case.
+        let bare = app_core::ResolvedStream {
+            replay_gain: None,
+            ..resolved
+        };
+        assert_eq!(to_track_gain(&bare, None), TrackGain::default());
     }
 
     #[test]

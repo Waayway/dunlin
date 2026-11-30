@@ -5,11 +5,13 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, OutputRatePolicy, PlayContext,
-    PlayReporter, PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference,
-    RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, LoudnessCache, LoudnessTarget,
+    OutputRatePolicy, PlayContext, PlayReporter, PlaybackStatus, Player, PlayerSettings,
+    PlayerState, QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track,
+    TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
+use audio_engine::loudness::LevelingSettings;
 use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 
@@ -43,6 +45,9 @@ pub struct EnginePlayer {
     resolver: Arc<dyn StreamResolver>,
     reporter: Arc<dyn PlayReporter>,
     preference: Arc<QualityCell>,
+    /// Measured loudness, remembered between plays. Shared with the event thread, which
+    /// is what fills it; this struct's own `Player` methods read it on every resolve.
+    loudness: Arc<dyn LoudnessCache>,
     /// Shared with the event thread, which has to prefetch early enough for the engine to
     /// have something to fade into.
     crossfade: Arc<CrossfadeCell>,
@@ -57,6 +62,7 @@ impl EnginePlayer {
         reporter: Arc<dyn PlayReporter>,
         background: Arc<dyn BackgroundRuntime>,
         preference: QualityPreference,
+        loudness: Arc<dyn LoudnessCache>,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -67,6 +73,7 @@ impl EnginePlayer {
             reporter,
             background,
             preference,
+            loudness,
             OutputRatePolicy::default(),
         )
     }
@@ -82,6 +89,7 @@ impl EnginePlayer {
         reporter: Arc<dyn PlayReporter>,
         background: Arc<dyn BackgroundRuntime>,
         preference: QualityPreference,
+        loudness: Arc<dyn LoudnessCache>,
         policy: OutputRatePolicy,
     ) -> Self
     where
@@ -107,6 +115,7 @@ impl EnginePlayer {
             background,
             preference: preference.clone(),
             crossfade: crossfade.clone(),
+            loudness: loudness.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -123,6 +132,7 @@ impl EnginePlayer {
             resolver,
             reporter,
             preference,
+            loudness,
             crossfade,
             shutdown,
             events_thread: Some(events_thread),
@@ -141,6 +151,7 @@ impl EnginePlayer {
             hub: &self.hub,
             sender: &self.command_sender,
             resolver: self.resolver.as_ref(),
+            loudness: self.loudness.as_ref(),
             reporter: self.reporter.as_ref(),
             preference: self.preference.get(),
         }
@@ -184,6 +195,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
+                        self.loudness.as_ref(),
                         self.preference.get(),
                         track,
                     )
@@ -216,6 +228,7 @@ impl Player for EnginePlayer {
                     &self.hub,
                     &self.command_sender,
                     self.resolver.as_ref(),
+                    self.loudness.as_ref(),
                     self.preference.get(),
                     track,
                 )
@@ -278,6 +291,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
+                        self.loudness.as_ref(),
                         self.preference.get(),
                         track,
                     )
@@ -314,6 +328,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
+                        self.loudness.as_ref(),
                         self.preference.get(),
                         track,
                     )
@@ -428,6 +443,17 @@ impl PlayerSettings for EnginePlayer {
         }))
     }
 
+    fn set_loudness_leveling(
+        &self,
+        enabled: bool,
+        target: LoudnessTarget,
+    ) -> Result<(), CoreError> {
+        self.send(Command::SetLoudness(LevelingSettings {
+            enabled,
+            target_lufs: target.lufs(),
+        }))
+    }
+
     fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError> {
         // Two readers, both needed: the engine (which does the overlap) and the event
         // thread's prefetch (which has to hand the engine the next track before the
@@ -466,7 +492,7 @@ mod tests {
         AlbumId, ArtistId, PlaybackStatus, Quality, ResolvedStream, StreamSource, TrackId,
     };
     use audio_engine::error::SinkError;
-    use audio_engine::sink::WavSink;
+    use audio_engine::sink::{NullSink, WavSink};
 
     use super::*;
 
@@ -686,6 +712,24 @@ mod tests {
             Arc::new(app_fakes::NoopPlayReporter),
             Arc::new(app_fakes::ImmediateRuntime),
             QualityPreference::Max,
+            Arc::new(app_core::NoLoudnessCache),
+        )
+    }
+
+    /// As `player_with`, but with a loudness cache the test can look into — the only
+    /// place in the app that ever writes one is the event thread this player starts.
+    fn player_with_cache(
+        sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+        resolver: FixtureResolver,
+        loudness: Arc<dyn app_core::LoudnessCache>,
+    ) -> EnginePlayer {
+        EnginePlayer::new(
+            sink_factory,
+            Arc::new(resolver),
+            Arc::new(app_fakes::NoopPlayReporter),
+            Arc::new(app_fakes::ImmediateRuntime),
+            QualityPreference::Max,
+            loudness,
         )
     }
 
@@ -700,6 +744,7 @@ mod tests {
             Arc::new(app_fakes::NoopPlayReporter),
             Arc::new(app_fakes::ImmediateRuntime),
             QualityPreference::Max,
+            Arc::new(app_core::NoLoudnessCache),
             policy,
         )
     }
@@ -773,6 +818,85 @@ mod tests {
         });
         assert_eq!(state.status, PlaybackStatus::Playing);
         assert_eq!(state.queue_index, Some(0));
+
+        cleanup(&dir);
+    }
+
+    /// The whole loudness round trip through the real player: leveling on, an untagged
+    /// track plays to its end, and what the engine measured lands in the cache under
+    /// that track's id — which is what makes the *next* play of it a levelled one.
+    #[test]
+    fn a_track_played_to_its_end_is_measured_into_the_loudness_cache() {
+        let dir = fixture_dir("loudness-measured");
+        let path = dir.join("a.wav");
+        // The fixture is a mono 440 Hz sine at 0.3 peak. Mean square 0.045, so
+        // -0.691 + 10·log10(0.045) = -14.16 LUFS, plus the K-weighting's gain at 440 Hz
+        // (about +0.01 dB — the curve's +0.69 dB only applies at 1 kHz, which is what
+        // the -0.691 offset is calibrated against).
+        write_fixture(&path, 2.0, 440.0);
+
+        let cache = Arc::new(app_loudness::MemoryCache::new());
+        let player = player_with_cache(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+            cache.clone(),
+        );
+        player
+            .set_loudness_leveling(true, app_core::LoudnessTarget::DEFAULT)
+            .unwrap();
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+
+        let track_id = TrackId::new("t1");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while cache.get(&track_id).is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let measured = cache
+            .get(&track_id)
+            .expect("the track should have been measured as it played");
+        assert!(
+            (measured.integrated_lufs + 14.15).abs() < 0.2,
+            "measured {} LUFS",
+            measured.integrated_lufs
+        );
+        assert!((measured.peak - 0.3).abs() < 0.01, "peak {}", measured.peak);
+
+        cleanup(&dir);
+    }
+
+    /// Nothing is measured while leveling is off, so the cache of someone who never turns
+    /// the feature on stays empty.
+    #[test]
+    fn nothing_is_measured_while_leveling_is_off() {
+        let dir = fixture_dir("loudness-off");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 1.0, 440.0);
+
+        let cache = Arc::new(app_loudness::MemoryCache::new());
+        let player = player_with_cache(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+            cache.clone(),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 1)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(5), |state| {
+            state.status == PlaybackStatus::Stopped && state.position.as_secs() > 0
+        });
+        assert!(cache.is_empty(), "nothing should have been measured");
 
         cleanup(&dir);
     }

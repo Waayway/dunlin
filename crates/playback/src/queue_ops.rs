@@ -1,8 +1,8 @@
 use std::sync::mpsc::Sender;
 
 use app_core::{
-    CoreError, PlayReporter, PlayerState, QualityPreference, RepeatMode, ShuffleMode,
-    StreamResolver, Track,
+    CoreError, LoudnessCache, PlayReporter, PlayerState, QualityPreference, RepeatMode,
+    ShuffleMode, StreamResolver, Track,
 };
 use audio_engine::engine::Command;
 
@@ -18,6 +18,7 @@ pub(crate) struct Ops<'a> {
     pub(crate) hub: &'a StateHub,
     pub(crate) sender: &'a Sender<Command>,
     pub(crate) resolver: &'a dyn StreamResolver,
+    pub(crate) loudness: &'a dyn LoudnessCache,
     pub(crate) reporter: &'a dyn PlayReporter,
     pub(crate) preference: QualityPreference,
 }
@@ -165,9 +166,15 @@ impl Ops<'_> {
         });
 
         if let Some(track) = restale
-            && let Err(err) =
-                resolve_and_queue_next(self.hub, self.sender, self.resolver, self.preference, track)
-                    .await
+            && let Err(err) = resolve_and_queue_next(
+                self.hub,
+                self.sender,
+                self.resolver,
+                self.loudness,
+                self.preference,
+                track,
+            )
+            .await
         {
             // Same fallback as a first prefetch failing: the current track plays on,
             // and `TrackEnded` loads the next one the non-gapless way.
@@ -189,7 +196,15 @@ impl Ops<'_> {
     }
 
     async fn load(&self, track: Track) -> Result<(), CoreError> {
-        resolve_and_load(self.hub, self.sender, self.resolver, self.preference, track).await
+        resolve_and_load(
+            self.hub,
+            self.sender,
+            self.resolver,
+            self.loudness,
+            self.preference,
+            track,
+        )
+        .await
     }
 
     fn send(&self, command: Command) -> Result<(), CoreError> {

@@ -2,6 +2,7 @@ mod basic;
 mod crossfade;
 mod dash;
 mod gapless;
+mod loudness;
 mod transport;
 
 use super::*;

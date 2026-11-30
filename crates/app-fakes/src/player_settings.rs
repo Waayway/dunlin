@@ -1,8 +1,8 @@
 use std::sync::Mutex;
 
 use app_core::{
-    AudioDevices, CoreError, CrossfadeSecs, OutputRatePolicy, PlayerSettings, QualityPreference,
-    ReplayGainMode,
+    AudioDevices, CoreError, CrossfadeSecs, LoudnessTarget, OutputRatePolicy, PlayerSettings,
+    QualityPreference, ReplayGainMode,
 };
 
 /// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
@@ -14,6 +14,9 @@ pub struct AppliedSettings {
     pub rate_policy: OutputRatePolicy,
     pub replay_gain: (ReplayGainMode, f32),
     pub crossfade: CrossfadeSecs,
+    /// Whether leveling is on, and the target it aims at — kept even while it is off, so
+    /// a test can see that moving the target reached the player.
+    pub loudness_leveling: (bool, LoudnessTarget),
 }
 
 impl Default for AppliedSettings {
@@ -24,6 +27,7 @@ impl Default for AppliedSettings {
             rate_policy: OutputRatePolicy::default(),
             replay_gain: (ReplayGainMode::default(), 0.0),
             crossfade: CrossfadeSecs::OFF,
+            loudness_leveling: (false, LoudnessTarget::DEFAULT),
         }
     }
 }
@@ -69,6 +73,15 @@ impl PlayerSettings for FakePlayerSettings {
 
     fn set_replay_gain(&self, mode: ReplayGainMode, pre_amp_db: f32) -> Result<(), CoreError> {
         self.lock().replay_gain = (mode, pre_amp_db);
+        Ok(())
+    }
+
+    fn set_loudness_leveling(
+        &self,
+        enabled: bool,
+        target: LoudnessTarget,
+    ) -> Result<(), CoreError> {
+        self.lock().loudness_leveling = (enabled, target);
         Ok(())
     }
 
@@ -133,6 +146,9 @@ mod tests {
             .set_replay_gain(ReplayGainMode::Album, -3.0)
             .unwrap();
         settings.set_crossfade(CrossfadeSecs::new(6)).unwrap();
+        settings
+            .set_loudness_leveling(true, LoudnessTarget::new(-18))
+            .unwrap();
 
         assert_eq!(
             settings.applied(),
@@ -142,6 +158,7 @@ mod tests {
                 rate_policy: OutputRatePolicy::Fixed(48_000),
                 replay_gain: (ReplayGainMode::Album, -3.0),
                 crossfade: CrossfadeSecs::new(6),
+                loudness_leveling: (true, LoudnessTarget::new(-18)),
             }
         );
     }

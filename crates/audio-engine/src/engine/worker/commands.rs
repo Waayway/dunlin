@@ -3,8 +3,9 @@ use crate::decoder::Decoder;
 use crate::engine::command::{Command, TrackMeta};
 use crate::engine::event::{EngineEvent, PlaybackState};
 use crate::engine::gain::{FadeGoal, GainRamp};
+use crate::engine::track_gain::TrackGain;
 use crate::error::AudioError;
-use crate::replaygain::{self, ReplayGainInfo};
+use crate::loudness;
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
 use crate::source::{AudioSource, TimeSeekSource};
@@ -26,6 +27,7 @@ where
             Command::SetVolume(volume) => self.set_volume(volume),
             Command::SetDevice(name) => self.set_device(name),
             Command::SetReplayGain(settings) => self.replaygain = settings,
+            Command::SetLoudness(settings) => self.leveling = settings,
             Command::SetOutputRatePolicy(policy) => self.policy = policy,
             Command::SetCrossfade(length) => {
                 self.crossfade = length.min(crate::engine::crossfade::MAX_CROSSFADE)
@@ -33,12 +35,7 @@ where
         }
     }
 
-    fn load(
-        &mut self,
-        source: Box<dyn AudioSource>,
-        hint: TrackMeta,
-        gain: Option<ReplayGainInfo>,
-    ) {
+    fn load(&mut self, source: Box<dyn AudioSource>, hint: TrackMeta, gain: TrackGain) {
         self.decoder = None;
         self.resampler = None;
         self.next = None;
@@ -63,9 +60,11 @@ where
             }
         };
         let format = decoder.format();
-        self.replaygain_scale = gain
-            .map(|g| replaygain::linear_scale(&g, &self.replaygain))
-            .unwrap_or(1.0);
+        self.track_scale = self.scale_for(&gain);
+        // A `Load` replaces whatever was being measured; nothing is reported for the
+        // track it interrupted (see `EngineEvent::LoudnessMeasured`).
+        self.meter = None;
+        self.measure = self.should_measure(&gain);
 
         let output_rate = self.policy.output_rate_for(format.sample_rate);
         self.sink.close();
@@ -99,12 +98,7 @@ where
     /// Pre-opens the next track now (so a bad URL/corrupt file surfaces as
     /// an `Error` immediately, not as a surprise at the track boundary)
     /// without disturbing what is currently playing.
-    fn queue_next(
-        &mut self,
-        source: Box<dyn AudioSource>,
-        hint: TrackMeta,
-        gain: Option<ReplayGainInfo>,
-    ) {
+    fn queue_next(&mut self, source: Box<dyn AudioSource>, hint: TrackMeta, gain: TrackGain) {
         if self.decoder.is_none() {
             self.emit(EngineEvent::Error(
                 "cannot queue without a track already loaded".to_string(),
@@ -123,19 +117,42 @@ where
             }
         };
         let format = decoder.format();
-        let replaygain_scale = gain
-            .map(|g| replaygain::linear_scale(&g, &self.replaygain))
-            .unwrap_or(1.0);
+        let track_scale = self.scale_for(&gain);
+        let measure = self.should_measure(&gain);
         let resampler = self.resampler_for(format);
         self.next = Some(QueuedTrack {
             decoder,
             resampler,
-            replaygain_scale,
+            track_scale,
+            measure,
             format,
             hint,
             time_seek,
             byte_seekable,
         });
+    }
+
+    /// The normalisation multiplier for a track: its tag if one applies, otherwise what
+    /// a previous play of it measured, otherwise none at all. Fixed here, when the track
+    /// is loaded or queued — which is why `SetReplayGain`/`SetLoudness` only take effect
+    /// from the next track on.
+    fn scale_for(&self, gain: &TrackGain) -> f32 {
+        loudness::track_scale(
+            gain.tags.as_ref(),
+            gain.measured.as_ref(),
+            &self.replaygain,
+            &self.leveling,
+        )
+    }
+
+    /// Whether this track has to be measured while it plays.
+    fn should_measure(&self, gain: &TrackGain) -> bool {
+        loudness::needs_measuring(
+            gain.tags.as_ref(),
+            gain.measured.as_ref(),
+            &self.replaygain,
+            &self.leveling,
+        )
     }
 
     fn play(&mut self) {
@@ -171,6 +188,9 @@ where
         self.time_seek = None;
         self.byte_seekable = false;
         self.source_format = None;
+        // Stopping is not "the track ended": nothing is reported for a track the user
+        // walked away from half way through.
+        self.abandon_measurement();
         self.sink.close();
         if self.state != PlaybackState::Stopped {
             self.state = PlaybackState::Stopped;
@@ -202,6 +222,10 @@ where
         // the one the user has just left behind, so it stops rather than fading on over a
         // position it has nothing to do with.
         self.fade = None;
+        // A seeked play is not the whole track in order, so what the meter has is no
+        // longer this track's integrated loudness. It will be measured the next time it
+        // is played from the start.
+        self.abandon_measurement();
         if self.decoder.is_some() {
             let result = if self.byte_seekable {
                 self.seek_by_bytes(position)
