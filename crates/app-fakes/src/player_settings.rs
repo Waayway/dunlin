@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 
 use app_core::{
-    AudioDevices, CoreError, OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
+    AudioDevices, CoreError, CrossfadeSecs, OutputRatePolicy, PlayerSettings, QualityPreference,
+    ReplayGainMode,
 };
 
 /// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
@@ -12,6 +13,7 @@ pub struct AppliedSettings {
     pub device: Option<String>,
     pub rate_policy: OutputRatePolicy,
     pub replay_gain: (ReplayGainMode, f32),
+    pub crossfade: CrossfadeSecs,
 }
 
 impl Default for AppliedSettings {
@@ -21,6 +23,7 @@ impl Default for AppliedSettings {
             device: None,
             rate_policy: OutputRatePolicy::default(),
             replay_gain: (ReplayGainMode::default(), 0.0),
+            crossfade: CrossfadeSecs::OFF,
         }
     }
 }
@@ -66,6 +69,11 @@ impl PlayerSettings for FakePlayerSettings {
 
     fn set_replay_gain(&self, mode: ReplayGainMode, pre_amp_db: f32) -> Result<(), CoreError> {
         self.lock().replay_gain = (mode, pre_amp_db);
+        Ok(())
+    }
+
+    fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError> {
+        self.lock().crossfade = crossfade;
         Ok(())
     }
 }
@@ -124,6 +132,7 @@ mod tests {
         settings
             .set_replay_gain(ReplayGainMode::Album, -3.0)
             .unwrap();
+        settings.set_crossfade(CrossfadeSecs::new(6)).unwrap();
 
         assert_eq!(
             settings.applied(),
@@ -132,6 +141,7 @@ mod tests {
                 device: Some("Topping E30 (USB DAC)".to_string()),
                 rate_policy: OutputRatePolicy::Fixed(48_000),
                 replay_gain: (ReplayGainMode::Album, -3.0),
+                crossfade: CrossfadeSecs::new(6),
             }
         );
     }

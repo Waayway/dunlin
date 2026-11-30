@@ -1,6 +1,7 @@
 mod commands;
 
 use super::command::{Command, TrackMeta};
+use super::crossfade::{Crossfade, Tail};
 use super::event::{EngineEvent, PlaybackState};
 use super::gain::{FadeGoal, GainRamp};
 use super::output_rate::OutputRatePolicy;
@@ -38,6 +39,12 @@ struct Worker<F> {
     volume: f32,
     gain: GainRamp,
     fade_goal: FadeGoal,
+    /// How long the next track should overlap this one, from `Command::SetCrossfade`.
+    /// Zero (the default) is the gapless boundary this engine has always had.
+    crossfade: Duration,
+    /// The overlap in progress, if any — the *previous* track fading out under the one
+    /// that is now playing. See [`Crossfade`].
+    fade: Option<Crossfade>,
     replaygain_scale: f32,
     /// The live ReplayGain tuning, changed by `Command::SetReplayGain`.
     replaygain: crate::replaygain::ReplayGainSettings,
@@ -48,6 +55,10 @@ struct Worker<F> {
     /// badge wants — not the same thing as the sink's rate under
     /// `OutputRatePolicy::Fixed`.
     source_format: Option<TrackFormat>,
+    /// The current track's length as the caller's `TrackMeta` gave it, used to find the
+    /// crossfade's starting point when the container itself does not say how long the
+    /// track is (a DASH stream whose init segment carries no frame count).
+    duration_hint: Option<Duration>,
     /// Time seeking for the current track, when its source offers it (DASH).
     time_seek: Option<Arc<dyn TimeSeekSource>>,
     /// Whether the current track's source can be seeked by byte offset.
@@ -79,12 +90,15 @@ pub(super) fn run<F>(
         volume: 1.0,
         gain: GainRamp::new(),
         fade_goal: FadeGoal::None,
+        crossfade: Duration::ZERO,
+        fade: None,
         replaygain_scale: 1.0,
         replaygain: crate::replaygain::ReplayGainSettings::default(),
         policy,
         output_rate: 0,
         output_channels: 0,
         source_format: None,
+        duration_hint: None,
         time_seek: None,
         byte_seekable: false,
         discard_frames: 0,
@@ -146,6 +160,7 @@ where
     }
 
     fn step(&mut self) {
+        self.maybe_start_crossfade();
         let Some(decoder) = &mut self.decoder else {
             return;
         };
@@ -186,6 +201,67 @@ where
         Some(buffer)
     }
 
+    /// Starts the overlap with the pre-opened `QueueNext` track when the current track is
+    /// within `crossfade` of its end — see [`Crossfade`] for why the incoming track takes
+    /// over as "the track playing" right here rather than at the boundary.
+    ///
+    /// Three things make it keep today's gapless behaviour instead: no crossfade
+    /// configured, nothing queued to fade into, or a queued track whose rate/channels
+    /// would need the sink reopened (which no overlap can survive, since both tracks have
+    /// to go through one open device).
+    fn maybe_start_crossfade(&mut self) {
+        if self.crossfade.is_zero() || self.fade.is_some() || self.decoder.is_none() {
+            return;
+        }
+        let Some(overlap) = self.crossfade_frames() else {
+            return;
+        };
+        let Some(remaining) = self.remaining_frames() else {
+            return;
+        };
+        if remaining == 0 || remaining > overlap {
+            return;
+        }
+        let sink_fits = self.next.as_ref().is_some_and(|next| {
+            self.policy.output_rate_for(next.format.sample_rate) == self.output_rate
+                && next.format.channels == self.output_channels
+        });
+        if !sink_fits {
+            return;
+        }
+        let (Some(next), Some(decoder)) = (self.next.take(), self.decoder.take()) else {
+            return;
+        };
+        let tail = Tail::new(decoder, self.resampler.take(), self.replaygain_scale);
+        self.fade = Some(Crossfade::new(overlap.min(remaining), tail));
+        // The same pair of events a gapless boundary emits, in the same order: as far as
+        // everything above the engine is concerned the next track starts here, which is
+        // exactly what a crossfade means.
+        self.emit(EngineEvent::TrackEnded);
+        self.start_track(next);
+    }
+
+    /// The configured overlap in output frames, or `None` before the sink's rate is known.
+    fn crossfade_frames(&self) -> Option<u64> {
+        if self.output_rate == 0 {
+            return None;
+        }
+        let seconds = self.crossfade.min(crate::engine::crossfade::MAX_CROSSFADE);
+        Some((seconds.as_secs_f64() * self.output_rate as f64) as u64)
+    }
+
+    /// How much of the current track is still to be written, in output frames, from the
+    /// container's own length (or the caller's hint when the container has none). `None`
+    /// when neither knows, which is what makes an endless stream simply never crossfade.
+    fn remaining_frames(&self) -> Option<u64> {
+        let duration = self
+            .source_format
+            .and_then(|format| format.duration)
+            .or(self.duration_hint)?;
+        let total = (duration.as_secs_f64() * self.output_rate as f64) as u64;
+        Some(total.saturating_sub(self.frames_written))
+    }
+
     fn finish_track(&mut self) {
         if let Some(resampler) = &mut self.resampler {
             match resampler.flush() {
@@ -194,6 +270,10 @@ where
                 _ => {}
             }
         }
+        // A track that ends while it is still fading in was shorter than the overlap it
+        // was given (a 5-second interlude under a 12-second crossfade, say). The outgoing
+        // track's remaining audio is dropped rather than left mixing under a third track.
+        self.fade = None;
         let Some(next) = self.next.take() else {
             self.decoder = None;
             self.sink.close();
@@ -229,6 +309,14 @@ where
             self.output_rate = target_rate;
             self.output_channels = next.format.channels;
         }
+        self.start_track(next);
+    }
+
+    /// Makes a pre-opened `QueueNext` track the one being decoded, and announces it. The
+    /// sink is left exactly as it is: both callers have already made sure it fits (the
+    /// gapless path by reopening it, the crossfade path by declining to start an overlap
+    /// that would need a reopen).
+    fn start_track(&mut self, next: QueuedTrack) {
         // Reported per *track*, not per sink open: under
         // `OutputRatePolicy::Fixed` a 44.1 -> 96 kHz boundary never reopens
         // the sink, but the quality badge still has to change.
@@ -251,6 +339,7 @@ where
         // rate).
         self.frames_written = 0;
         self.replaygain_scale = next.replaygain_scale;
+        self.duration_hint = next.hint.duration_hint;
         self.emit(EngineEvent::TrackStarted { hint: next.hint });
         // `state` stays `Playing`: no stop/restart, no silence inserted.
     }
@@ -273,11 +362,26 @@ where
         if buffer.samples.is_empty() {
             return;
         }
+        // During an overlap the mix applies *both* tracks' ReplayGain scales itself, so
+        // the master ramp below must not apply this track's a second time.
+        let scale = self.replaygain_scale;
+        let mut extra_scale = scale;
+        if let Some(fade) = self.fade.as_mut() {
+            let finished = fade.mix(&mut buffer.samples, buffer.channels, scale);
+            let tail_error = fade.take_error();
+            if finished {
+                self.fade = None;
+            }
+            if let Some(message) = tail_error {
+                self.emit(EngineEvent::Error(message));
+            }
+            extra_scale = 1.0;
+        }
         self.gain.apply(
             &mut buffer.samples,
             buffer.channels,
             buffer.sample_rate,
-            self.replaygain_scale,
+            extra_scale,
         );
         self.write_to_sink(&buffer.samples, buffer.channels);
         self.settle_fade();

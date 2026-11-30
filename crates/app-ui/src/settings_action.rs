@@ -41,6 +41,7 @@ impl AppShell {
             player.set_output_device(settings.output_device.clone()),
             player.set_output_rate_policy(settings.output_rate_policy),
             player.set_replay_gain(settings.replay_gain, settings.effective_pre_amp_db()),
+            player.set_crossfade(settings.crossfade_secs),
             self.services
                 .images
                 .set_cache_limit_bytes(settings.image_cache_bytes()),

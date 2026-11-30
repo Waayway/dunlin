@@ -36,10 +36,13 @@ use crate::settings::Settings;
 ///   `keep_awake` exist (the block list and the two playback opinions that go with it).
 ///   Again purely additive — an older file gets two empty lists, `prefer_clean: false`
 ///   and `keep_awake: true` from `Default` — so there is no `upgrade_6_to_7`.
-/// - **8** — today: `allow_ai_tracks` exists (D4's AI filter). Additive as well, and the
+/// - **8** — `crossfade_secs` exists, the overlap between two tracks in whole
+///   seconds ([`app_core::CrossfadeSecs`]). Additive again: an older file gets `0`, i.e.
+///   the gapless boundary it already had, so there is no `upgrade_7_to_8`.
+/// - **9** — today: `allow_ai_tracks` exists (D4's AI filter). Additive as well, and the
 ///   default an older file gets from `Default` (`false`, AI tracks kept out of playback)
-///   is the behaviour the owner asked for, so there is no `upgrade_7_to_8` either.
-pub const CURRENT_VERSION: u32 = 8;
+///   is the behaviour the owner asked for, so there is no `upgrade_8_to_9` either.
+pub const CURRENT_VERSION: u32 = 9;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -345,6 +348,181 @@ mod tests {
                 .blocked
                 .blocks_artist(&app_core::ArtistId::new("artist-1"))
         );
+    }
+
+    /// v8 added `crossfade_secs`. Every older file has to land on "off": the boundary
+    /// those versions actually played was gapless, and turning a crossfade on behind the
+    /// user's back would change how their library sounds.
+    #[test]
+    fn a_file_from_before_the_crossfade_is_still_gapless() {
+        for text in [
+            r#"{"version": 7, "keep_awake": false}"#,
+            r#"{"version": 4, "quality": "high"}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert_eq!(
+                settings.crossfade_secs,
+                app_core::CrossfadeSecs::OFF,
+                "{text}"
+            );
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v8_file_keeps_the_crossfade_it_stored_and_clamps_an_impossible_one() {
+        let settings = parse(r#"{"version": 8, "crossfade_secs": 9}"#).unwrap();
+        assert_eq!(settings.crossfade_secs.secs(), 9);
+        let clamped = parse(r#"{"version": 8, "crossfade_secs": 120}"#).unwrap();
+        assert_eq!(
+            clamped.crossfade_secs.secs(),
+            app_core::CrossfadeSecs::MAX_SECS
+        );
+    }
+
+    /// v9 added `allow_ai_tracks`. Every older file has to land on "AI tracks do not
+    /// play" (D4): it is the answer the owner asked for out of the box, and the one a
+    /// fresh install gets, so an upgrade must not silently start playing them.
+    #[test]
+    fn a_file_from_before_the_ai_filter_keeps_ai_tracks_out_of_playback() {
+        for text in [
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            r#"{"version": 7, "prefer_clean": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(!settings.allow_ai_tracks, "{text}");
+            assert!(!settings.catalog_filter().allow_ai, "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v9_file_keeps_the_ai_answer_it_stored() {
+        let settings = parse(r#"{"version": 9, "allow_ai_tracks": true}"#).unwrap();
+        assert!(settings.allow_ai_tracks);
+        assert!(settings.catalog_filter().allow_ai);
+    }
+
+    /// The last two steps walked together, because they were written on two branches and
+    /// met here: a v7 file has to pick up *both* new defaults, a v8 file only the AI one
+    /// (keeping the crossfade it chose), and a v9 file neither — and none of the three
+    /// may lose a field the file did store.
+    #[test]
+    fn the_v7_v8_v9_ladder_fills_in_each_new_field_and_loses_nothing() {
+        // Everything older than v8 knows about, so "nothing lost" is a real claim.
+        let kept = r#"
+            "quality": "lossless",
+            "output_rate_policy": {"fixed": 96000},
+            "replay_gain": "album",
+            "replay_gain_pre_amp_db": -3.0,
+            "volume": 0.4,
+            "theme": "light",
+            "image_cache_mb": 250,
+            "restore_queue": false,
+            "now_playing_tab": "queue",
+            "track_sorts": {"album:a1": {"field": "title", "direction": "descending"}},
+            "blocked_artists": [{"id": "artist-1", "name": "Dustbowl Radio"}],
+            "blocked_tracks": [
+                {"id": "track-1", "title": "Sea Fog", "artist_name": "Amber Static"}
+            ],
+            "prefer_clean": true,
+            "keep_awake": false,
+            "integrations": {"listenbrainz": {"enabled": true}}
+        "#;
+        let at = |version: u32, newer: &str| {
+            parse(&format!(r#"{{"version": {version}, {kept} {newer}}}"#))
+                .expect("an old file is old, not corrupt")
+        };
+
+        let v7 = at(7, "");
+        let v8 = at(8, r#", "crossfade_secs": 6"#);
+        let v9 = at(9, r#", "crossfade_secs": 6, "allow_ai_tracks": true"#);
+
+        // The new field of each step, defaulted for the versions that predate it.
+        assert_eq!(v7.crossfade_secs, app_core::CrossfadeSecs::OFF);
+        assert!(!v7.allow_ai_tracks);
+        assert_eq!(v8.crossfade_secs, app_core::CrossfadeSecs::new(6));
+        assert!(!v8.allow_ai_tracks);
+        assert_eq!(v9.crossfade_secs, app_core::CrossfadeSecs::new(6));
+        assert!(v9.allow_ai_tracks);
+
+        // …and every older field survives all three steps unchanged.
+        for (version, settings) in [(7, &v7), (8, &v8), (9, &v9)] {
+            let at = |what: &str| format!("v{version} lost {what}");
+            assert_eq!(settings.version, CURRENT_VERSION, "{}", at("its version"));
+            assert_eq!(
+                settings.quality,
+                QualityPreference::Lossless,
+                "{}",
+                at("quality")
+            );
+            assert_eq!(
+                settings.output_rate_policy,
+                OutputRatePolicy::Fixed(96_000),
+                "{}",
+                at("the rate policy")
+            );
+            assert_eq!(
+                settings.replay_gain,
+                ReplayGainMode::Album,
+                "{}",
+                at("the ReplayGain mode")
+            );
+            assert_eq!(
+                settings.replay_gain_pre_amp_db,
+                -3.0,
+                "{}",
+                at("the pre-amp")
+            );
+            assert_eq!(settings.volume, 0.4, "{}", at("the volume position"));
+            assert_eq!(settings.theme, ThemeChoice::Light, "{}", at("the theme"));
+            assert_eq!(settings.image_cache_mb, 250, "{}", at("the cache budget"));
+            assert!(!settings.restore_queue, "{}", at("restore_queue"));
+            assert_eq!(
+                settings.now_playing_tab,
+                crate::now_playing_tab::NowPlayingTab::Queue,
+                "{}",
+                at("the Now Playing tab")
+            );
+            assert_eq!(
+                settings
+                    .track_sorts
+                    .get(&app_catalog::TrackListKind::Album.list_id("a1")),
+                app_catalog::TrackSort {
+                    field: Some(app_catalog::SortField::Title),
+                    direction: app_catalog::SortDirection::Descending,
+                },
+                "{}",
+                at("its sort")
+            );
+            assert_eq!(
+                settings.blocked_artists.len(),
+                1,
+                "{}",
+                at("a blocked artist")
+            );
+            assert_eq!(
+                settings.blocked_artists[0].name,
+                "Dustbowl Radio",
+                "{}",
+                at("a blocked artist's name")
+            );
+            assert_eq!(
+                settings.blocked_tracks.len(),
+                1,
+                "{}",
+                at("a blocked track")
+            );
+            assert!(settings.prefer_clean, "{}", at("prefer_clean"));
+            assert!(!settings.keep_awake, "{}", at("keep_awake"));
+            assert!(
+                settings.integrations.listenbrainz.enabled,
+                "{}",
+                at("a ListenBrainz flag")
+            );
+        }
     }
 
     #[test]

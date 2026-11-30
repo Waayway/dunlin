@@ -3,6 +3,7 @@
 //! engine's own event stream, and reports finished listens through an injected
 //! `PlayReporter`. No TIDAL, no gpui — `dunlin` wires this to both.
 
+mod crossfade_cell;
 #[cfg(test)]
 mod dash_fixture;
 mod devices;

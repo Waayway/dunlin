@@ -1,6 +1,6 @@
 use app_core::{
-    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, OutputRatePolicy, QualityPreference,
-    ReplayGainMode, clamp_pre_amp_db,
+    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, OutputRatePolicy,
+    QualityPreference, ReplayGainMode, clamp_pre_amp_db,
 };
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,9 @@ pub struct Settings {
     pub output_rate_policy: OutputRatePolicy,
     pub replay_gain: ReplayGainMode,
     pub replay_gain_pre_amp_db: f32,
+    /// How long one track overlaps the next. `0` keeps every boundary gapless, which is
+    /// what a fresh install does.
+    pub crossfade_secs: CrossfadeSecs,
     /// The volume **slider position** (`0.0..=1.0`), not a gain and not a percentage:
     /// the slider is a dB curve (`app_core::volume`), and persisting the position is
     /// what keeps the saved setting meaningful if that curve is ever retuned. 0 is mute.
@@ -97,6 +100,7 @@ impl Default for Settings {
             output_rate_policy: OutputRatePolicy::default(),
             replay_gain: ReplayGainMode::default(),
             replay_gain_pre_amp_db: 0.0,
+            crossfade_secs: CrossfadeSecs::OFF,
             volume: app_core::volume::DEFAULT_POSITION,
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
@@ -120,6 +124,9 @@ impl Settings {
     /// load and on every change.
     pub fn sanitized(mut self) -> Self {
         self.replay_gain_pre_amp_db = clamp_pre_amp_db(self.replay_gain_pre_amp_db);
+        // Deserialising reads the bare number, so the type's own range is re-applied here
+        // rather than only in `CrossfadeSecs::new`.
+        self.crossfade_secs = self.crossfade_secs.clamped();
         // A NaN volume is the one field where "clamp to the safe end" is wrong: silence
         // on startup reads as "the app is broken". A hand-edited 400 % is still clamped
         // down to unity, though — nothing may amplify.
@@ -228,6 +235,11 @@ mod tests {
         assert!(settings.blocked_artists.is_empty());
         assert!(settings.blocked_tracks.is_empty());
         assert!(!settings.prefer_clean, "nothing is hidden out of the box");
+        assert_eq!(
+            settings.crossfade_secs,
+            CrossfadeSecs::OFF,
+            "a fresh install is gapless, not crossfaded"
+        );
         assert!(
             !settings.allow_ai_tracks,
             "the AI filter is on out of the box: AI tracks do not play (D4)"
@@ -317,8 +329,25 @@ mod tests {
     #[test]
     fn unknown_fields_are_tolerated() {
         let settings: Settings =
-            serde_json::from_str(r#"{"quality": "low", "crossfade_secs": 7}"#).unwrap();
+            serde_json::from_str(r#"{"quality": "low", "fade_curve": "linear"}"#).unwrap();
         assert_eq!(settings.quality, QualityPreference::Low);
+    }
+
+    #[test]
+    fn a_crossfade_round_trips_and_a_hand_edited_one_is_clamped() {
+        let settings = Settings {
+            crossfade_secs: CrossfadeSecs::new(6),
+            ..Settings::default()
+        };
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert!(text.contains("\"crossfade_secs\": 6"), "{text}");
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+
+        let hand_edited: Settings = serde_json::from_str(r#"{"crossfade_secs": 99}"#).unwrap();
+        assert_eq!(
+            hand_edited.sanitized().crossfade_secs,
+            CrossfadeSecs::new(CrossfadeSecs::MAX_SECS)
+        );
     }
 
     #[test]

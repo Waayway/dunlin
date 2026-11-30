@@ -1,5 +1,6 @@
 use app_core::{
-    OutputRatePolicy, PRE_AMP_MAX_DB, PRE_AMP_MIN_DB, QualityPreference, ReplayGainMode,
+    CrossfadeSecs, OutputRatePolicy, PRE_AMP_MAX_DB, PRE_AMP_MIN_DB, QualityPreference,
+    ReplayGainMode,
 };
 use gpui::{AnyElement, Context, IntoElement, SharedString};
 
@@ -100,9 +101,69 @@ impl AppShell {
                 radio_group(theme, gain_modes),
             ),
             self.pre_amp_row(theme, &settings, cx),
+            self.crossfade_row(theme, settings.crossfade_secs, cx),
             self.keep_awake_row(theme, settings.keep_awake, cx),
         ];
         section(theme, "Playback", rows)
+    }
+
+    /// The crossfade length: the same −/value/+ triple as the pre-amp, in whole seconds,
+    /// reading "Off" at zero (where every boundary stays gapless).
+    fn crossfade_row(
+        &mut self,
+        theme: &Theme,
+        crossfade: CrossfadeSecs,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let controls = vec![
+            radio_row(
+                theme,
+                "crossfade-down",
+                "−",
+                false,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(
+                        |settings| settings.crossfade_secs = crossfade.stepped(-1),
+                        cx,
+                    );
+                }),
+            ),
+            radio_row(
+                theme,
+                "crossfade-value",
+                crossfade.label(),
+                false,
+                |_, _, _| {},
+            ),
+            radio_row(
+                theme,
+                "crossfade-up",
+                "+",
+                false,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(
+                        |settings| settings.crossfade_secs = crossfade.stepped(1),
+                        cx,
+                    );
+                }),
+            ),
+        ];
+        setting_row(
+            theme,
+            "Crossfade",
+            Some(if crossfade.is_off() {
+                "Off: one track follows the next with no gap and no overlap.".into()
+            } else {
+                format!(
+                    "The next track fades up over the last {} of this one, up to {} s. \
+                     Takes effect at the next track.",
+                    crossfade.label(),
+                    CrossfadeSecs::MAX_SECS
+                )
+                .into()
+            }),
+            radio_group(theme, controls),
+        )
     }
 
     /// The keep-awake toggle. Lives in Playback rather than in a section of its own:
