@@ -1,8 +1,9 @@
 # Dunlin for Android
 
 Native Jetpack Compose UI (Material 3) for Dunlin, the unofficial TIDAL client. Phase 9a: every screen is
-driven by the `Backend` interface and a deterministic `FakeBackend`, so no network, no TIDAL account and no
-audio engine are involved yet. Phase 8 swaps in `RustBackend` over the UniFFI bindings of the shared Rust core.
+driven by the `Backend` interface. Phase 9e added `RustBackend`, the same interface over the shared Rust core
+through UniFFI; `FakeBackend` stays as the deterministic fixture backend. See "The Rust core" below for which
+backend a build runs on.
 
 Dunlin is an unofficial third-party client. No TIDAL branding, logos or colours are used. English only.
 
@@ -70,7 +71,7 @@ adb shell dumpsys gfxinfo com.vanwaaij.dunlin.staging reset
 R8 keep rules are in `app/proguard-rules.pro`. Two things are kept for reasons that are not
 obvious: the enum constant *names* under `com.vanwaaij.dunlin` (settings are persisted by
 `Quality.name` / `ThemeChoice.name`, and the theme chips show those names), and the whole
-`com.sun.jna.**` / `uniffi.**` surface that phase 8's Rust bridge will resolve by name at runtime.
+`com.sun.jna.**` / `uniffi.**` surface, which the Rust bridge resolves by name at runtime.
 
 ## Android Auto and resuming in the car
 
@@ -167,6 +168,131 @@ screen change, and the reason this phase exists. The specs are ordinary `tween`s
 `MotionDurationScale` still scales them by the system's animator duration scale: "remove animations"
 in Developer options or an accessibility setting turns them off without any code of ours.
 
+## The Rust core (phase 9e)
+
+The app can run on three backends. Which one it builds is `BuildConfig.BACKEND` (the Gradle property
+`-Pdunlin.backend=...`, default `fake`), and in a **debug or staging** build it can be changed at runtime in
+**Settings → Developer → Backend**. The switch takes effect the next time Dunlin starts, because the backend
+is built once per process.
+
+| id | what it is | network | sound |
+|---|---|---|---|
+| `fake` | the Kotlin fixtures of phase 9a | no | no |
+| `rustfake` | **the real FFI** over `Core::fake(seed)` — the library, JNA, the records, the error enum, the player subscription | no | no |
+| `rust` | the real wiring: sign in, browse TIDAL, play audio | yes | yes |
+
+`rustfake` exists because it separates two failures that otherwise look the same on a phone. If the app shows
+fixtures through `rustfake`, the native library loads and the whole bridge works; anything that then goes
+wrong with `rust` is login, network or audio, not the FFI.
+
+### How the Rust side gets into the APK
+
+Two Gradle tasks, both of which shell out to the **repository root** flake (this directory's flake has the
+JDK, Gradle and the Android SDK; the Rust toolchain, the NDK and `cargo-ndk` are in the root one):
+
+```sh
+./gradlew :app:buildRustLibs            # scripts/build-android-libs.sh -> target/android-libs/<abi>/libdunlin_ffi.so
+./gradlew :app:generateUniffiBindings   # scripts/gen-bindings.sh -> app/build/generated/uniffi/uniffi/dunlin_ffi/dunlin_ffi.kt
+```
+
+Both run automatically: `preBuild` and the `jniLibs` merge depend on the first, every Kotlin compilation on
+the second. Neither output is committed — the bindings are generated from the built library's own metadata,
+so there is no second copy of the FFI surface to keep in step, and `target/android-libs` is cargo's output
+directory, pointed at directly by `android.sourceSets.main.jniLibs.srcDirs`.
+
+`debug` and `staging` carry **`arm64-v8a` only**: `libdunlin_ffi.so` is ~4 MiB per ABI on an APK that is
+otherwise ~2 MiB (staging), and every phone involved is arm64. For an emulator, add x86_64 for one build:
+
+```sh
+./gradlew :app:assembleDebug -Pdunlin.abi.x86_64
+```
+
+`release` is unfiltered and carries all three ABIs.
+
+### Check an APK really has the library in it
+
+```sh
+unzip -l app/build/outputs/apk/staging/app-staging.apk | grep '\.so$'
+#   lib/arm64-v8a/libdunlin_ffi.so      <- the Rust core
+#   lib/arm64-v8a/libjnidispatch.so     <- JNA's own native part, from the jna @aar
+```
+
+Both have to be there. `libjnidispatch.so` comes from `net.java.dev.jna:jna:<version>@aar` — the plain jar
+carries desktop natives only and fails to load on a phone, which is the classic version of this mistake.
+The generated bindings ask for the library by the name `dunlin_ffi`, i.e. `libdunlin_ffi.so`, which is what
+`cargo-ndk` writes.
+
+## Owner test stages
+
+In this order. Each stage tells you what to look at and what to send back; a stage that fails makes the
+later ones meaningless, so stop at the first failure and send that.
+
+Settings → Developer → **Diagnostics** has a **Copy diagnostics** button. Its text (which backend was asked
+for, which is live, how the library loaded, the core version, the last error, audio-sink counters) is the
+single most useful thing to paste back from any stage.
+
+```sh
+# The three logcat tags this app writes, all at once:
+adb logcat -s DunlinCore DunlinCar DunlinAudio
+# Everything from the app, when the tags are not enough:
+adb logcat --pid=$(adb shell pidof -s com.vanwaaij.dunlin.staging)
+```
+
+### Stage A — `rustfake`: the UI works through the FFI
+
+This is the one that proves the native library loads on *your* phone.
+
+1. Install the staging build and open **Settings → Developer → Backend → "Rust core, fake data"**.
+2. Force-stop Dunlin (swipe it away, or `adb shell am force-stop com.vanwaaij.dunlin.staging`) and reopen it.
+3. Look at **Settings → Developer → Diagnostics**: `backend live: rustfake` and
+   `library load: libdunlin_ffi.so loaded, fake(seed=...)`.
+
+Look for: Home fills with shelves (one of them mixes albums, playlists and artist avatars — that is the Rust
+shelf shape, and it is new); an album opens and lists tracks; search finds something; pressing play advances
+the position and the mini player follows; the queue screen lists what is coming.
+
+Send back: the copied diagnostics, and whether anything was *empty* that should not have been.
+
+If Diagnostics says `library load: FAILED`, send that line — it names the exception, and that is the whole
+answer to "which ABI/library/symbol is missing".
+
+### Stage B — `rust`: sign in with the device code
+
+Switch to **"Rust core, real TIDAL"**, restart, and sign in. The device-code flow is the primary one: the app
+shows a short code, opens TIDAL's page in a browser tab, and polls until it is accepted.
+
+Send back: whether the code appeared, whether the browser opened on the right page, and what Diagnostics says
+after you come back to the app.
+
+### Stage C — browse and search real TIDAL
+
+Home, Collection (favourites, albums, artists, playlists), an album page, an artist page, a playlist, search.
+
+Look for: covers appearing; the quality pill matching what you expect from your subscription; playlists with
+no "By …" line where TIDAL has no creator name (that is correct, not a bug); the Search screen's playlist
+section being empty (the core's search does not return playlists yet).
+
+Send back: anything that is empty, slow or wrong, with the screen's name.
+
+### Stage D — play a track and hear it
+
+Press play on a track you know.
+
+Look for: sound; the position and the seek bar advancing together; seek landing where you dropped it; pause
+and resume; next and previous; the quality pill on Now Playing; the notification and the lock-screen controls
+showing the right track, artist and artwork, and their buttons working.
+
+Send back: whether there was sound at all, any gap or stutter at a track change, and the `audio sink` line
+from Diagnostics (sample rate, channels, opens, underruns).
+
+### Stage E — the car, with real audio
+
+The phase-9d checklist below, repeated on the `rust` backend: play for a minute, close the app, connect
+Android Auto, and see whether it starts on its own **and makes sound**.
+
+Send back: Settings → Android Auto and car → **"Why did/didn't it start?"** (the last 20 decisions with their
+reasons), plus `adb logcat -s DunlinCar DunlinAudio` from around the moment of connecting.
+
 ## Install and run on a phone
 
 The debug APK is unsigned-for-release but signed with the Android debug key, so it installs by sideloading.
@@ -193,8 +319,9 @@ adb uninstall com.vanwaaij.dunlin
 ```
 
 What to expect: the app opens on Home with a fake catalogue of invented artists and albums. Playback is
-simulated — the position ticks and the mini player animates, but no sound is produced; there is no audio
-engine until phase 8. "Allow AI-generated tracks" in Settings is off by default; turning it on makes the
+simulated on the `fake` and `rustfake` backends — the position ticks and the mini player animates, but no
+sound is produced: there is no audio sink on those two. "Allow AI-generated tracks" in Settings is off by
+default; turning it on makes the
 AI-tagged fixture tracks playable and brings them back into the Home shelves.
 
 ## Measuring smoothness (the phone is the only measuring device)
