@@ -57,4 +57,16 @@ pub enum Command {
     /// seconds. `Duration::ZERO` (the default) keeps every boundary gapless. Applies from
     /// the next boundary on: an overlap already running plays out as it started.
     SetCrossfade(Duration),
+    /// Playback speed as a multiple of the recording's own tempo, clamped to
+    /// [`crate::speed::MIN_SPEED`]`..=`[`crate::speed::MAX_SPEED`]. Applies
+    /// **immediately**, mid-track, like `SetEqualizer` and for the same reason: it is a
+    /// stage on the output (the resampler's ratio) rather than a per-track value fixed
+    /// when the track was loaded.
+    ///
+    /// Pitch rises and falls with it — this is a resampling change, not a time stretch.
+    /// `Position` events stay in **track time** regardless, so the seek bar, the track
+    /// length and everything a caller derives from them (play reporting, scrobble
+    /// thresholds) are unaffected by the speed; the wall-clock time a track now takes is
+    /// its length divided by this.
+    SetSpeed(f32),
 }

@@ -4,6 +4,7 @@ mod dash;
 mod equalizer;
 mod gapless;
 mod loudness;
+mod speed;
 mod transport;
 
 use super::*;

@@ -50,6 +50,9 @@ struct Worker<F> {
     /// The overlap in progress, if any — the *previous* track fading out under the one
     /// that is now playing. See [`Crossfade`].
     fade: Option<Crossfade>,
+    /// Playback speed, from `Command::SetSpeed`: the factor the resamplers consume their
+    /// input at. 1.0 (the default) is the bypass this engine has always had.
+    speed: f32,
     /// The one normalisation multiplier for the track being decoded: its ReplayGain tag
     /// if it had a usable one, otherwise what a previous play measured, otherwise 1.0.
     /// See [`crate::loudness::track_scale`].
@@ -114,6 +117,7 @@ pub(super) fn run<F>(
         fade_goal: FadeGoal::None,
         crossfade: Duration::ZERO,
         fade: None,
+        speed: crate::speed::NORMAL_SPEED,
         track_scale: 1.0,
         replaygain: crate::replaygain::ReplayGainSettings::default(),
         leveling: LevelingSettings::default(),
@@ -273,6 +277,12 @@ where
     }
 
     /// The configured overlap in output frames, or `None` before the sink's rate is known.
+    ///
+    /// Deliberately **not** scaled by the playback speed: an 8-second crossfade is 8
+    /// seconds of what the listener hears, at any speed. At 2x that is 16 seconds of each
+    /// track's own material, which is the right trade — the alternative (holding the
+    /// overlap at a fixed amount of *track* time) would make a crossfade at 2x last 4
+    /// audible seconds and stop sounding like the setting that was chosen.
     fn crossfade_frames(&self) -> Option<u64> {
         if self.output_rate == 0 {
             return None;
@@ -284,12 +294,16 @@ where
     /// How much of the current track is still to be written, in output frames, from the
     /// container's own length (or the caller's hint when the container has none). `None`
     /// when neither knows, which is what makes an endless stream simply never crossfade.
+    ///
+    /// Output frames, so the playback speed divides: a 3-minute track at 2x is 90 seconds
+    /// of output, and the overlap above (which is in output frames too) therefore starts
+    /// at the same audible distance from the end whatever the speed.
     fn remaining_frames(&self) -> Option<u64> {
         let duration = self
             .source_format
             .and_then(|format| format.duration)
             .or(self.duration_hint)?;
-        let total = (duration.as_secs_f64() * self.output_rate as f64) as u64;
+        let total = (duration.as_secs_f64() / self.speed as f64 * self.output_rate as f64) as u64;
         Some(total.saturating_sub(self.frames_written))
     }
 
@@ -554,10 +568,16 @@ where
         if self.output_rate == 0 {
             return;
         }
-        let played = Duration::from_secs_f64(self.frames_written as f64 / self.output_rate as f64);
-        let position = played
-            .checked_sub(self.sink.latency())
-            .unwrap_or(Duration::ZERO);
+        // **Track** time, not wall-clock: the frames written are output frames, and at
+        // speed `s` each of them carries `s` frames of the track. So a position of 1:30 is
+        // 1:30 into the track however fast it is being played, which is what the seek bar,
+        // the track's own length and every listen threshold above the engine assume. The
+        // sink's latency is wall-clock, so it is scaled the same way before subtracting.
+        let played = Duration::from_secs_f64(
+            self.frames_written as f64 * self.speed as f64 / self.output_rate as f64,
+        );
+        let latency = self.sink.latency().mul_f64(self.speed as f64);
+        let position = played.checked_sub(latency).unwrap_or(Duration::ZERO);
         self.emit(EngineEvent::Position(position));
     }
 }

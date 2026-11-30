@@ -58,6 +58,18 @@ impl Tail {
         self.drained && self.pending.is_empty()
     }
 
+    /// Follows a mid-overlap speed change, so both halves of the fade run at the one
+    /// tempo. The resampler it carries is the one the outgoing track was playing through,
+    /// which knows its own rates even while it is bypassing them, so this works from
+    /// normal speed as well. `None` means no resampler could be built for the track at
+    /// all, and then there is nothing to retune.
+    pub(super) fn set_speed(&mut self, speed: f32) -> Result<(), crate::error::AudioError> {
+        match self.resampler.as_mut() {
+            Some(resampler) => resampler.set_speed(speed),
+            None => Ok(()),
+        }
+    }
+
     pub(super) fn take_error(&mut self) -> Option<String> {
         self.error.take()
     }

@@ -84,6 +84,16 @@ impl Crossfade {
         self.tail.as_mut().and_then(Tail::take_error)
     }
 
+    /// Passes a mid-overlap speed change on to the track fading out. The overlap's own
+    /// length is untouched: it is counted in output frames (see `Crossfade::new`'s
+    /// caller), which is what keeps the fade the same audible length at any speed.
+    pub(super) fn set_speed(&mut self, speed: f32) -> Result<(), crate::error::AudioError> {
+        match self.tail.as_mut() {
+            Some(tail) => tail.set_speed(speed),
+            None => Ok(()),
+        }
+    }
+
     /// The state a crossfade reaches once the outgoing track has run out: the incoming
     /// track still fading in, nothing left to mix with it.
     #[cfg(test)]

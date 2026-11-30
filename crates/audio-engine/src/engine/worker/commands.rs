@@ -39,6 +39,50 @@ where
             Command::SetCrossfade(length) => {
                 self.crossfade = length.min(crate::engine::crossfade::MAX_CROSSFADE)
             }
+            Command::SetSpeed(speed) => self.set_speed(speed),
+        }
+    }
+
+    /// Changes the playback speed of everything in flight: the track being decoded, a
+    /// track pre-opened by `QueueNext` (whose resampler was built at the old speed), and
+    /// the outgoing track of an overlap in progress — otherwise half of a crossfade would
+    /// be left running at yesterday's tempo.
+    ///
+    /// `frames_written` is *not* rescaled: it counts output frames, and the position is
+    /// derived from it at the current speed, so the track's reported position would jump
+    /// if this touched it. The samples already written stay written; everything from here
+    /// on is produced at the new ratio.
+    fn set_speed(&mut self, speed: f32) {
+        let speed = crate::speed::clamp_speed(speed);
+        if speed == self.speed {
+            return;
+        }
+        // Scaled so the position the next tick reports is the one the last tick did:
+        // `frames_written * speed` is the track time played, and only `speed` changed.
+        self.frames_written =
+            (self.frames_written as f64 * self.speed as f64 / speed as f64) as u64;
+        self.speed = speed;
+
+        if let Some(resampler) = self.resampler.as_mut()
+            && let Err(e) = resampler.set_speed(speed)
+        {
+            self.emit(EngineEvent::Error(format!("speed change failed: {e}")));
+        }
+        // Read the format out first: `resampler_for` needs `&self`, and nothing has been
+        // decoded through a pre-opened track's resampler yet, so rebuilding it outright is
+        // the whole job.
+        if let Some(format) = self.next.as_ref().map(|next| next.format) {
+            let resampler = self.resampler_for(format);
+            if let Some(next) = self.next.as_mut() {
+                next.resampler = resampler;
+            }
+        }
+        if let Some(fade) = self.fade.as_mut()
+            && let Err(e) = fade.set_speed(speed)
+        {
+            self.emit(EngineEvent::Error(format!(
+                "speed change failed for the track fading out: {e}"
+            )));
         }
     }
 
@@ -94,12 +138,14 @@ where
         self.decoder = Some(decoder);
     }
 
-    /// The resampler for a track decoded at `format` given the output-rate
-    /// policy. Under `Native` the rates match and it is a no-op pass-through;
-    /// under `Fixed` it is the real conversion into the device's rate.
+    /// The resampler for a track decoded at `format` given the output-rate policy and the
+    /// playback speed. Under `Native` at normal speed the rates match and it is a no-op
+    /// pass-through; under `Fixed` it is the real conversion into the device's rate, and
+    /// at any other speed it is the conversion that makes the track play faster or slower
+    /// (see [`Resampler::with_speed`]).
     pub(super) fn resampler_for(&self, format: crate::decoder::TrackFormat) -> Option<Resampler> {
         let output_rate = self.policy.output_rate_for(format.sample_rate);
-        Resampler::new(format.sample_rate, output_rate, format.channels).ok()
+        Resampler::with_speed(format.sample_rate, output_rate, format.channels, self.speed).ok()
     }
 
     /// Pre-opens the next track now (so a bad URL/corrupt file surfaces as
@@ -260,7 +306,7 @@ where
         let format = decoder.format();
         self.resampler = self.resampler_for(format);
         self.discard_frames = 0;
-        self.frames_written = (position.as_secs_f64() * self.output_rate as f64) as u64;
+        self.frames_written = self.output_frames_at(position);
         Ok(())
     }
 
@@ -279,11 +325,19 @@ where
         let format = decoder.format();
         self.decoder = Some(decoder);
         self.resampler = self.resampler_for(format);
-        // Decoder-rate frames: the discard happens before resampling.
+        // Decoder-rate frames: the discard happens before resampling, so the speed does
+        // not come into it (the resampler is what applies the speed, further down).
         let overshoot = position.saturating_sub(start);
         self.discard_frames = (overshoot.as_secs_f64() * format.sample_rate as f64).round() as u64;
-        self.frames_written = (position.as_secs_f64() * self.output_rate as f64) as u64;
+        self.frames_written = self.output_frames_at(position);
         Ok(())
+    }
+
+    /// The output-frame count a **track** position corresponds to at the current speed —
+    /// the inverse of the position arithmetic in `maybe_emit_position`, so a seek to 1:30
+    /// goes on reporting 1:30 whatever speed the track is being played at.
+    fn output_frames_at(&self, position: Duration) -> u64 {
+        (position.as_secs_f64() / self.speed as f64 * self.output_rate as f64) as u64
     }
 
     fn set_volume(&mut self, volume: f32) {
