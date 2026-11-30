@@ -49,8 +49,8 @@ mod tests {
         let settings = EqualizerSettings::FLAT.with_preset(EqPreset::Rock);
         let curve = to_engine_curve(&settings);
         let gains = EqPreset::Rock.gains().expect("Rock has a curve");
-        for index in 0..EQ_BAND_COUNT {
-            let centre = EQ_BAND_CENTRES_HZ[index];
+        assert_eq!(EQ_BAND_CENTRES_HZ.len(), EQ_BAND_COUNT);
+        for (index, centre) in EQ_BAND_CENTRES_HZ.into_iter().enumerate() {
             let expected = gains.gain_db(index);
             if expected == 0.0 {
                 assert!(
