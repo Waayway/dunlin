@@ -1,0 +1,47 @@
+[package]
+name = "app-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The blocking client `audio-engine`'s stream sources need (they run on the engine's own
+# playback/prefetch threads, not on a reactor). Off by default so a crate that only wants
+# the async client does not pull reqwest's blocking machinery in.
+blocking = ["reqwest/blocking"]
+
+[dependencies]
+# `rustls` (never `native-tls`): the boundary `scripts/check-core-deps.sh` enforces.
+# `http2` is named explicitly rather than inherited from someone else's feature
+# unification, because the ALPN list this crate puts on a preconfigured TLS config has to
+# agree with what reqwest's hyper was actually compiled to speak.
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "http2",
+    "rustls",
+] }
+# Already in the graph through reqwest; named here so a `ClientConfig` can be built
+# directly. The version must stay the one reqwest resolves to: `tls_backend_preconfigured`
+# downcasts through `Any`, so two `rustls` majors would silently become "unknown TLS
+# backend" at `build()` time rather than a compile error.
+rustls = { version = "0.23", default-features = false, features = [
+    "aws-lc-rs",
+    "std",
+    "tls12",
+] }
+thiserror = "2"
+tracing = "0.1"
+# The Mozilla root programme's CA set, compiled in. CDLA-Permissive-2.0 (the certificate
+# data); no copyleft obligation and nothing to ship beside the binary.
+webpki-roots = "1"
+
+[dev-dependencies]
+# A throwaway self-signed certificate per test, so no private key is ever committed.
+# MIT OR Apache-2.0, and a dev-dependency only: `cargo tree --edges normal,build` (what
+# `scripts/check-core-deps.sh` resolves) does not see it, and the Android `cargo check`
+# does not build it.
+rcgen = "0.14"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

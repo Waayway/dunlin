@@ -9,7 +9,6 @@ pub use stream::{DashSegments, DashStream};
 
 use super::{AudioSource, TimeSeekSource};
 use crate::error::AudioError;
-use reqwest::blocking::Client;
 use seeker::DashSeeker;
 use shared::State;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -53,7 +52,9 @@ impl DashSource {
     /// `moov`/`dfLa` the decoder needs).
     fn open_from(seeker: Arc<DashSeeker>, first_segment: usize) -> Result<Self, AudioError> {
         let config = seeker.config();
-        let client = Client::builder()
+        // Same root store as every other HTTPS call in the app — see `app_http`.
+        let client = app_http::blocking_client_builder()
+            .map_err(|e| AudioError::Http(e.to_string()))?
             .timeout(config.timeout)
             .build()
             .map_err(|e| AudioError::Http(e.to_string()))?;
