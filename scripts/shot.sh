@@ -90,6 +90,11 @@
 #   blocked       the settings page scrolled to the "Hidden music" section (prefer-clean
 #                 toggle plus the block list).
 #   settings      opens the settings page with Ctrl+, (which also proves the shortcut).
+#   settings-crossfade  the settings page scrolled to the Playback section's Crossfade row
+#                 (the minus/value/plus triple), with the pointer parked off the rows so
+#                 no hover state leaks into the shot.
+#   settings-crossfade-on  the same row after six clicks of "+": a 6 s crossfade, with
+#                 the description the overlap wording rather than the gapless one.
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
 #                 integration reports chosen by --fake-integration-state.
@@ -161,13 +166,14 @@ case "$page" in
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
     history | activity | blocked | \
-    history-top | settings | settings-bottom | integrations | text-input)
+    history-top | settings | settings-bottom | settings-crossfade | settings-crossfade-on | \
+    integrations | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -762,6 +768,34 @@ case "$page" in
   settings)
     # Ctrl+, opens the settings page (which also proves the shortcut).
     DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    ;;
+  settings-crossfade)
+    # The Playback section's last rows: Pre-amp, Crossfade and keep-awake. The pointer
+    # parks in the right-hand margin so no row shows a hover state.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  settings-crossfade-on)
+    # As settings-crossfade, then six clicks of the Crossfade row's "+": the value reads
+    # "6 s" and the description changes from the gapless wording to the overlap one.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool mousemove --sync 377 335 click 1
+      sleep 1
+    done
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
     ;;
   settings-bottom)
