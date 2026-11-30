@@ -7,6 +7,7 @@ use crate::app::AppShell;
 use crate::components::status::empty_line;
 use crate::components::track_list;
 use crate::components::track_row::{RowPosition, TrackRowClick, TrackRowOptions};
+use crate::player_bar_state::PlayerBarAction;
 use crate::queue_action::{QueueAction, UserQueueAction};
 use crate::theme::Theme;
 
@@ -191,12 +192,24 @@ impl AppShell {
                     .context_title
                     .clone()
                     .unwrap_or_else(|| "this queue".to_string());
-                let heading = if state.shuffle {
-                    format!("Next from {title} (shuffled)")
+                let heading = if state.shuffle.is_on() {
+                    format!("Next from {title} ({})", state.shuffle.label())
                 } else {
                     format!("Next from {title}")
                 };
-                heading_row(theme, &heading, None)
+                // The one place a reshuffle belongs: it re-orders exactly this list, and
+                // the result is visible right where the button is.
+                let reshuffle = state.shuffle.is_on().then(|| {
+                    self.queue_button(
+                        theme,
+                        "context-reshuffle",
+                        "Reshuffle",
+                        QueueButtonAction::Player(PlayerBarAction::Reshuffle),
+                        cx,
+                    )
+                    .into_any_element()
+                });
+                heading_row(theme, &heading, reshuffle)
             }
             QueueSlot::ContextRow(index) => self.context_queue_row(theme, state, *index, cx),
         }
@@ -387,6 +400,7 @@ impl AppShell {
                 match action {
                     QueueButtonAction::Context(action) => this.dispatch_queue_action(action, cx),
                     QueueButtonAction::User(action) => this.dispatch_user_queue_action(action, cx),
+                    QueueButtonAction::Player(action) => this.dispatch_player_action(action, cx),
                 }
             }))
             .child(label)
@@ -434,11 +448,13 @@ fn heading_row(
         .into_any_element()
 }
 
-/// Lets `queue_button` take either section's action type without two near-identical
-/// methods.
+/// Lets `queue_button` take either section's action type — or a player-bar action, for
+/// the reshuffle button, which is a transport mode change rather than a queue edit —
+/// without three near-identical methods.
 enum QueueButtonAction {
     Context(QueueAction),
     User(UserQueueAction),
+    Player(PlayerBarAction),
 }
 
 impl From<QueueAction> for QueueButtonAction {
@@ -479,7 +495,7 @@ mod tests {
             stream: None,
             buffering: false,
             error: None,
-            shuffle: false,
+            shuffle: app_core::ShuffleMode::Off,
             repeat: RepeatMode::Off,
             context: PlayContext::None,
             context_title: None,

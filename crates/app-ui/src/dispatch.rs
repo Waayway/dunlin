@@ -35,7 +35,8 @@ impl AppShell {
                 PlayerIntent::Next => player.next().await,
                 PlayerIntent::Previous => player.previous().await,
                 PlayerIntent::SetVolume(volume) => player.set_volume(volume).await,
-                PlayerIntent::SetShuffle(shuffle) => player.set_shuffle(shuffle).await,
+                PlayerIntent::SetShuffle(mode) => player.set_shuffle(mode).await,
+                PlayerIntent::Reshuffle => player.reshuffle().await,
                 PlayerIntent::SetRepeat(repeat) => player.set_repeat(repeat).await,
                 PlayerIntent::Seek(position) => player.seek(position).await,
             };

@@ -25,7 +25,6 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let state = self.services.player.state();
-        let status = state.status;
         let vm = player_bar_state::view_model(&state);
         let visible_error = vm
             .error
@@ -36,8 +35,7 @@ impl AppShell {
 
         let seek_row = self.player_bar_seek_row(theme, &vm, cx);
         let now_playing = self.player_bar_now_playing(theme, &vm, cx);
-        let transport =
-            self.player_bar_transport(theme, status, vm.shuffle, vm.repeat, vm.repeat_icon(), cx);
+        let transport = self.player_bar_transport(theme, &vm, cx);
         let secondary = self.player_bar_secondary(theme, &vm, &widths, cx);
 
         div()

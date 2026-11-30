@@ -16,6 +16,8 @@ gpui::assets::icon_assets!(
     PlayerBarIcons,
     [
         Shuffle,
+        DiscAlbum,
+        Users,
         SkipBack,
         Play,
         Pause,
@@ -81,6 +83,8 @@ mod tests {
     fn app_assets_loads_every_player_bar_icon() {
         for name in [
             IconName::Shuffle,
+            IconName::DiscAlbum,
+            IconName::Users,
             IconName::SkipBack,
             IconName::Play,
             IconName::Pause,
