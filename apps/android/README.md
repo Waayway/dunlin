@@ -279,6 +279,92 @@ carries desktop natives only and fails to load on a phone, which is the classic 
 The generated bindings ask for the library by the name `dunlin_ffi`, i.e. `libdunlin_ffi.so`, which is what
 `cargo-ndk` writes.
 
+## Cover art and playing in the background (phase 9i)
+
+Two things the owner saw on the 62aa390 build: no cover art anywhere, and playback stopping a few
+seconds after switching to another app. Both have one cause each.
+
+**Covers.** `ui/components/CoverArt.kt` was still the phase-9a placeholder painter: no screen ever
+loaded an image. It now loads one through **Coil 3** (Apache-2.0), with the gradient-and-initial as the
+loading, error and empty fallback — the same box, the same size, so nothing in a list reflows when an
+image arrives or fails.
+
+| piece | file |
+|---|---|
+| the one `ImageLoader` for the process (caches, timeouts, crossfade) | `images/CoverLoaders.kt`, built by `di/AppContainer.kt` |
+| the host allow-list (https + `resources.tidal.com`, nothing else) | `images/CoverHost.kt`, enforced by `images/CoverHostInterceptor.kt` |
+| which CDN size each surface asks for | `images/CoverSize.kt`, `images/CoverUrls.kt`, `images/CoverKind.kt` |
+| the fake backend's generated covers | `images/FixtureCovers.kt`, `images/FixtureCoverFetcher.kt` |
+| the playlist 2x2 mosaic | `images/PlaylistMosaics.kt`, `ui/components/PlaylistRow.kt` |
+| the notification / lock-screen / car artwork | `images/CoilBitmapLoader.kt` |
+| counters and failures | `images/ImageCounters.kt`, `images/CoverEventListener.kt` (`DunlinImage`) |
+
+The memory cache is 15% of the app's heap and the disk cache is 128 MB in `cacheDir/covers` — decision
+D2 allows cover art and metadata on disk and **no audio**. It is a separate directory from the Rust
+core's own `images` cache: two LRUs over one directory would each delete the other's files.
+
+The core hands out one 640 px URL per item (`crates/dunlin-core/src/dto/mod.rs`), so each surface asks
+for the variant it needs: 160 px for a list row, 320 px for a shelf card, 640 px for a detail header
+and the notification, 1280 px for Now Playing. Only sizes the CDN really serves are requested, and
+**the two sets differ**: albums/artists/tracks have 80/160/320/640/1280, playlists have
+160/320/640/1080 and no 80 px or 1280 px variant (the desktop hit that 404 in phase 6e).
+
+**Playing in the background.** Nothing started `PlaybackService` except the "Test resume now" button,
+and no `MediaController` ever connected to the session. The UI played through `Backend` → the Rust core
+→ `AudioTrackSink`, so the process made sound with no foreground service and Android froze it once the
+app went to the background. (Phase 9h's report claimed the foreground service kept the process alive;
+that was not true of the code.)
+
+`playback/PlaybackLink.kt` now watches `Backend.playerState` and at the **first play** starts the
+service and connects a controller. That is what makes Media3 do the rest: in Media3 1.9.4,
+`MediaSessionService.addSession` makes `MediaNotificationManager` build its own internal controller,
+every player event makes it ask `shouldRunInForeground` (true only when a *connected* controller
+reports `playWhenReady` with state `READY`/`BUFFERING`), and when that is true its `startForeground`
+calls `ContextCompat.startForegroundService` and then `Service.startForeground` with type
+`mediaPlayback` — both in one method, no suspension between them.
+
+```sh
+adb logcat -s DunlinService
+#   I DunlinService: service: starting for playback (foreground service, mediaPlayback)
+#   I DunlinService: controller: connected to the media session
+#   I DunlinService: service: notification updated, foreground=true
+#   I DunlinService: wake locks: held (cpu + wifi)
+#   I DunlinService: stopped: audio focus lost to another app
+```
+
+A `PARTIAL_WAKE_LOCK` and (on Wi-Fi) a `WifiLock` are held **only while playing**
+(`playback/PlaybackWakeLocks.kt`), each taken for ten minutes and renewed every four, so a leak
+expires by itself instead of keeping the phone awake until it is rebooted.
+
+### Owner checklist for phase 9i
+
+Nothing below has been verified here: this host has no phone, no network, no TIDAL account and no
+speaker. Install the staging APK, then:
+
+1. **Covers.** Home, Search, Collection (favourites, albums, artists, playlists), a playlist page, an
+   album page, the mini player, Now Playing, the lock screen and the notification should all show real
+   art. A grey gradient with a letter means *that* item has no cover or its fetch failed — check the
+   `covers:` line in Diagnostics, which counts ok/failed/rejected and names the last failure.
+2. **Two minutes in the background.** Play something, press Home, lock the phone, wait two minutes. It
+   should keep playing; the notification should show the title, artist, cover, play/pause, next,
+   previous and a seek bar. If it goes quiet, `adb logcat -s DunlinService` has one line saying why.
+3. **Another audio app.** Open one and play something: Dunlin should pause. Close it and press play in
+   Dunlin: it should resume. Switching to a *non-audio* app (a browser, a map) must **not** pause it.
+4. **Deny the notification permission.** Clear Dunlin's data (or Settings → Apps → Dunlin →
+   Notifications → off), play again, and refuse the dialog. Music should keep playing with no
+   notification and no lock-screen controls; the app appears under "Active apps" / Settings → Apps →
+   Dunlin → Running instead. Dunlin must not ask again.
+5. **If it still dies in your pocket**, read `battery:` in Diagnostics. `optimised` is normal; on a few
+   manufacturers the system kills apps anyway, and **Open battery settings** in Settings → Developer →
+   Diagnostics opens the system list where that can be changed. Dunlin never asks for the exemption
+   itself.
+6. **What to send back:**
+   ```sh
+   adb logcat -s DunlinService DunlinImage DunlinAudio DunlinCore AndroidRuntime
+   ```
+   plus **Copy diagnostics** (Settings → Developer → Diagnostics). The copied block carries no token,
+   no email, no track title and no id.
+
 ## Owner test stages
 
 Seven stages, in this order. Each one says what to look at and what to send back; a stage that fails makes
@@ -296,7 +382,7 @@ appears only as a four-character hash. It is the single most useful thing to pas
 
 ```sh
 # Every tag this app writes, all at once:
-adb logcat -s DunlinCore DunlinAudio DunlinCar DunlinStrict AndroidRuntime
+adb logcat -s DunlinCore DunlinAudio DunlinCar DunlinService DunlinImage DunlinStrict AndroidRuntime
 # Everything from the app, when the tags are not enough:
 adb logcat --pid=$(adb shell pidof -s com.vanwaaij.dunlin.staging)
 ```
@@ -408,7 +494,7 @@ their reasons), plus `adb logcat -s DunlinCar DunlinAudio` from around the momen
 ### Stage G — what to send when something fails
 
 Always: **Copy diagnostics**, plus
-`adb logcat -s DunlinCore DunlinAudio DunlinCar DunlinStrict AndroidRuntime`.
+`adb logcat -s DunlinCore DunlinAudio DunlinCar DunlinService DunlinImage DunlinStrict AndroidRuntime`.
 
 The failures to expect first, and how to recognise each:
 
