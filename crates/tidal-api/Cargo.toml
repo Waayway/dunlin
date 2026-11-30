@@ -10,6 +10,9 @@ workspace = true
 
 [dependencies]
 app-core = { path = "../app-core" }
+# The one answer to "which certificate authorities does Dunlin trust" — now the TIDAL API
+# client's answer too, on Android, through `tidlers::set_http_client`.
+app-http = { path = "../app-http" }
 app-store = { path = "../app-store" }
 open = "5"
 serde_json = "1"

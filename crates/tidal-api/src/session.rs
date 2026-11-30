@@ -42,6 +42,16 @@ impl TidalSession {
         store: Arc<dyn SessionStore>,
         browser: Box<dyn BrowserOpener>,
     ) -> Self {
+        // Before the first `tidlers` client exists, because a `RequestClient` clones the
+        // installed HTTP client as it is constructed. Idempotent, and a failure is not
+        // worth refusing to build a session over: it leaves `tidlers` on reqwest's own
+        // client, which is what every build did before this phase.
+        match crate::install_http_client() {
+            Ok(outcome) => tracing::debug!(?outcome, "the TIDAL API's HTTPS client"),
+            Err(error) => {
+                tracing::error!(%error, "the TIDAL API is on reqwest's default HTTPS client")
+            }
+        }
         let client = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
         Self {
             handle: Arc::new(ClientHandle::new(client, store)),

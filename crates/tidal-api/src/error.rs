@@ -10,6 +10,8 @@ pub enum TidalApiError {
     Store(#[from] app_store::StoreError),
     #[error("failed to open the system browser: {0}")]
     Browser(String),
+    #[error("the TIDAL API's HTTPS client could not be built: {0}")]
+    Http(#[from] app_http::HttpError),
     #[error("no device-code login in progress")]
     NoPendingDeviceLogin,
 }
