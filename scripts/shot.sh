@@ -97,6 +97,11 @@
 #                 no hover state leaks into the shot.
 #   settings-crossfade-on  the same row after six clicks of "+": a 6 s crossfade, with
 #                 the description the overlap wording rather than the gapless one.
+#   settings-loudness  the settings page scrolled to the Playback section's loudness rows
+#                 with leveling off: the toggle, and a target row reading "Available once
+#                 leveling is on.".
+#   settings-loudness-on  the same two rows after turning leveling on and clicking the
+#                 target's "+" twice: -12 LUFS, with the description naming the target.
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
 #                 integration reports chosen by --fake-integration-state.
@@ -169,13 +174,14 @@ case "$page" in
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
     history | activity | blocked | \
     history-top | settings | settings-bottom | settings-crossfade | settings-crossfade-on | \
+    settings-loudness | settings-loudness-on | \
     integrations | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -814,6 +820,38 @@ case "$page" in
     sleep 1
     for _ in $(seq 1 6); do
       DISPLAY="$display" xdotool mousemove --sync 377 335 click 1
+      sleep 1
+    done
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-loudness)
+    # The Playback section's loudness rows with leveling off: the toggle and the target
+    # row reading "Available once leveling is on.". The pointer parks in the right-hand
+    # margin so no row shows a hover state.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  settings-loudness-on)
+    # As settings-loudness, then the leveling toggle clicked on and the target's "+"
+    # clicked twice: the value reads "-12 LUFS" and the description changes from
+    # "Available once leveling is on." to the one naming the target and its range.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 280 361 click 1
+    sleep 1
+    for _ in 1 2; do
+      DISPLAY="$display" xdotool mousemove --sync 423 483 click 1
       sleep 1
     done
     DISPLAY="$display" xdotool mousemove --sync 1200 700
