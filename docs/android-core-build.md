@@ -223,3 +223,57 @@ It earns its keep: the first time it ran it failed to compile, because a record 
 `Library` shadowed `com.sun.jna.Library` inside the generated file. Nothing short of
 compiling the bindings finds that — the Rust compiles, the bindings generate, and the
 Kotlin is broken. The record is now `LibraryPage`.
+
+## Phase 9e: the Gradle side
+
+`apps/android` drives both scripts itself, so there is no step to remember before building
+the app. Its own flake has the JDK, Gradle and the Android SDK; the Rust toolchain, the
+NDK and `cargo-ndk` are in *this* flake, so each Rust step runs as
+`nix develop <repoRoot> --command <script>` — one shell per step, and no assumption about
+what was on `PATH` when Gradle started.
+
+| Gradle task | runs | output |
+| --- | --- | --- |
+| `:app:buildRustLibs` | `scripts/build-android-libs.sh` | `target/android-libs/<abi>/libdunlin_ffi.so` |
+| `:app:runUniffiBindgen` | `scripts/gen-bindings.sh` | `target/bindings/kotlin/...` |
+| `:app:generateUniffiBindings` | a `Sync` of the above | `apps/android/app/build/generated/uniffi/...` |
+
+```sh
+cd apps/android
+direnv exec . ./gradlew :app:buildRustLibs :app:generateUniffiBindings
+direnv exec . ./gradlew :app:assembleStaging        # both of the above run first
+```
+
+Four things about that wiring are load-bearing:
+
+- `android.sourceSets.main.jniLibs.srcDirs` points **straight at `target/android-libs`**, so
+  there is no copy of a 4 MiB binary inside `apps/android` and nothing to forget to refresh.
+- `preBuild` **and** the `*JniLibFolders*`/`*NativeLibs*` merge tasks depend on
+  `buildRustLibs`. The merge task is the one that would otherwise quietly package an APK
+  with no native library in it.
+- both `Exec` tasks are `outputs.upToDateWhen { false }`. Cargo is the incremental layer; a
+  warm run is a few seconds, and this is what makes "the APK was built from this commit"
+  true rather than hopeful.
+- `runUniffiBindgen.mustRunAfter(buildRustLibs)`, because `gen-bindings.sh` builds the host
+  cdylib itself and two cargo processes on one `target/` contend for the lock.
+
+The generated Kotlin is **not committed**: it comes from the compiled library's own
+metadata on every build, so there is no second copy of the FFI surface to keep in step.
+
+`debug` and `staging` carry `arm64-v8a` only (size: ~4 MiB of `.so` per ABI on a ~2 MiB
+APK); add `-Pdunlin.abi.x86_64` for an emulator. `release` carries all three. The Kotlin
+side needs `net.java.dev.jna:jna:<v>@aar` — the **ANDROID** artifact, which is what carries
+`libjnidispatch.so` per ABI; the plain jar has desktop natives only and fails to load on a
+phone. A packaged APK should list exactly two `.so` names per ABI:
+
+```sh
+unzip -l apps/android/app/build/outputs/apk/staging/app-staging.apk | grep '\.so$'
+#   lib/arm64-v8a/libdunlin_ffi.so
+#   lib/arm64-v8a/libjnidispatch.so
+```
+
+One lint note: the generated bindings pick their object cleaner with
+`Class.forName("java.lang.ref.Cleaner")`, which Android lint's `NewApi` cannot see through
+(the class is API 33, `minSdk` is 26). `apps/android/app/lint.xml` ignores `NewApi` for
+`**/generated/uniffi/**` only. The alternative is `android_cleaner = true` in a
+`uniffi.toml`, which would also change what `check-kotlin-bindings.sh` compiles.

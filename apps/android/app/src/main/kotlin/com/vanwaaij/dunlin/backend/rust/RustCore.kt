@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.backend.rust
 
 import uniffi.dunlin_ffi.DunlinCore
 import uniffi.dunlin_ffi.DunlinCoreInterface
+import uniffi.dunlin_ffi.SecretStoreCallback
 
 /**
  * Builds a [DunlinCoreInterface], and remembers how it went.
@@ -33,7 +34,17 @@ internal object RustCore {
      * player subscription — which is exactly what makes it the first thing to try on a
      * phone.
      */
-    fun fake(seed: ULong): DunlinCoreInterface? = attempt("fake(seed=$seed)") { DunlinCore.fake(seed) }
+    fun fake(seed: ULong, secrets: SecretStoreCallback?): DunlinCoreInterface? =
+        if (secrets == null) {
+            attempt("fake(seed=$seed)") { DunlinCore.fake(seed) }
+        } else {
+            // The same fake world, but reading and writing its secrets through the
+            // Keystore-backed store. It is what makes stage A exercise the Kotlin→Rust
+            // callback direction as well as Rust→Kotlin, on a real phone.
+            attempt("fake(seed=$seed) + Keystore secrets") {
+                DunlinCore.fakeWithSecretStore(seed, secrets)
+            }
+        }
 
     private inline fun attempt(kind: String, build: () -> DunlinCoreInterface): DunlinCoreInterface? =
         try {

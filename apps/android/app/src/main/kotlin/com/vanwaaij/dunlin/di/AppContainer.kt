@@ -8,16 +8,20 @@ import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.backend.fake.FakeBackend
 import com.vanwaaij.dunlin.backend.rust.RustBackend
+import com.vanwaaij.dunlin.backend.rust.RustCalls
 import com.vanwaaij.dunlin.backend.rust.RustCore
 import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.car.LogcatCarLog
 import com.vanwaaij.dunlin.perf.PerfTools
+import com.vanwaaij.dunlin.secrets.EncryptedFileSecrets
+import com.vanwaaij.dunlin.secrets.KeystoreCipher
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import uniffi.dunlin_ffi.SecretStoreCallback
 
 /**
  * Manual DI: one container, created once, handed down the composition. No Hilt — the graph
@@ -94,10 +98,11 @@ class AppContainer private constructor(
             choice: BackendChoice,
             settings: SettingsStore,
             scope: CoroutineScope,
+            filesDir: File,
         ): Pair<Backend, BackendChoice> {
             val core = when (choice) {
                 BackendChoice.Fake -> null
-                BackendChoice.RustFake -> RustCore.fake(RUST_FAKE_SEED)
+                BackendChoice.RustFake -> RustCore.fake(RUST_FAKE_SEED, secretsIn(filesDir))
                 // The real wiring constructor is not exported yet (see the phase 9e
                 // report, step 6). `rustfake` is the one that proves the FFI today.
                 BackendChoice.Rust -> null
@@ -108,6 +113,20 @@ class AppContainer private constructor(
                 RustBackend(core, scope) to choice
             }
         }
+
+        /**
+         * The Keystore-backed secret store, in its own subdirectory of the app's private
+         * files. Null when the AndroidKeyStore is unavailable (it is a device provider, so
+         * it is absent in a JVM test), in which case the core gets no store and the app
+         * still runs - it simply cannot remember a sign-in.
+         */
+        private fun secretsIn(filesDir: File): SecretStoreCallback? =
+            try {
+                EncryptedFileSecrets(File(filesDir, "secrets"), KeystoreCipher())
+            } catch (error: Throwable) {
+                RustCalls.record("the Keystore is unavailable: ${error::class.java.simpleName}")
+                null
+            }
 
         fun from(application: Application): AppContainer =
             instance ?: synchronized(this) {
@@ -123,7 +142,7 @@ class AppContainer private constructor(
             // build always runs what it was assembled with.
             val requested =
                 if (PerfTools.available) settings.current.backend else BackendChoice.of(BuildConfig.BACKEND)
-            val (backend, active) = backendFor(requested, settings, scope)
+            val (backend, active) = backendFor(requested, settings, scope, application.filesDir)
             diagnostics = Diagnostics.of(requested = requested, active = active)
             return AppContainer(
                 backend = backend,
