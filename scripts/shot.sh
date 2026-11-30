@@ -32,13 +32,19 @@
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   player-paused   as playing, then clicks the play/pause button again (the paused icon).
-#   player-shuffle  as playing, then clicks the shuffle button (its accent-on state).
+#   player-shuffle  as playing, then clicks the shuffle button once (plain shuffle, the
+#                 crossing arrows accent-coloured).
+#   player-shuffle-album  two clicks: "keep album runs" (the disc icon).
+#   player-shuffle-artist  three clicks: "keep artist runs" (the two-people icon), with
+#                 the pointer left on the button so its tooltip names the mode.
 #   player-repeat-one  as playing, then clicks the repeat button twice (Off -> All -> One,
 #                 the repeat-1 icon).
 #   player-muted  as playing, then clicks the left edge of the volume slider (0%, the
 #                 volume-x icon).
 #   collection    clicks "My Collection" in the sidebar.
 #   queue         plays a track, then opens the queue page (Ctrl+Q).
+#   queue-shuffled  as queue, then turns shuffle on: the context heading names the mode
+#                 and the "Reshuffle" button appears next to it.
 #   queue-long-title  opens the queue page with --fake-player-long-title's pre-seeded
 #                 long title/artist "Now playing" row and no clicks — proves a long
 #                 title/artist never pushes a row's fixed-width columns off the window.
@@ -146,8 +152,9 @@ display=":${display_num}"
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
     playlist-ai | album-ai | playlist-sort-menu | playlist-sorted | \
-    playing | seeking | player-paused | player-shuffle | player-repeat-one | \
-    player-muted | collection | queue | queue-long-title | \
+    playing | seeking | player-paused | player-shuffle | player-shuffle-album | \
+    player-shuffle-artist | player-repeat-one | \
+    player-muted | collection | queue | queue-shuffled | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
     sleep-menu | now-playing-sleep | \
@@ -160,7 +167,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -457,6 +464,39 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 200 500
     sleep 1
     ;;
+  player-shuffle-album)
+    # The shuffle button cycles Off -> Shuffle -> album runs -> artist runs: two
+    # clicks lands on album runs (the disc icon, accent-coloured).
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
+    ;;
+  player-shuffle-artist)
+    # Three clicks: artist runs (the two-people icon). The pointer stays on the button
+    # so its tooltip ("Shuffle: artist runs") is in the shot, which is what names the
+    # mode a bare icon cannot.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    for _ in 1 2 3; do
+      DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+      sleep 1
+    done
+    # Off the button and back on: a tooltip already on screen keeps the label it was
+    # built with, so hovering afresh is what shows the mode just clicked to.
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 548 768
+    sleep 2
+    ;;
   player-repeat-one)
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
@@ -503,6 +543,20 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 578 425 click 1
     sleep 1
     DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    ;;
+  queue-shuffled)
+    # As `queue`, then one click on the player bar's shuffle button: the context
+    # section's heading says which shuffle is on and grows its "Reshuffle" button.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 200 400
     sleep 1
     ;;
   queue-long-title)
