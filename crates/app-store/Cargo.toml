@@ -10,8 +10,15 @@ workspace = true
 
 [dependencies]
 directories = "6"
-keyring = { version = "3", features = ["sync-secret-service"] }
 thiserror = "2"
+
+# The OS keyring is desktop-only. Android has no Secret Service and keeping `keyring` out
+# of the Android graph entirely is what makes the silence explicit: on Android the crate
+# offers the traits and the file/memory stores, and the Keystore implementation arrives
+# through the FFI (phase 8e). `keyring` 3 would otherwise *compile* for Android and
+# silently store nothing, which is the worst of the three outcomes.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service"] }
 
 [dev-dependencies]
 tempfile = "3"

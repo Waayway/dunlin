@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{FileStore, KeyringBackend, KeyringStore, SecretServiceBackend, SessionStore};
+use crate::{FileStore, KeyringBackend, KeyringStore, SessionStore};
 
 /// Picks the OS keyring if `backend` answers a `get()` round trip (which a real startup
 /// needs to do anyway, to find out whether a session is already saved), otherwise falls
@@ -15,8 +15,13 @@ pub fn choose_store(
     }
 }
 
-/// Production entry point: a real secret-service backend if the keyring answers,
-/// otherwise the 0600 file in the app data dir.
+/// Production entry point on desktop: a real secret-service backend if the keyring
+/// answers, otherwise the 0600 file in the app data dir.
+///
+/// Not available on Android: a plain file next to the app is not where a phone's tokens
+/// belong (phase 8e hands in a Keystore-backed store instead), so the function is absent
+/// rather than quietly writing one.
+#[cfg(not(target_os = "android"))]
 pub fn open_default_store(
     keyring_service: &str,
     keyring_account: &str,
@@ -31,7 +36,7 @@ pub fn open_default_store(
         std::fs::create_dir_all(parent)?;
     }
 
-    let store = match SecretServiceBackend::new(keyring_service, keyring_account) {
+    let store = match crate::SecretServiceBackend::new(keyring_service, keyring_account) {
         Ok(backend) => choose_store(Box::new(backend), fallback_path),
         Err(_) => Box::new(FileStore::at(fallback_path)),
     };
