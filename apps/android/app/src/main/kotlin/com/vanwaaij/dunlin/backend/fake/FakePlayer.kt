@@ -1,0 +1,207 @@
+package com.vanwaaij.dunlin.backend.fake
+
+import com.vanwaaij.dunlin.domain.PlaybackStatus
+import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.domain.QueueItem
+import com.vanwaaij.dunlin.domain.RepeatMode
+import com.vanwaaij.dunlin.domain.ShuffleMode
+import com.vanwaaij.dunlin.domain.ShuffleOrder
+import com.vanwaaij.dunlin.domain.SleepTimer
+import com.vanwaaij.dunlin.domain.SleepTimerCountdown
+import com.vanwaaij.dunlin.domain.Track
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * The simulated transport behind [FakeBackend]: it owns the [PlayerState] and the queue
+ * mechanics, and advances on [tick] instead of on decoded audio. No sound is produced.
+ *
+ * It is not thread-safe on its own; [FakeBackend] holds a mutex around every call, which
+ * is also why nothing here suspends.
+ */
+internal class FakePlayer(private val shuffleSeed: Long) {
+
+    private val _state = MutableStateFlow(PlayerState(volumePosition = DEFAULT_VOLUME))
+    val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    val current: PlayerState get() = _state.value
+
+    private val played = mutableListOf<Track>()
+    private var entryCounter = 0
+    private var elapsedMs = 0L
+    private var sleepArmedAtMs = 0L
+
+    /** Loads [tracks] (already AI-filtered), starting at [startAt] if it is in the list. */
+    fun load(tracks: List<Track>, contextLabel: String, startAt: Track?) {
+        val ordered = ShuffleOrder.shuffleTracks(tracks, current.shuffle, shuffleSeed)
+        val from = ordered.indexOfFirst { it.id == startAt?.id }.takeIf { it >= 0 } ?: 0
+        val queue = ordered.drop(from) + ordered.take(from)
+        elapsedMs = 0
+        sleepArmedAtMs = 0
+        played.clear()
+        _state.value = current.copy(
+            status = PlaybackStatus.Playing,
+            current = queue.first(),
+            positionMs = 0,
+            contextLabel = contextLabel,
+            contextQueue = queue.drop(1).toQueueItems("ctx"),
+        )
+    }
+
+    fun resume(): Boolean {
+        if (current.current == null) return false
+        _state.value = current.copy(status = PlaybackStatus.Playing)
+        return true
+    }
+
+    fun pause() {
+        _state.value = current.copy(status = PlaybackStatus.Paused)
+    }
+
+    fun seek(ms: Long) {
+        _state.value = current.copy(positionMs = ms.coerceIn(0, current.durationMs))
+    }
+
+    fun next() = advance()
+
+    /** Restarts the track unless playback is still near its start, like the desktop does. */
+    fun previous() {
+        if (current.positionMs > RESTART_WINDOW_MS) {
+            _state.value = current.copy(positionMs = 0)
+            return
+        }
+        val earlier = played.removeLastOrNull()
+        if (earlier == null) {
+            _state.value = current.copy(positionMs = 0)
+            return
+        }
+        val leaving = current.current
+        _state.value = current.copy(
+            current = earlier,
+            positionMs = 0,
+            contextQueue = listOfNotNull(leaving).toQueueItems("ctx") + current.contextQueue,
+        )
+    }
+
+    fun enqueue(tracks: List<Track>) {
+        _state.value = current.copy(userQueue = current.userQueue + tracks.toQueueItems("user"))
+    }
+
+    fun removeEntry(entryId: String) {
+        _state.value = current.copy(
+            userQueue = current.userQueue.filterNot { it.entryId == entryId },
+            contextQueue = current.contextQueue.filterNot { it.entryId == entryId },
+        )
+    }
+
+    fun setShuffle(mode: ShuffleMode) {
+        val reordered = if (mode == ShuffleMode.Off) {
+            current.contextQueue
+        } else {
+            ShuffleOrder.shuffleTracks(current.contextQueue.map { it.track }, mode, shuffleSeed)
+                .toQueueItems("ctx")
+        }
+        _state.value = current.copy(shuffle = mode, contextQueue = reordered)
+    }
+
+    fun setRepeat(mode: RepeatMode) {
+        _state.value = current.copy(repeat = mode)
+    }
+
+    fun setVolumePosition(position: Float) {
+        _state.value = current.copy(volumePosition = position.coerceIn(0f, 1f))
+    }
+
+    fun setSleepTimer(timer: SleepTimer) {
+        sleepArmedAtMs = elapsedMs
+        _state.value = current.copy(sleepTimer = timer)
+    }
+
+    /** Drops whatever the AI filter now rejects out of both queues. */
+    fun dropTracks(predicate: (Track) -> Boolean) {
+        _state.value = current.copy(
+            userQueue = current.userQueue.filterNot { predicate(it.track) },
+            contextQueue = current.contextQueue.filterNot { predicate(it.track) },
+        )
+    }
+
+    /** Replaces the current track in place, for a favourite toggle. */
+    fun updateCurrent(transform: (Track) -> Track) {
+        val track = current.current ?: return
+        _state.value = current.copy(current = transform(track))
+    }
+
+    /** Advances the simulated playback by [deltaMs]: position, track change, sleep timer. */
+    fun tick(deltaMs: Long) {
+        val snapshot = current
+        if (snapshot.status != PlaybackStatus.Playing || snapshot.current == null) return
+        elapsedMs += deltaMs
+        val position = snapshot.positionMs + deltaMs
+        val ended = position >= snapshot.durationMs
+        if (SleepTimerCountdown.shouldStop(snapshot.sleepTimer, elapsedMs - sleepArmedAtMs, ended)) {
+            _state.value = snapshot.copy(
+                status = PlaybackStatus.Paused,
+                positionMs = if (ended) snapshot.durationMs else position,
+                sleepTimer = SleepTimer.Off,
+            )
+            return
+        }
+        if (!ended) {
+            _state.value = snapshot.copy(positionMs = position)
+            return
+        }
+        advance()
+    }
+
+    /** What the sleep-timer countdown shows; null when nothing is armed. */
+    fun sleepTimerDisplay(): String? =
+        SleepTimerCountdown.display(current.sleepTimer, elapsedMs - sleepArmedAtMs)
+
+    private fun advance() {
+        val snapshot = current
+        if (snapshot.repeat == RepeatMode.One && snapshot.current != null) {
+            _state.value = snapshot.copy(positionMs = 0, status = PlaybackStatus.Playing)
+            return
+        }
+        snapshot.current?.let { played += it }
+        val fromUser = snapshot.userQueue.firstOrNull()
+        val upcoming = fromUser ?: snapshot.contextQueue.firstOrNull()
+        if (upcoming == null) {
+            restartOrStop(snapshot)
+            return
+        }
+        _state.value = snapshot.copy(
+            status = PlaybackStatus.Playing,
+            current = upcoming.track,
+            positionMs = 0,
+            userQueue = if (fromUser != null) snapshot.userQueue.drop(1) else snapshot.userQueue,
+            contextQueue = if (fromUser != null) snapshot.contextQueue else snapshot.contextQueue.drop(1),
+        )
+    }
+
+    private fun restartOrStop(snapshot: PlayerState) {
+        if (snapshot.repeat == RepeatMode.All && played.isNotEmpty()) {
+            val again = played.toList()
+            played.clear()
+            _state.value = snapshot.copy(
+                status = PlaybackStatus.Playing,
+                current = again.first(),
+                positionMs = 0,
+                contextQueue = again.drop(1).toQueueItems("ctx"),
+            )
+            return
+        }
+        _state.value = snapshot.copy(status = PlaybackStatus.Idle, positionMs = 0, current = null)
+    }
+
+    private fun List<Track>.toQueueItems(prefix: String): List<QueueItem> = map { track ->
+        entryCounter += 1
+        QueueItem(entryId = "$prefix-$entryCounter", track = track)
+    }
+
+    private companion object {
+        const val DEFAULT_VOLUME = 0.7f
+        const val RESTART_WINDOW_MS = 3_000L
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors DunlinDarkSurface in ui/theme/Palette.kt so the window does not flash. -->
+    <color name="window_background">#FF121316</color>
+    <color name="ic_launcher_background">#FF1B2228</color>
+</resources>

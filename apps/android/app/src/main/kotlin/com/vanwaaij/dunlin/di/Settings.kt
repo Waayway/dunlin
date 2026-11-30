@@ -1,0 +1,25 @@
+package com.vanwaaij.dunlin.di
+
+import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.ui.theme.ThemeChoice
+
+/**
+ * The few settings the phase 9a app has. Short on purpose: the real settings live in the
+ * shared Rust store and arrive in phase 8.
+ */
+data class Settings(
+    /**
+     * Decision D4. Default OFF: the owner wants AI-tagged tracks filtered unless he opts
+     * in. (The desktop decisions log writes the default as ON; this brief overrides it for
+     * the phone, and the switch flips either way in one tap.)
+     */
+    val allowAiTracks: Boolean = false,
+    val quality: Quality = Quality.Lossless,
+    val theme: ThemeChoice = ThemeChoice.System,
+    /**
+     * JankStats on, logging to the `DunlinJank` logcat tag and showing the small overlay.
+     * Default OFF, and the switch only appears in a debug or staging build
+     * (`com.vanwaaij.dunlin.perf.PerfTools`): measuring costs a per-frame listener.
+     */
+    val showFrameStats: Boolean = false,
+)
