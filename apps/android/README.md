@@ -27,6 +27,17 @@ Two things the flake sets that a plain checkout would get wrong:
 - `android.aapt2FromMavenOverride` points at the nix `aapt2`. AGP otherwise downloads a prebuilt `aapt2`
   from Maven, which cannot run on NixOS.
 
+The androidx versions in `gradle/libs.versions.toml` are pinned below the newest releases on purpose: the
+current Compose, `core-ktx` and `lifecycle` builds require AGP 9.1 and `compileSdk 37`, and this project is on
+Gradle 8.14.6 with AGP 8.13.2. Lint reports those as `GradleDependency` / `NewerVersionAvailable` warnings;
+moving up means moving to AGP 9 and Gradle 9 first.
+
+To check an APK after building it:
+
+```sh
+aapt2 dump badging app/build/outputs/apk/debug/app-debug.apk | grep -iE 'sdkversion|launchable|^package'
+```
+
 ## Install and run on a phone
 
 The debug APK is unsigned-for-release but signed with the Android debug key, so it installs by sideloading.
