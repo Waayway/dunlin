@@ -1,5 +1,6 @@
 use app_core::{
     Album, AlbumId, Artist, ArtistId, ImageId, SearchResults, Track, TrackDuration, TrackId,
+    TrackMeta,
 };
 use tidlers::client::models::search::{
     SearchAlbumHit, SearchArtistHit, SearchResultsResponse, SearchTrackHit,
@@ -52,6 +53,17 @@ fn map_search_track(hit: &SearchTrackHit) -> Track {
     };
 
     Track {
+        // A search hit has no "added" date of its own (it is in nobody's collection yet)
+        // but it does carry a popularity and its album's release date.
+        meta: TrackMeta {
+            popularity: hit.popularity,
+            added_at: None,
+            release_year: hit
+                .album
+                .as_ref()
+                .and_then(|album| album.release_date.as_deref())
+                .and_then(parse_release_year),
+        },
         id: TrackId::new(hit.id.to_string()),
         title: hit.title.clone(),
         artist_id,

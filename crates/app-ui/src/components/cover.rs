@@ -365,6 +365,7 @@ mod tests {
 
     fn track(id: &str, cover: Option<&str>) -> Track {
         Track {
+            meta: Default::default(),
             id: TrackId::new(id),
             title: "A Track".to_string(),
             artist_id: ArtistId::new("artist-1"),

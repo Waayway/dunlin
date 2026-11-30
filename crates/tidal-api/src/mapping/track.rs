@@ -1,6 +1,8 @@
-use app_core::{AlbumId, ArtistId, ImageId, Track, TrackDuration, TrackId};
+use app_core::{AlbumId, ArtistId, ImageId, Track, TrackDuration, TrackId, TrackMeta};
+use tidlers::client::models::collection::track::CollectionFavoriteTrackEntry;
 use tidlers::client::models::track::Track as TidalTrack;
 
+use super::dates::{parse_epoch_secs, parse_release_year};
 use super::quality::map_quality;
 
 /// Maps a tidlers `Track` (used by album items, playlist items, favorites and top
@@ -24,6 +26,18 @@ pub fn map_track(track: &TidalTrack) -> Track {
     };
 
     Track {
+        // The three sortable extras, where this payload carries them: `popularity` is
+        // always there, `dateAdded` only on playlist entries, and the release year comes
+        // from the embedded album (an album listing's own items have neither date).
+        meta: TrackMeta {
+            popularity: track.popularity,
+            added_at: track.date_added.as_deref().and_then(parse_epoch_secs),
+            release_year: track
+                .album
+                .as_ref()
+                .and_then(|album| album.release_date.as_deref())
+                .and_then(parse_release_year),
+        },
         id: TrackId::new(track.id.to_string()),
         title: track.title.clone(),
         artist_id: ArtistId::new(track.artist.id.to_string()),
@@ -38,6 +52,16 @@ pub fn map_track(track: &TidalTrack) -> Track {
         ai: false,
         cover,
     }
+}
+
+/// A favorites entry: the same track, with the date **the collection** says it was
+/// added. The entry's `created` is the real "date added" — the track object's own
+/// `dateAdded` is null in a favorites payload — so sorting the collection by date added
+/// has to come from here rather than from [`map_track`] alone.
+pub fn map_favorite_track(entry: &CollectionFavoriteTrackEntry) -> Track {
+    let mut track = map_track(&entry.item);
+    track.meta.added_at = parse_epoch_secs(&entry.created).or(track.meta.added_at);
+    track
 }
 
 #[cfg(test)]
@@ -176,6 +200,55 @@ mod tests {
         assert!(!mapped.explicit);
         // No "ai" field in this fixture either — the absent case.
         assert!(!mapped.ai);
+    }
+
+    #[test]
+    fn maps_the_sortable_extras_the_payload_carries() {
+        let track: TidalTrack = serde_json::from_str(TRACK_WITH_ALBUM).unwrap();
+        let mapped = map_track(&track);
+        assert_eq!(mapped.meta.popularity, 53);
+        assert_eq!(mapped.meta.release_year, Some(2022));
+        assert_eq!(
+            mapped.meta.added_at, None,
+            "this payload's dateAdded is null"
+        );
+    }
+
+    #[test]
+    fn a_track_without_an_album_has_no_release_year() {
+        let track: TidalTrack = serde_json::from_str(TRACK_WITHOUT_ALBUM).unwrap();
+        let mapped = map_track(&track);
+        assert_eq!(mapped.meta.release_year, None);
+        assert_eq!(mapped.meta.popularity, 0);
+    }
+
+    #[test]
+    fn a_playlist_entrys_own_date_added_is_read() {
+        let mut value: serde_json::Value = serde_json::from_str(TRACK_WITH_ALBUM).unwrap();
+        value["dateAdded"] = serde_json::json!("2024-03-04T05:06:07.000+0000");
+        let track: TidalTrack = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            map_track(&track).meta.added_at,
+            super::parse_epoch_secs("2024-03-04T05:06:07")
+        );
+    }
+
+    /// A favorites entry wraps the track in `{created, item}`, and `created` is the date
+    /// the collection page sorts by.
+    #[test]
+    fn a_favorites_entry_takes_its_date_added_from_the_entry() {
+        let entry: CollectionFavoriteTrackEntry = serde_json::from_value(serde_json::json!({
+            "created": "2023-11-05T08:09:10.000+0000",
+            "item": serde_json::from_str::<serde_json::Value>(TRACK_WITH_ALBUM).unwrap(),
+        }))
+        .unwrap();
+        let mapped = map_favorite_track(&entry);
+        assert_eq!(
+            mapped.meta.added_at,
+            super::parse_epoch_secs("2023-11-05T08:09:10")
+        );
+        assert_eq!(mapped.title, "Blacklight Shine");
+        assert_eq!(mapped.meta.popularity, 53);
     }
 
     #[test]

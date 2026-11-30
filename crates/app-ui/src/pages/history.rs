@@ -1,3 +1,4 @@
+use app_catalog::{TrackListId, TrackListKind};
 use app_core::{PlayContext, RecentPlays, RecordedPlay, TopArtist, TopTrack};
 use gpui::component::input::Input;
 use gpui::component::scroll::ScrollableElement;
@@ -65,7 +66,24 @@ impl AppShell {
                                 cx,
                             )),
                     )
-                    .child(self.clear_history_button(theme, cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap_small)
+                            // Only "Recently played" is a sortable list; "Most played" is
+                            // a ranking, which is an order of its own.
+                            .when(tab == HistoryTab::Recent, |row| {
+                                row.child(self.sort_button(
+                                    theme,
+                                    TrackListKind::History,
+                                    history_list(),
+                                    cx,
+                                ))
+                            })
+                            .child(self.clear_history_button(theme, cx)),
+                    ),
             )
             .child(div().flex_1().min_h(px(0.0)).child(body))
     }
@@ -104,6 +122,10 @@ impl AppShell {
             )
             .into_any_element(),
             Loadable::Ready(plays) => {
+                // Sorts the page of plays the history query returned (newest first), not
+                // the whole history: paging and the text filter stay the query's job, so
+                // what the sort reorders is exactly what is on screen.
+                let plays = self.sorted_rows(&history_list(), plays);
                 let theme = *theme;
                 let count = plays.len();
                 // One extra item for the trailing paging control.
@@ -397,4 +419,9 @@ pub(crate) fn recent_query(filter: &str, page: u32) -> RecentPlays {
         limit: history_state::PAGE_SIZE,
         offset: page * history_state::PAGE_SIZE,
     }
+}
+
+/// There is one history list, so its remembered sort has one key.
+fn history_list() -> TrackListId {
+    TrackListKind::History.list_id("")
 }

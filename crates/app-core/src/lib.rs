@@ -38,6 +38,7 @@ mod session;
 mod stream;
 mod stream_resolver;
 mod track;
+mod track_meta;
 pub mod volume;
 mod volume_label;
 
@@ -81,4 +82,5 @@ pub use session::Session;
 pub use stream::{ReplayGainTags, ResolvedStream, StreamInfo, StreamSource};
 pub use stream_resolver::StreamResolver;
 pub use track::Track;
+pub use track_meta::TrackMeta;
 pub use volume_label::volume_label;

@@ -30,6 +30,7 @@ impl Play {
     /// album listing shows).
     pub fn to_track(&self) -> Track {
         Track {
+            meta: Default::default(),
             id: self.track.clone(),
             title: self.title.clone(),
             artist_id: self.artist_id.clone(),
