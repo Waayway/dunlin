@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.net.toUri
 
 /**
  * Opens a sign-in page. A Custom Tab first, because it keeps the user inside Dunlin, shares
@@ -20,7 +21,7 @@ object SignInBrowser {
 
     /** True when the page was handed to something; false when the user must copy the URL. */
     fun open(context: Context, url: String): Boolean {
-        val uri = Uri.parse(url)
+        val uri = url.toUri()
         return try {
             CustomTabsIntent.Builder()
                 .setShowTitle(true)

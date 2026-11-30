@@ -238,6 +238,14 @@ JDK, Gradle and the Android SDK; the Rust toolchain, the NDK and `cargo-ndk` are
 ```sh
 ./gradlew :app:buildRustLibs            # scripts/build-android-libs.sh -> target/android-libs/<abi>/libdunlin_ffi.so
 ./gradlew :app:generateUniffiBindings   # scripts/gen-bindings.sh -> app/build/generated/uniffi/uniffi/dunlin_ffi/dunlin_ffi.kt
+
+# Iterating on Kotlin only: skip both cargo steps once their outputs exist on disk
+# (target/android-libs/<abi>/ and target/bindings/kotlin/). Both tasks are deliberately
+# never up-to-date - cargo is the incremental layer, not a Gradle timestamp - so skipping
+# them by hand is the only way not to pay for cargo on every unit-test run. Drop the -x
+# flags for anything that packages an APK.
+./gradlew :app:testDebugUnitTest -x buildRustLibs -x runUniffiBindgen
+./gradlew :app:lintDebug -x buildRustLibs -x runUniffiBindgen
 ```
 
 Both run automatically: `preBuild` and the `jniLibs` merge depend on the first, every Kotlin compilation on
