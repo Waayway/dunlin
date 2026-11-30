@@ -20,6 +20,11 @@ pub struct MprisSnapshot {
     pub art_url: Option<String>,
     pub position: TrackDuration,
     pub volume: f64,
+    /// The spec's `Rate`: how fast playback runs, 1.0 being normal. Carried in the
+    /// snapshot (unlike `LoopStatus`/`Shuffle`, which are not) because clients extrapolate
+    /// the position between `Seeked` signals from it — a widget that did not know about a
+    /// 2x would show a progress bar running at half the real pace.
+    pub rate: f64,
     pub can_go_next: bool,
     pub can_go_previous: bool,
     pub can_play: bool,
@@ -40,6 +45,7 @@ impl Default for MprisSnapshot {
             art_url: None,
             position: TrackDuration::ZERO,
             volume: 1.0,
+            rate: 1.0,
             can_go_next: false,
             can_go_previous: false,
             can_play: false,
@@ -56,9 +62,13 @@ impl MprisSnapshot {
         // The spec's `Volume` is the linear multiplier, which is what `PlayerState`
         // holds — the slider's dB position never leaves the UI (`app_core::volume`).
         let volume = f64::from(state.volume.clamp(0.0, 1.0));
+        // Already on the engine's 0.5..=2.0 grid, so nothing to clamp: `PlaybackSpeed` is
+        // the only way a speed reaches the player at all.
+        let rate = state.speed.as_f64();
         let Some(track) = state.current_track() else {
             return Self {
                 volume,
+                rate,
                 ..Self::default()
             };
         };
@@ -74,6 +84,7 @@ impl MprisSnapshot {
             art_url: art.art_url(track),
             position: state.position,
             volume,
+            rate,
             can_go_next: index + 1 < state.queue.len(),
             can_go_previous: index > 0,
             can_play: true,
@@ -156,6 +167,24 @@ mod tests {
         assert_eq!(snapshot.status, PlaybackStatus::Playing);
         assert_eq!(snapshot.position, TrackDuration::from_secs(42));
         assert_eq!(snapshot.volume, 0.25);
+    }
+
+    /// `Rate` follows the player's speed, with or without a track loaded — a client that
+    /// read it while the queue was empty would otherwise be told 1.0 and then never see a
+    /// change when playback started.
+    #[test]
+    fn the_rate_follows_the_players_speed() {
+        let mut state = state_with(app_fakes::build_tracks(), Some(0));
+        assert_eq!(MprisSnapshot::from_state(&state, &NoArtUrls).rate, 1.0);
+
+        state.speed = app_core::PlaybackSpeed::MAX;
+        assert_eq!(MprisSnapshot::from_state(&state, &NoArtUrls).rate, 2.0);
+
+        let empty = PlayerState {
+            speed: app_core::PlaybackSpeed::MIN,
+            ..PlayerState::default()
+        };
+        assert_eq!(MprisSnapshot::from_state(&empty, &NoArtUrls).rate, 0.5);
     }
 
     #[test]

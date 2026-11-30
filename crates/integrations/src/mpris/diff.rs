@@ -4,7 +4,9 @@ use crate::mpris::metadata::{metadata, playback_status, position};
 use crate::mpris::snapshot::MprisSnapshot;
 
 /// A position change larger than this, without a track change, is a seek rather than
-/// playback progressing (snapshots arrive about once a second while playing).
+/// playback progressing (snapshots arrive about once a second while playing). Scaled by
+/// the playback rate, since the position is track time: at 2x, a second of wall clock
+/// moves it two seconds, which is ordinary progress rather than a jump.
 const SEEK_THRESHOLD_SECS: u64 = 2;
 
 /// The `PropertiesChanged` payload between two snapshots: only what actually changed, so
@@ -22,6 +24,9 @@ pub(crate) fn changed_properties(old: &MprisSnapshot, new: &MprisSnapshot) -> Ve
     }
     if old.volume != new.volume {
         changed.push(Property::Volume(new.volume));
+    }
+    if old.rate != new.rate {
+        changed.push(Property::Rate(new.rate));
     }
     if old.can_go_next != new.can_go_next {
         changed.push(Property::CanGoNext(new.can_go_next));
@@ -49,7 +54,8 @@ pub(crate) fn seeked(old: &MprisSnapshot, new: &MprisSnapshot) -> Option<Time> {
         return None;
     }
     let (from, to) = (old.position.as_secs(), new.position.as_secs());
-    let jumped = to < from || to.saturating_sub(from) > SEEK_THRESHOLD_SECS;
+    let threshold = (SEEK_THRESHOLD_SECS as f64 * new.rate.max(1.0)) as u64;
+    let jumped = to < from || to.saturating_sub(from) > threshold;
     jumped.then(|| position(new))
 }
 
@@ -137,6 +143,36 @@ mod tests {
             changed_properties(&before, &after),
             vec![Property::Volume(0.5)]
         );
+    }
+
+    /// A speed change is announced, so a client's own progress bar re-extrapolates from
+    /// the new rate instead of drifting.
+    #[test]
+    fn a_rate_change_is_announced() {
+        let before = snapshot_at(1, 10);
+        let mut after = before.clone();
+        after.rate = 2.0;
+        assert_eq!(
+            changed_properties(&before, &after),
+            vec![Property::Rate(2.0)]
+        );
+    }
+
+    /// At 2x the position advances two seconds per snapshot, which is progress rather
+    /// than a seek: without the rate in the threshold every tick would fire a spurious
+    /// `Seeked`.
+    #[test]
+    fn progress_at_double_speed_is_not_mistaken_for_a_seek() {
+        let mut before = snapshot_at(1, 10);
+        let mut after = snapshot_at(1, 13);
+        before.rate = 2.0;
+        after.rate = 2.0;
+        assert_eq!(seeked(&before, &after), None);
+
+        // A real jump at 2x is still a jump.
+        let mut jumped = snapshot_at(1, 90);
+        jumped.rate = 2.0;
+        assert_eq!(seeked(&before, &jumped), Some(Time::from_secs(90)));
     }
 
     #[test]

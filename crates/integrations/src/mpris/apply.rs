@@ -12,6 +12,7 @@ pub async fn apply(actions: &[PlayerAction], player: &dyn Player) -> Result<(), 
             PlayerAction::Previous => player.previous().await?,
             PlayerAction::Seek(position) => player.seek(*position).await?,
             PlayerAction::SetVolume(volume) => player.set_volume(*volume).await?,
+            PlayerAction::SetSpeed(speed) => player.set_speed(*speed).await?,
         }
     }
     Ok(())
@@ -84,6 +85,13 @@ mod tests {
         let player = player_at(0);
         run(MprisCommand::SetVolume(0.3), &player);
         assert!((player.state().volume - 0.3).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn setting_the_rate_lands_on_the_player_as_a_speed() {
+        let player = player_at(0);
+        run(MprisCommand::SetRate(1.5), &player);
+        assert_eq!(player.state().speed, app_core::PlaybackSpeed::from_f32(1.5));
     }
 
     #[test]

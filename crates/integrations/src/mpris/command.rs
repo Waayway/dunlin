@@ -1,4 +1,4 @@
-use app_core::{PlaybackStatus, PlayerState, TrackDuration};
+use app_core::{PlaybackSpeed, PlaybackStatus, PlayerState, TrackDuration};
 
 use crate::mpris::track_path::track_path;
 
@@ -22,6 +22,8 @@ pub enum MprisCommand {
         micros: i64,
     },
     SetVolume(f64),
+    /// `Rate`: playback speed, 1.0 being normal.
+    SetRate(f64),
 }
 
 /// What a command should do to `app_core::Player`. Nothing else in this crate calls the
@@ -34,6 +36,7 @@ pub enum PlayerAction {
     Previous,
     Seek(TrackDuration),
     SetVolume(f32),
+    SetSpeed(PlaybackSpeed),
 }
 
 /// Translates a command against the current state into zero or more player calls.
@@ -103,6 +106,15 @@ pub fn plan(command: &MprisCommand, state: &PlayerState) -> Vec<PlayerAction> {
         // silently halve what every other MPRIS client asks for.
         MprisCommand::SetVolume(volume) => {
             vec![PlayerAction::SetVolume(volume.clamp(0.0, 1.0) as f32)]
+        }
+        // Rounded onto the 0.05 grid and clamped into 0.5..=2.0 by `PlaybackSpeed`, so a
+        // client that ignores `MinimumRate`/`MaximumRate` (or sends a 0, which the spec
+        // says to treat as a pause and which we take as the slowest speed instead of
+        // dividing by it) gets the nearest speed the player can actually play at.
+        MprisCommand::SetRate(rate) => {
+            vec![PlayerAction::SetSpeed(PlaybackSpeed::from_f32(
+                *rate as f32,
+            ))]
         }
     }
 }
@@ -343,6 +355,35 @@ mod tests {
                 &state
             )
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn set_rate_lands_on_the_nearest_speed_the_player_can_play() {
+        let state = playing_at(0, 0);
+        assert_eq!(
+            plan(&MprisCommand::SetRate(1.5), &state),
+            vec![PlayerAction::SetSpeed(PlaybackSpeed::from_f32(1.5))]
+        );
+        // Off the grid, out of range, and the spec's "0.0 means pause" — none of which
+        // may become a ratio the engine cannot play.
+        assert_eq!(
+            plan(&MprisCommand::SetRate(1.23), &state),
+            vec![PlayerAction::SetSpeed(PlaybackSpeed::from_f32(1.25))]
+        );
+        assert_eq!(
+            plan(&MprisCommand::SetRate(8.0), &state),
+            vec![PlayerAction::SetSpeed(PlaybackSpeed::MAX)]
+        );
+        assert_eq!(
+            plan(&MprisCommand::SetRate(0.0), &state),
+            vec![PlayerAction::SetSpeed(PlaybackSpeed::MIN)]
+        );
+        // A rate set with nothing playing is still accepted: it is a property of the
+        // player, not of the track (unlike Play/Next, which need something to act on).
+        assert_eq!(
+            plan(&MprisCommand::SetRate(2.0), &PlayerState::default()),
+            vec![PlayerAction::SetSpeed(PlaybackSpeed::MAX)]
         );
     }
 
