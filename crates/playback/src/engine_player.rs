@@ -5,14 +5,15 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CoreError, OutputRatePolicy, PlayContext, PlayReporter,
-    PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference, RepeatMode,
-    ReplayGainMode, ShuffleMode, StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, OutputRatePolicy, PlayContext,
+    PlayReporter, PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference,
+    RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 
+use crate::crossfade_cell::CrossfadeCell;
 use crate::events;
 use crate::load::resolve_and_load;
 use crate::quality_cell::QualityCell;
@@ -42,6 +43,9 @@ pub struct EnginePlayer {
     resolver: Arc<dyn StreamResolver>,
     reporter: Arc<dyn PlayReporter>,
     preference: Arc<QualityCell>,
+    /// Shared with the event thread, which has to prefetch early enough for the engine to
+    /// have something to fade into.
+    crossfade: Arc<CrossfadeCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -94,11 +98,15 @@ impl EnginePlayer {
         let hub = Arc::new(StateHub::default());
         let shutdown = Arc::new(AtomicBool::new(false));
         let preference = Arc::new(QualityCell::new(preference));
+        // Off until the settings are applied (`PlayerSettings::set_crossfade`), which is
+        // also what the engine itself starts at: a fresh install is gapless.
+        let crossfade = Arc::new(CrossfadeCell::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
             background,
             preference: preference.clone(),
+            crossfade: crossfade.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -115,6 +123,7 @@ impl EnginePlayer {
             resolver,
             reporter,
             preference,
+            crossfade,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -418,6 +427,14 @@ impl PlayerSettings for EnginePlayer {
             use_album_gain: mode == ReplayGainMode::Album,
         }))
     }
+
+    fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError> {
+        // Two readers, both needed: the engine (which does the overlap) and the event
+        // thread's prefetch (which has to hand the engine the next track before the
+        // overlap is due to start).
+        self.crossfade.set(crossfade);
+        self.send(Command::SetCrossfade(crossfade.as_duration()))
+    }
 }
 
 /// `app_core`'s persisted output-rate policy -> the engine's own. The two enums are
@@ -713,6 +730,24 @@ mod tests {
             .with_fixture_at("t1", &a, 44_100)
             .with_fixture_at("t2", &b, 96_000)
             .with_fixture_at("t3", &c, 48_000)
+    }
+
+    /// Both readers of the setting have to see it: the engine (through the command
+    /// channel, which is what performs the overlap) and the event thread's prefetch cell
+    /// (which is what gets the engine a track to overlap *with* in time).
+    #[test]
+    fn setting_the_crossfade_reaches_the_engine_and_the_prefetch() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        assert_eq!(player.crossfade.get(), CrossfadeSecs::OFF);
+
+        player.set_crossfade(CrossfadeSecs::new(8)).unwrap();
+        assert_eq!(player.crossfade.get(), CrossfadeSecs::new(8));
+
+        player.set_crossfade(CrossfadeSecs::OFF).unwrap();
+        assert_eq!(player.crossfade.get(), CrossfadeSecs::OFF);
     }
 
     #[test]

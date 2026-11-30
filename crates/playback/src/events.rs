@@ -4,8 +4,8 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, PlayReporter, PlaybackStatus, StreamInfo, StreamResolver, Track,
-    TrackDuration,
+    BackgroundRuntime, BoxFuture, CrossfadeSecs, PlayReporter, PlaybackStatus, StreamInfo,
+    StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 
@@ -23,6 +23,9 @@ pub(crate) struct Deps {
     pub(crate) reporter: Arc<dyn PlayReporter>,
     pub(crate) background: Arc<dyn BackgroundRuntime>,
     pub(crate) preference: Arc<crate::quality_cell::QualityCell>,
+    /// Read on every position tick: a crossfade has to be prefetched earlier than a
+    /// gapless boundary does. See [`crate::crossfade_cell::CrossfadeCell`].
+    pub(crate) crossfade: Arc<crate::crossfade_cell::CrossfadeCell>,
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -57,7 +60,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
             let candidate = hub.mutate(|inner| {
                 credit_listen_time(inner, position);
                 inner.state.position = position;
-                prefetch_candidate(inner)
+                prefetch_candidate(inner, deps.crossfade.get())
             });
             if let Some(next_track) = candidate {
                 spawn(
@@ -176,7 +179,7 @@ fn credit_listen_time(inner: &mut Inner, position: TrackDuration) {
     inner.last_credit_position = Some(position);
 }
 
-fn prefetch_candidate(inner: &mut Inner) -> Option<Track> {
+fn prefetch_candidate(inner: &mut Inner, crossfade: CrossfadeSecs) -> Option<Track> {
     if inner.expecting_gapless_continue {
         return None;
     }
@@ -185,7 +188,11 @@ fn prefetch_candidate(inner: &mut Inner) -> Option<Track> {
         return None;
     }
     let current = inner.queue.current()?;
-    if !prefetch::should_prefetch(inner.state.position.as_std(), current.duration.as_std()) {
+    if !prefetch::should_prefetch(
+        inner.state.position.as_std(),
+        current.duration.as_std(),
+        crossfade,
+    ) {
         return None;
     }
     let next = inner.queue.peek_next()?.clone();

@@ -1,4 +1,4 @@
-use crate::{CoreError, OutputRatePolicy, QualityPreference, ReplayGainMode};
+use crate::{CoreError, CrossfadeSecs, OutputRatePolicy, QualityPreference, ReplayGainMode};
 
 /// The settings a running player applies live, split out of [`crate::Player`] so the
 /// settings page can hold just this (and so a view that only changes settings cannot
@@ -22,6 +22,11 @@ pub trait PlayerSettings: Send + Sync {
     /// `pre_amp_db` is ignored when `mode` is [`ReplayGainMode::Off`]. Applies to the
     /// next track; the gain of the one already decoding is fixed when it was loaded.
     fn set_replay_gain(&self, mode: ReplayGainMode, pre_amp_db: f32) -> Result<(), CoreError>;
+
+    /// How long the next track overlaps the one playing.
+    /// [`CrossfadeSecs::OFF`] keeps every boundary gapless. Applies from the next track
+    /// boundary on — an overlap already running plays out as it started.
+    fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError>;
 }
 
 /// The output devices the machine offers, as display names. A trait so the settings page
