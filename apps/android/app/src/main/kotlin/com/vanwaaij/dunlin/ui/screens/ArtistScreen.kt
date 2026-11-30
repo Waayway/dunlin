@@ -41,6 +41,7 @@ fun ArtistScreen(
         LazyColumn(contentPadding = contentPadding) {
             item(key = "header") {
                 DetailHeader(
+                    coverUrl = detail.artist.pictureUrl,
                     coverId = detail.artist.id.value,
                     title = detail.artist.name,
                     subtitle = "${detail.albums.size} albums · ${detail.topTracks.size} top tracks",

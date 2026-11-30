@@ -62,6 +62,7 @@ fun AlbumScreen(
             contentPadding = contentPadding,
             header = {
                 DetailHeader(
+                    coverUrl = detail.album.coverUrl,
                     coverId = detail.album.id.value,
                     title = detail.album.title,
                     subtitle = subtitle,

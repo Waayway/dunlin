@@ -1,6 +1,7 @@
 package com.vanwaaij.dunlin.ui.screens
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendResult
@@ -9,8 +10,9 @@ import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.SortOrder
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.images.PlaylistMosaics
 import com.vanwaaij.dunlin.ui.components.DetailHeader
-import com.vanwaaij.dunlin.ui.components.PlaylistCover
+import com.vanwaaij.dunlin.ui.components.PlaylistMosaic
 import com.vanwaaij.dunlin.ui.components.ResultContent
 import com.vanwaaij.dunlin.ui.components.TrackList
 
@@ -46,6 +48,7 @@ fun PlaylistScreen(
             contentPadding = contentPadding,
             header = {
                 DetailHeader(
+                    coverUrl = detail.playlist.coverUrl,
                     coverId = detail.playlist.id.value,
                     title = detail.playlist.title,
                     // The duration is summed from the tracks on this page: the core's
@@ -61,7 +64,14 @@ fun PlaylistScreen(
                     onShuffle = events.onShuffleAll,
                     onSort = events.onOpenSort,
                     cover = { coverModifier ->
-                        PlaylistCover(playlist = detail.playlist, modifier = coverModifier)
+                        // The one screen that has the tracks, so the one that can build
+                        // TIDAL's 2x2 mosaic for a playlist with no cover of its own.
+                        PlaylistMosaic(
+                            playlist = detail.playlist,
+                            trackCovers = PlaylistMosaics.distinctCovers(detail.tracks),
+                            modifier = coverModifier,
+                            shape = MaterialTheme.shapes.medium,
+                        )
                     },
                 )
             },

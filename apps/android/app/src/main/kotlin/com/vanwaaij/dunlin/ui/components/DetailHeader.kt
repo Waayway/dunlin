@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import com.vanwaaij.dunlin.images.CoverSize
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /**
@@ -29,6 +30,7 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
  */
 @Composable
 fun DetailHeader(
+    coverUrl: String?,
     coverId: String,
     title: String,
     subtitle: String,
@@ -47,10 +49,12 @@ fun DetailHeader(
             cover(coverModifier)
         } else {
             CoverArt(
+                url = coverUrl,
                 id = coverId,
                 title = title,
                 modifier = coverModifier,
                 shape = MaterialTheme.shapes.medium,
+                size = CoverSize.Header,
             )
         }
         Text(

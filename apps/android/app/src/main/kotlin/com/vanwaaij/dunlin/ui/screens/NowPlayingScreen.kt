@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.QueueItem
+import com.vanwaaij.dunlin.images.CoverSize
 import com.vanwaaij.dunlin.ui.components.CoverArt
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerControls
@@ -81,6 +82,7 @@ fun NowPlayingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             CoverArt(
+                url = track.coverUrl,
                 id = track.albumId.value,
                 title = track.albumTitle,
                 modifier = Modifier
@@ -88,6 +90,7 @@ fun NowPlayingScreen(
                     .fillMaxWidth()
                     .aspectRatio(1f),
                 shape = MaterialTheme.shapes.large,
+                size = CoverSize.Full,
             )
             Text(
                 text = track.title,

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.domain.HomeItem
+import com.vanwaaij.dunlin.images.CoverSize
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /**
@@ -51,6 +52,7 @@ fun ShelfCard(
                     playlist = item.playlist,
                     modifier = coverModifier,
                     shape = MaterialTheme.shapes.medium,
+                    size = CoverSize.Card,
                 )
             }
 
@@ -63,10 +65,12 @@ fun ShelfCard(
                 modifier = modifier,
             ) { coverModifier ->
                 CoverArt(
+                    url = item.artist.pictureUrl,
                     id = item.artist.id.value,
                     title = item.artist.name,
                     modifier = coverModifier,
                     shape = CircleShape,
+                    size = CoverSize.Card,
                 )
             }
     }

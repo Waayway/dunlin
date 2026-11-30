@@ -48,6 +48,7 @@ fun PlayerBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CoverArt(
+                        url = track.coverUrl,
                         id = track.albumId.value,
                         title = track.albumTitle,
                         modifier = Modifier.size(Dimens.miniPlayerArt),

@@ -68,6 +68,7 @@ fun TrackRow(
             Box(Modifier.width(Dimens.gap))
         } else {
             CoverArt(
+                url = track.coverUrl,
                 id = track.albumId.value,
                 title = track.albumTitle,
                 modifier = Modifier.size(Dimens.rowArt),

@@ -53,6 +53,17 @@ object Motion {
     const val LOGIN_STEP_MS = 120
 
     /**
+     * How long a cover art image takes to fade in over its placeholder.
+     *
+     * Short on purpose. The gradient is already in place and already the right colour, so
+     * the crossfade is there to stop the switch reading as a flicker, not to be seen: a
+     * list of twenty rows each announcing itself for a quarter of a second is a list that
+     * looks slow. 120 ms is about two frames at 60 Hz past the threshold where a change
+     * stops looking instantaneous.
+     */
+    const val CROSSFADE_MS = 120
+
+    /**
      * How long the shell waits before it draws anything for `Checking`. A stored session is
      * read from disk in a few milliseconds, and a spinner that appears and vanishes inside
      * one frame reads as a flash of breakage; below this, the splash stays and nothing moves.
@@ -67,6 +78,7 @@ object Motion {
         NOW_PLAYING_ENTER_MS,
         NOW_PLAYING_EXIT_MS,
         LOGIN_STEP_MS,
+        CROSSFADE_MS,
     )
 
     /** A fade-through is sequential, so its total is what the user waits for. */

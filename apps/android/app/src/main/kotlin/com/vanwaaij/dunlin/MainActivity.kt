@@ -4,10 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.ui.DunlinApp
+import com.vanwaaij.dunlin.ui.LocalCoverLoader
 import com.vanwaaij.dunlin.ui.theme.DunlinTheme
 
 /**
@@ -33,8 +35,14 @@ class MainActivity : ComponentActivity() {
         val container = this.container
         setContent {
             val settings by container.settings.state.collectAsStateWithLifecycle()
-            DunlinTheme(choice = settings.theme) {
-                DunlinApp(container = container)
+            // The cover loader is provided here, outside the theme and outside the sign-in
+            // gate, because it is a property of the process and not of a screen: every
+            // `CoverArt` in the app reads it, including the ones on the login screen's
+            // shell once a session appears.
+            CompositionLocalProvider(LocalCoverLoader provides container.covers) {
+                DunlinTheme(choice = settings.theme) {
+                    DunlinApp(container = container)
+                }
             }
         }
     }

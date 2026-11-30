@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.domain.Album
+import com.vanwaaij.dunlin.images.CoverSize
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /** A card on a Home shelf or in a grid: square cover, title, artist. */
@@ -28,10 +29,12 @@ fun AlbumCard(
             .padding(Dimens.gapTiny),
     ) {
         CoverArt(
+            url = album.coverUrl,
             id = album.id.value,
             title = album.title,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
             shape = MaterialTheme.shapes.medium,
+            size = CoverSize.Card,
         )
         Text(
             text = album.title,

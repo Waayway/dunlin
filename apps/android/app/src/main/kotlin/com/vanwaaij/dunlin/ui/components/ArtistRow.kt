@@ -35,6 +35,7 @@ fun ArtistRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
+            url = artist.pictureUrl,
             id = artist.id.value,
             title = artist.name,
             modifier = Modifier.size(Dimens.artistAvatar),
