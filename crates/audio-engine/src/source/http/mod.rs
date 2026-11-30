@@ -3,7 +3,6 @@ mod worker;
 
 use super::AudioSource;
 use crate::error::AudioError;
-use reqwest::blocking::Client;
 use shared::State;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -51,7 +50,10 @@ impl HttpSource {
         config: HttpSourceConfig,
     ) -> Result<Self, AudioError> {
         let url = url.into();
-        let client = Client::builder()
+        // Through `app_http`, so a stream trusts the same certificate authorities as the
+        // rest of the app (bundled CAs on Android, the platform store elsewhere).
+        let client = app_http::blocking_client_builder()
+            .map_err(|e| AudioError::Http(e.to_string()))?
             .timeout(config.timeout)
             .build()
             .map_err(|e| AudioError::Http(e.to_string()))?;

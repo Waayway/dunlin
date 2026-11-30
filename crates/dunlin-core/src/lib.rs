@@ -31,12 +31,16 @@ pub mod dto;
 mod error;
 mod fake;
 mod listener;
+mod no_devices;
 mod ops;
 mod pump;
+mod real;
 mod track_cache;
 
 pub use config::CoreConfig;
 pub use core::Core;
 pub use error::FacadeError;
 pub use listener::{PlayerListener, Subscription};
+pub use no_devices::NoDevices;
 pub use pump::PumpOutcome;
+pub use real::{CatalogServices, RealDefaults, RealDirs, RealParts, RealReport, SinkFactory};

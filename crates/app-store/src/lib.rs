@@ -8,6 +8,7 @@ mod keyring_store;
 mod memory_store;
 #[cfg(not(target_os = "android"))]
 mod secret_service_backend;
+mod secret_session_store;
 mod session_store;
 
 pub use chooser::choose_store;
@@ -22,4 +23,5 @@ pub use keyring_store::KeyringStore;
 pub use memory_store::MemoryStore;
 #[cfg(not(target_os = "android"))]
 pub use secret_service_backend::SecretServiceBackend;
+pub use secret_session_store::SecretSessionStore;
 pub use session_store::SessionStore;

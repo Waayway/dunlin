@@ -37,10 +37,23 @@ impl ReqwestFetch {
         timeout: Duration,
         max_bytes: u64,
     ) -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(timeout)
-            .build()
-            .unwrap_or_default();
+        // `app_http` owns the root-store decision (bundled CAs on Android, the platform
+        // store everywhere else), so a cover fetch cannot end up trusting a different set
+        // of authorities from the rest of the app. A client that will not build at all
+        // leaves `reqwest`'s default in place and says so: a missing cover is not a reason
+        // to refuse to start, and `ImageLoader` already treats every fetch as fallible.
+        let client = app_http::client_builder()
+            .map_err(|err| err.to_string())
+            .and_then(|builder| {
+                builder
+                    .timeout(timeout)
+                    .build()
+                    .map_err(|err| err.to_string())
+            })
+            .unwrap_or_else(|err| {
+                tracing::warn!(error = %err, "the image client fell back to reqwest's defaults");
+                reqwest::Client::default()
+            });
         Self {
             client,
             allowed_hosts: allowed_hosts.into_iter().collect(),

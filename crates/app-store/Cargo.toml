@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+app-core = { path = "../app-core" }
 directories = "6"
 thiserror = "2"
 tracing = "0.1"

@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 app-core = { path = "../app-core" }
+app-http = { path = "../app-http" }
 async-lock = "3"
 directories = "6"
 futures = "0.3"

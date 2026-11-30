@@ -31,6 +31,7 @@ SHARED_CRATES=(
     app-loudness
     app-settings
     app-history
+    app-http
     app-images
     app-store
     tidal-api

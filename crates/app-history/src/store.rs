@@ -45,7 +45,23 @@ impl SqliteHistory {
     ) -> Result<Self, HistoryError> {
         let dirs = directories::ProjectDirs::from(qualifier, organization, application)
             .ok_or(HistoryError::NoDataDir)?;
-        Self::open(&PathBuf::from(dirs.data_dir()).join("history.sqlite3"))
+        Self::in_dir(dirs.data_dir())
+    }
+
+    /// `<dir>/history.sqlite3`, in a directory the caller already knows.
+    ///
+    /// What a phone uses: `directories::ProjectDirs` has no Android implementation worth
+    /// having (there is no `XDG_DATA_HOME` and the path it would guess is outside the app
+    /// sandbox), so Android passes `Context.getFilesDir()` straight in. The file name
+    /// stays here rather than at the call site, so both platforms keep the same database
+    /// name and `open` stays the "I know the exact path" escape hatch.
+    ///
+    /// SQLite also writes `history.sqlite3-wal` and `-shm` beside it (WAL is switched on
+    /// in `from_connection`), so this wants a directory the app owns — on Android
+    /// `filesDir`, never `cacheDir`, which the system may delete under memory pressure
+    /// mid-write.
+    pub fn in_dir(dir: &Path) -> Result<Self, HistoryError> {
+        Self::open(&PathBuf::from(dir).join("history.sqlite3"))
     }
 
     fn from_connection(connection: Connection) -> Result<Self, HistoryError> {

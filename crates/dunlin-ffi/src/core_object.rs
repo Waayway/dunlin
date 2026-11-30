@@ -8,8 +8,13 @@ use dunlin_core::dto::{
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
 use crate::error::DunlinError;
+use crate::foreign_sink::SinkCounters;
+use crate::real_config::{CoreConfig, CoreInfo};
+use crate::real_core;
 use crate::runtime::CoreRuntime;
 use crate::secrets::{ForeignSecretStore, SecretStoreCallback};
+use crate::sink_callback::PcmSinkCallback;
+use crate::sink_stats::SinkStats;
 
 /// The whole app, behind one object.
 ///
@@ -20,7 +25,12 @@ use crate::secrets::{ForeignSecretStore, SecretStoreCallback};
 #[derive(uniffi::Object)]
 pub struct DunlinCore {
     core: Arc<Core>,
-    runtime: CoreRuntime,
+    runtime: Arc<CoreRuntime>,
+    /// The audio-output counters, shared with every sink the engine builds. `None` for a
+    /// fake core: `FakePlayer` is a state machine with no engine and no sink behind it.
+    sink: Option<Arc<SinkCounters>>,
+    /// What the real wiring chose. `None` for a fake core.
+    info: Option<CoreInfo>,
 }
 
 #[uniffi::export]
@@ -35,8 +45,70 @@ impl DunlinCore {
     pub fn fake(seed: u64) -> Result<Arc<Self>, DunlinError> {
         Ok(Arc::new(Self {
             core: Arc::new(Core::fake(seed)),
-            runtime: CoreRuntime::new()?,
+            runtime: Arc::new(CoreRuntime::new()?),
+            sink: None,
+            info: None,
         }))
+    }
+
+    /// The real app: a real TIDAL session restored from the platform's secret store, the
+    /// real catalogue, library, lyrics, radio and stream resolver, the local play history
+    /// and cover cache in the directories `config` names, and the audio engine writing
+    /// PCM into `sink`.
+    ///
+    /// Three arguments and no more, because everything else is either in `config` (and
+    /// non-secret) or behind one of the two callbacks. In particular **no TIDAL client id
+    /// or secret**: those live inside the `tidlers` dependency, compiled in, exactly as
+    /// they are on the desktop — there is nothing for an Android build to supply and
+    /// nothing of TIDAL's in this repository.
+    ///
+    /// Fails only if the facade itself cannot be assembled. A missing or unwritable
+    /// directory is **not** a failure: the core comes up with the affected feature off and
+    /// says so in [`DunlinCore::info`], because a phone with a full disk should still
+    /// play. A `files_dir` that is not a directory at all is the case
+    /// `tests/real_core.rs` pins down.
+    ///
+    /// Call `restore_session()`/`login_status()` straight after to decide whether to show
+    /// a login screen; the constructor has already restored whatever was saved (locally,
+    /// with no network call).
+    #[uniffi::constructor]
+    pub fn real(
+        config: CoreConfig,
+        secrets: Arc<dyn SecretStoreCallback>,
+        sink: Arc<dyn PcmSinkCallback>,
+    ) -> Result<Arc<Self>, DunlinError> {
+        let runtime = Arc::new(CoreRuntime::new()?);
+        let counters = Arc::new(SinkCounters::default());
+        let (core, info) =
+            real_core::build(&config, secrets, sink, &runtime, Arc::clone(&counters))?;
+        Ok(Arc::new(Self {
+            core: Arc::new(core),
+            runtime,
+            sink: Some(counters),
+            info: Some(info),
+        }))
+    }
+
+    /// What the real wiring chose: the version and device name it was given, which of the
+    /// three on-disk features came up, and which certificate authorities HTTPS trusts.
+    /// `None` for a fake core, which chose none of it.
+    pub fn info(&self) -> Option<CoreInfo> {
+        self.info.clone()
+    }
+
+    /// What the foreign audio output has done so far. All zeroes for a fake core, which
+    /// has no sink at all.
+    pub fn audio_sink_stats(&self) -> SinkStats {
+        match &self.sink {
+            Some(counters) => counters.snapshot(),
+            None => SinkStats {
+                opens: 0,
+                samples_accepted: 0,
+                short_writes: 0,
+                errors: 0,
+                last_error: None,
+            },
+        }
     }
 
     /// [`DunlinCore::fake`] with the platform's secret store wired in, which is the
@@ -52,7 +124,9 @@ impl DunlinCore {
         let store = ForeignSecretStore::wrap(secrets);
         Ok(Arc::new(Self {
             core: Arc::new(Core::fake_with_secret_store(seed, store)),
-            runtime: CoreRuntime::new()?,
+            runtime: Arc::new(CoreRuntime::new()?),
+            sink: None,
+            info: None,
         }))
     }
 

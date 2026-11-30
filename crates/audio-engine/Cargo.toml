@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+app-http = { path = "../app-http", features = ["blocking"] }
 symphonia = { version = "0.6.1", default-features = false, features = [
     "flac",
     "mp3",

@@ -6,7 +6,7 @@ mod error;
 mod http_fetch;
 mod loader;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use app_core::{BoxFuture, CoreError};
@@ -71,14 +71,83 @@ pub fn real_loader_with_limit(
     application: &str,
     max_cache_bytes: u64,
 ) -> std::io::Result<ImageLoader> {
-    let cache_dir = directories::ProjectDirs::from(qualifier, organization, application)
-        .map(|dirs| dirs.cache_dir().join("images"))
-        .unwrap_or_else(|| std::env::temp_dir().join(application).join("images"));
-    let cache = DiskCache::new(cache_dir, max_cache_bytes, Arc::new(SystemClock))?;
+    real_loader_in(
+        &desktop_cache_dir(qualifier, organization, application),
+        max_cache_bytes,
+    )
+}
+
+/// As [`real_loader_with_limit`], but told where to put the cache instead of working it
+/// out from desktop conventions.
+///
+/// This is the constructor a phone uses. Android gives an app exactly one cache directory
+/// (`Context.getCacheDir()`) and no `XDG_CACHE_HOME`, `~/Library/Caches` or
+/// `%LOCALAPPDATA%` for `directories::ProjectDirs` to find — it would answer a path
+/// outside the app sandbox, and the first write would fail with `EACCES`. The covers go
+/// in `<cache_dir>/images`, the same leaf the desktop uses, so a cache directory shared
+/// with other app data stays legible.
+///
+/// `cache_dir` is where the *cache lives*, not the image directory itself; passing the
+/// same directory twice is therefore harmless.
+pub fn real_loader_in(cache_dir: &Path, max_cache_bytes: u64) -> std::io::Result<ImageLoader> {
+    let cache = DiskCache::new(
+        cache_dir.join("images"),
+        max_cache_bytes,
+        Arc::new(SystemClock),
+    )?;
     let fetch = Arc::new(ReqwestFetch::new([DEFAULT_ALLOWED_HOST.to_string()]));
     Ok(ImageLoader::new(
         fetch,
         cache,
         DEFAULT_MAX_CONCURRENT_FETCHES,
     ))
+}
+
+/// Where a desktop keeps its cover cache. Unchanged behaviour, lifted out of
+/// [`real_loader_with_limit`] so the dir-taking constructor is the one both roads lead
+/// to: the desktop resolves a path and then calls exactly what Android calls.
+fn desktop_cache_dir(qualifier: &str, organization: &str, application: &str) -> PathBuf {
+    directories::ProjectDirs::from(qualifier, organization, application)
+        .map(|dirs| dirs.cache_dir().to_path_buf())
+        .unwrap_or_else(|| std::env::temp_dir().join(application))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The dir-taking constructor is the one a phone calls: it must use the directory it
+    /// is handed and nothing else. Each test gets its own `TempDir`, so two of them
+    /// running concurrently cannot share an LRU directory.
+    #[test]
+    fn the_cache_goes_under_the_directory_it_was_given() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let loader = real_loader_in(dir.path(), 1024).expect("a loader");
+        drop(loader);
+        assert!(
+            dir.path().join("images").is_dir(),
+            "the images directory was not created under the given cache dir"
+        );
+    }
+
+    #[test]
+    fn two_loaders_in_different_directories_do_not_share_a_cache() {
+        let one = tempfile::tempdir().expect("a temp dir");
+        let two = tempfile::tempdir().expect("a temp dir");
+        let _first = real_loader_in(one.path(), 1024).expect("a loader");
+        let _second = real_loader_in(two.path(), 1024).expect("a loader");
+        assert_ne!(one.path().join("images"), two.path().join("images"));
+        assert!(one.path().join("images").is_dir());
+        assert!(two.path().join("images").is_dir());
+    }
+
+    /// A directory that cannot be created is reported, not panicked on: on a phone this
+    /// is the difference between "no covers" and "the app will not start".
+    #[test]
+    fn an_unusable_directory_is_an_error() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let file = dir.path().join("not-a-directory");
+        std::fs::write(&file, b"").expect("a file");
+        assert!(real_loader_in(&file, 1024).is_err());
+    }
 }
