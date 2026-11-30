@@ -1,0 +1,76 @@
+package com.vanwaaij.dunlin.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.ui.theme.Dimens
+
+/**
+ * The medium/expanded-width player bar, laid out like the desktop one: the timeline on the
+ * top row across the full width, the track and the transport controls on the row below.
+ */
+@Composable
+fun PlayerBar(
+    state: PlayerState,
+    actions: PlayerActions,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val track = state.current ?: return
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = Dimens.gapTiny,
+    ) {
+        Column(Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall)) {
+            Timeline(
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                onSeek = actions.onSeek,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).clickable(onClick = onOpen),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CoverArt(
+                        id = track.albumId.value,
+                        title = track.albumTitle,
+                        modifier = Modifier.size(Dimens.miniPlayerArt),
+                    )
+                    Box(Modifier.width(Dimens.gap))
+                    Column {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${track.artistName} · ${track.albumTitle}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                PlayerControls(state = state, actions = actions)
+                Box(Modifier.weight(1f))
+            }
+        }
+    }
+}

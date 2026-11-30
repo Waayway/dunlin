@@ -1,0 +1,69 @@
+package com.vanwaaij.dunlin.ui.screens
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import com.vanwaaij.dunlin.backend.BackendResult
+import com.vanwaaij.dunlin.domain.AlbumDetail
+import com.vanwaaij.dunlin.domain.DurationFormat
+import com.vanwaaij.dunlin.domain.SortOrder
+import com.vanwaaij.dunlin.domain.Track
+import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.ui.components.DetailHeader
+import com.vanwaaij.dunlin.ui.components.ResultContent
+import com.vanwaaij.dunlin.ui.components.TrackList
+
+/** Callbacks for a detail page with a track list. Shared by album, playlist and artist. */
+data class TrackListEvents(
+    val onPlayAll: () -> Unit,
+    val onShuffleAll: () -> Unit,
+    val onPlayTrack: (Track) -> Unit,
+    val onBlockedTrack: (Track) -> Unit,
+    val onToggleFavorite: (Track) -> Unit,
+    val onOpenSort: () -> Unit,
+    val onRetry: () -> Unit,
+)
+
+/** The album page: header with play/shuffle/sort, then the virtualised track list. */
+@Composable
+fun AlbumScreen(
+    state: BackendResult<AlbumDetail>,
+    tracks: List<Track>,
+    sort: SortOrder,
+    allowAi: Boolean,
+    currentTrackId: TrackId?,
+    events: TrackListEvents,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
+    ResultContent(
+        result = state,
+        onRetry = events.onRetry,
+        modifier = modifier,
+        isEmpty = { it.tracks.isEmpty() },
+        emptyTitle = "This album has no tracks",
+    ) { detail ->
+        TrackList(
+            tracks = tracks,
+            currentTrackId = currentTrackId,
+            allowAi = allowAi,
+            onPlay = events.onPlayTrack,
+            onBlocked = events.onBlockedTrack,
+            onToggleFavorite = events.onToggleFavorite,
+            contentPadding = contentPadding,
+            header = {
+                DetailHeader(
+                    coverId = detail.album.id.value,
+                    title = detail.album.title,
+                    subtitle = "${detail.album.artistName} · ${detail.album.year} · " +
+                        "${detail.album.trackCount} tracks · " +
+                        DurationFormat.coarse(detail.tracks.sumOf { it.durationMs }) +
+                        " · sorted by ${sort.key.label}",
+                    onPlay = events.onPlayAll,
+                    onShuffle = events.onShuffleAll,
+                    onSort = events.onOpenSort,
+                )
+            },
+        )
+    }
+}

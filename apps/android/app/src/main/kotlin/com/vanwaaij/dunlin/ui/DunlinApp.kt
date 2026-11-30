@@ -1,0 +1,218 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package com.vanwaaij.dunlin.ui
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.ui.components.MiniPlayer
+import com.vanwaaij.dunlin.ui.components.PlayerActions
+import com.vanwaaij.dunlin.ui.components.PlayerBar
+import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
+import com.vanwaaij.dunlin.ui.nav.DunlinNavHost
+import com.vanwaaij.dunlin.ui.nav.Routes
+import com.vanwaaij.dunlin.ui.nav.TopLevelDestination
+import com.vanwaaij.dunlin.ui.nav.WidthClass
+import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
+
+/**
+ * The shell: navigation (bottom bar on compact width, rail on medium and expanded), the
+ * player surface (mini player above the bottom bar, desktop-style two-row player bar when
+ * there is a rail), the sleep timer sheet and the one snackbar.
+ *
+ * Now Playing is fullscreen: it hides the player surface and the top bar, because it *is*
+ * the player.
+ */
+@Composable
+fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
+    val navController = rememberNavController()
+    val player: PlayerViewModel = viewModel(
+        factory = ContainerViewModelFactory(container) { PlayerViewModel(it.backend) },
+    )
+    val playerState by player.state.collectAsStateWithLifecycle()
+    val message by player.message.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    var sleepOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(message) {
+        val text = message ?: return@LaunchedEffect
+        snackbar.showSnackbar(text)
+        player.consumeMessage()
+    }
+
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val route = backStackEntry?.destination?.route
+    val fullscreen = route == Routes.NOW_PLAYING
+
+    val actions = PlayerActions(
+        onPlayPause = player::playPause,
+        onNext = player::next,
+        onPrevious = player::previous,
+        onSeek = player::seek,
+        onCycleShuffle = player::cycleShuffle,
+        onCycleRepeat = player::cycleRepeat,
+        onOpenSleepTimer = { sleepOpen = true },
+    )
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val widthClass = WidthClass.of(maxWidth)
+        CompositionLocalProvider(LocalSnackbar provides snackbar) {
+            Row(Modifier.fillMaxSize()) {
+                if (!widthClass.usesBottomBar && !fullscreen) {
+                    NavRail(
+                        currentRoute = route,
+                        onNavigate = { navController.navigateTopLevel(it) },
+                        onOpenQueue = { navController.navigate(Routes.QUEUE) },
+                    )
+                }
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    snackbarHost = { SnackbarHost(snackbar) },
+                    topBar = {
+                        if (!fullscreen) {
+                            TopAppBar(
+                                title = { Text(titleFor(route)) },
+                                actions = {
+                                    androidx.compose.material3.IconButton(
+                                        onClick = { navController.navigate(Routes.QUEUE) },
+                                    ) {
+                                        Icon(Icons.Filled.QueueMusic, contentDescription = "Queue")
+                                    }
+                                },
+                            )
+                        }
+                    },
+                    bottomBar = {
+                        if (!fullscreen) {
+                            Column {
+                            if (widthClass.usesBottomBar) {
+                                MiniPlayer(
+                                    state = playerState,
+                                    onOpen = { navController.navigate(Routes.NOW_PLAYING) },
+                                    onPlayPause = player::playPause,
+                                    onNext = player::next,
+                                )
+                                BottomBar(
+                                    currentRoute = route,
+                                    onNavigate = { navController.navigateTopLevel(it) },
+                                )
+                            } else {
+                                PlayerBar(
+                                    state = playerState,
+                                    actions = actions,
+                                    onOpen = { navController.navigate(Routes.NOW_PLAYING) },
+                                )
+                            }
+                            }
+                        }
+                    },
+                ) { padding ->
+                    DunlinNavHost(
+                        navController = navController,
+                        container = container,
+                        player = player,
+                        widthClass = widthClass,
+                        contentPadding = PaddingValues(),
+                        modifier = Modifier.fillMaxSize().padding(padding),
+                    )
+                }
+            }
+        }
+    }
+
+    if (sleepOpen) {
+        SleepTimerSheet(
+            current = playerState.sleepTimer,
+            countdown = null,
+            onSelect = {
+                player.setSleepTimer(it)
+                sleepOpen = false
+            },
+            onDismiss = { sleepOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun BottomBar(currentRoute: String?, onNavigate: (TopLevelDestination) -> Unit) {
+    NavigationBar {
+        TopLevelDestination.entries.forEach { destination ->
+            NavigationBarItem(
+                selected = currentRoute == destination.route,
+                onClick = { onNavigate(destination) },
+                icon = { Icon(destination.icon, contentDescription = destination.label) },
+                label = { Text(destination.label) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavRail(
+    currentRoute: String?,
+    onNavigate: (TopLevelDestination) -> Unit,
+    onOpenQueue: () -> Unit,
+) {
+    NavigationRail {
+        TopLevelDestination.entries.forEach { destination ->
+            NavigationRailItem(
+                selected = currentRoute == destination.route,
+                onClick = { onNavigate(destination) },
+                icon = { Icon(destination.icon, contentDescription = destination.label) },
+                label = { Text(destination.label) },
+            )
+        }
+        NavigationRailItem(
+            selected = currentRoute == Routes.QUEUE,
+            onClick = onOpenQueue,
+            icon = { Icon(Icons.Filled.QueueMusic, contentDescription = "Queue") },
+            label = { Text("Queue") },
+        )
+    }
+}
+
+private fun androidx.navigation.NavHostController.navigateTopLevel(destination: TopLevelDestination) {
+    navigate(destination.route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+private fun titleFor(route: String?): String = when {
+    route == null -> "Dunlin"
+    route == Routes.QUEUE -> "Queue"
+    route.startsWith("album") -> "Album"
+    route.startsWith("artist") -> "Artist"
+    route.startsWith("playlist") -> "Playlist"
+    else -> TopLevelDestination.entries.firstOrNull { it.route == route }?.label ?: "Dunlin"
+}

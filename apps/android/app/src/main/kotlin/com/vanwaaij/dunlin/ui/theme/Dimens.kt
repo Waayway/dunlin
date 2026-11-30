@@ -31,4 +31,14 @@ object Dimens {
     val badgeCorner = 3.dp
     val timelineHeight = 4.dp
     val sheetHandleWidth = 32.dp
+    val hairline = 1.dp
+    val mosaicCorner = 1.dp
+    val touchTarget = 48.dp
+    val playButton = 56.dp
+
+    /** Material 3 width breakpoints; see ui/nav/WidthClass.kt. */
+    val mediumWidthBreakpoint = 600.dp
+    val expandedWidthBreakpoint = 840.dp
+    val railWidth = 80.dp
+    val detailPaneMin = 360.dp
 }

@@ -1,0 +1,121 @@
+package com.vanwaaij.dunlin.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.vanwaaij.dunlin.di.Settings
+import com.vanwaaij.dunlin.domain.AiFilter
+import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.ui.theme.Dimens
+import com.vanwaaij.dunlin.ui.theme.ThemeChoice
+
+/**
+ * Settings, deliberately short: the AI switch (decision D4), quality, theme and the
+ * Tailscale note. The real settings arrive with the shared Rust store in phase 8.
+ */
+@Composable
+fun SettingsScreen(
+    settings: Settings,
+    onAllowAiChange: (Boolean) -> Unit,
+    onQualityChange: (Quality) -> Unit,
+    onThemeChange: (ThemeChoice) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
+            .padding(Dimens.gutter),
+        verticalArrangement = Arrangement.spacedBy(Dimens.gap),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Allow AI-generated tracks", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (settings.allowAiTracks) {
+                        "AI-tagged tracks play and appear everywhere."
+                    } else {
+                        AiFilter.BLOCKED_MESSAGE +
+                            ". They stay out of Home and radio, and search still shows them."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = settings.allowAiTracks, onCheckedChange = onAllowAiChange)
+        }
+
+        HorizontalDivider()
+
+        Text("Streaming quality", style = MaterialTheme.typography.titleMedium)
+        ChipRow(
+            options = Quality.entries,
+            selected = settings.quality,
+            label = { it.label },
+            onSelect = onQualityChange,
+        )
+
+        HorizontalDivider()
+
+        Text("Theme", style = MaterialTheme.typography.titleMedium)
+        ChipRow(
+            options = ThemeChoice.entries,
+            selected = settings.theme,
+            label = { it.name },
+            onSelect = onThemeChange,
+        )
+
+        HorizontalDivider()
+
+        Text("Remote control", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Dunlin on the desktop will expose a control API over your tailnet " +
+                "(decision D1). There is no control API yet, so this phone cannot drive the " +
+                "desktop player; nothing to configure here.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        HorizontalDivider()
+
+        Text(
+            text = "Dunlin is an unofficial third-party client and is not affiliated with " +
+                "TIDAL. No audio is cached (decision D2).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun <T> ChipRow(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall)) {
+        options.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text(label(option)) },
+            )
+        }
+    }
+}
