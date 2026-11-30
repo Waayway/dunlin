@@ -2,8 +2,8 @@ use app_core::{AlbumId, ArtistId, PlaylistId, RecentPlays, TrackId};
 
 use crate::Core;
 use crate::dto::{
-    Album, AlbumDetail, Artist, ArtistDetail, HistoryEntry, HomeFeed, HomeItem, Library, Lyrics,
-    Playlist, PlaylistDetail, SearchResults, Shelf, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, HistoryEntry, HomeFeed, HomeItem, LibraryPage,
+    Lyrics, Playlist, PlaylistDetail, SearchResults, Shelf, Track,
 };
 use crate::error::FacadeError;
 
@@ -80,12 +80,12 @@ impl Core {
 
     /// The user's collection. Four calls, because that is what the trait offers and a
     /// collection screen shows all four at once.
-    pub async fn library(&self) -> Result<Library, FacadeError> {
+    pub async fn library(&self) -> Result<LibraryPage, FacadeError> {
         let tracks = self.services.library.favorite_tracks().await?;
         let albums = self.services.library.favorite_albums().await?;
         let artists = self.services.library.favorite_artists().await?;
         let playlists = self.services.library.playlists().await?;
-        Ok(Library {
+        Ok(LibraryPage {
             favorite_tracks: self.playable_dto(tracks),
             albums: albums.into_iter().map(Album::from).collect(),
             artists: artists.into_iter().map(Artist::from).collect(),

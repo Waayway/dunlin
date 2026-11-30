@@ -196,3 +196,30 @@ callback types the bindings use.
 Not proven: that any of it runs on a device or an emulator. This host has no phone, no
 emulator (no KVM) and no TIDAL account. Loading the library from Kotlin on a device,
 `MediaSessionService` and audio through AAudio are phases 9a and 9b.
+
+### Proving the Kotlin side without a phone
+
+```sh
+direnv exec . scripts/check-kotlin-bindings.sh
+```
+
+It regenerates the bindings, compiles them with `kotlinc` against JNA and
+kotlinx-coroutines, compiles `crates/dunlin-ffi/kotlin/Smoke.kt`, and runs that on the
+JVM against the **host** `target/debug/libdunlin_ffi.so` — a real UniFFI round trip
+(constructor, `suspend fun`, records, enums, the error enum), on x86_64 Linux rather than
+on Android.
+
+Two things it needs, both of which are easy to get wrong:
+
+- `kotlinc` **and** the JDK come from the devShell, and the JDK has to come from the same
+  nixpkgs as the Rust toolchain. A JDK from an older nixpkgs runs against an older glibc
+  than the library was linked with, and JNA fails with
+  `libm.so.6: version 'GLIBC_2.44' not found`. That is why `pkgs.jdk17` is in the
+  devShell rather than left to whatever is on `PATH`.
+- the two Maven jars are fetched once into `target/kotlin-check/jars`, so the first run
+  needs network (Gradle would do the same).
+
+It earns its keep: the first time it ran it failed to compile, because a record named
+`Library` shadowed `com.sun.jna.Library` inside the generated file. Nothing short of
+compiling the bindings finds that — the Rust compiles, the bindings generate, and the
+Kotlin is broken. The record is now `LibraryPage`.

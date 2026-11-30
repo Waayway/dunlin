@@ -2,8 +2,8 @@
 //! `#[uniffi::remote]` and not a second set of types.
 
 use dunlin_core::dto::{
-    Album, AlbumDetail, Artist, ArtistDetail, HistoryEntry, HomeFeed, Library, Lyrics, LyricsLine,
-    PlayerSnapshot, Playlist, PlaylistDetail, QueueItem, SearchResults, Shelf, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, HistoryEntry, HomeFeed, LibraryPage, Lyrics,
+    LyricsLine, PlayerSnapshot, Playlist, PlaylistDetail, QueueItem, SearchResults, Shelf, Track,
 };
 
 #[uniffi::remote(Record)]
@@ -85,7 +85,7 @@ pub struct SearchResults {
 }
 
 #[uniffi::remote(Record)]
-pub struct Library {
+pub struct LibraryPage {
     pub favorite_tracks: Vec<Track>,
     pub albums: Vec<Album>,
     pub artists: Vec<Artist>,

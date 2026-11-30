@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use dunlin_core::Core;
 use dunlin_core::dto::{
-    AlbumDetail, ArtistDetail, HistoryEntry, HomeFeed, Library, LoginStatus, Lyrics, PlaySource,
-    PlayerSnapshot, PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
+    AlbumDetail, ArtistDetail, HistoryEntry, HomeFeed, LibraryPage, LoginStatus, Lyrics,
+    PlaySource, PlayerSnapshot, PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
@@ -87,7 +87,7 @@ impl DunlinCore {
             .await
     }
 
-    pub async fn library(&self) -> Result<Library, DunlinError> {
+    pub async fn library(&self) -> Result<LibraryPage, DunlinError> {
         let core = self.core.clone();
         self.runtime.run(async move { core.library().await }).await
     }

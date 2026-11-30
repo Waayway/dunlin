@@ -161,6 +161,12 @@
             pkgs.mold
             pkgs.cmake
             pkgs.cargo-ndk
+            # The Kotlin side of the UniFFI check (phase 8c): compile the generated
+            # bindings and run the JVM smoke test against the host cdylib. The JDK has to
+            # come from this same nixpkgs as the Rust toolchain, or it runs against an
+            # older glibc than the library was linked with and JNA cannot load it.
+            pkgs.kotlin
+            pkgs.jdk17
             # headless visual checks: virtual display, software Vulkan, screenshots
             pkgs.xvfb-run
             pkgs.xorg-server
