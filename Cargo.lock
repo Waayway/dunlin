@@ -1917,6 +1917,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "dunlin-core"
+version = "0.0.0"
+dependencies = [
+ "app-core",
+ "app-fakes",
+ "app-history",
+ "app-queue",
+ "app-settings",
+ "pollster 0.4.0",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "dwrote"
 version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
