@@ -3,16 +3,20 @@ use std::sync::Arc;
 use app_core::{IntegrationKind, Player};
 use integration_config::IntegrationsConfig;
 
+use crate::art::ArtUrlSource;
 use crate::error::IntegrationError;
 use crate::lastfm::{Credentials, LastfmClient};
 use crate::listenbrainz::ListenBrainzClient;
-use crate::mpris::{ArtUrlSource, MprisHandle};
-use crate::presence::{DiscordBackend, PresenceHandle, app_id_from_env};
+#[cfg(not(target_os = "android"))]
+use crate::mpris::{self, MprisHandle};
+use crate::presence::PresenceHandle;
+#[cfg(not(target_os = "android"))]
+use crate::presence::{self, DiscordBackend, app_id_from_env};
+use crate::scrobble;
 use crate::scrobble::{ListenQueue, ScrobbleHandle, Scrobbler};
 use crate::secrets::{SecretStore, keys};
 use crate::status::IntegrationStatus;
 use crate::window::WindowControl;
-use crate::{mpris, presence, scrobble};
 
 /// What every integration needs and none of them owns: the player they follow, the
 /// keyring behind the two user secrets, the window MPRIS can raise and the art URLs it
@@ -21,12 +25,19 @@ use crate::{mpris, presence, scrobble};
 pub(crate) struct Deps {
     pub player: Arc<dyn Player>,
     pub secrets: Arc<dyn SecretStore>,
+    /// Only MPRIS raises the window and only MPRIS reports an art URL, so on Android
+    /// these two are carried and never read. Kept rather than `cfg`-ed away so the app
+    /// builds `Deps` the same way on every platform and the phone's media session
+    /// (phase 9b) has them waiting.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub window: Arc<dyn WindowControl>,
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub art: Arc<dyn ArtUrlSource>,
 }
 
 /// Starts one integration, or says why it is not running. Each returns the handle to keep
 /// (`None` when nothing started) next to the status to show.
+#[cfg(not(target_os = "android"))]
 pub(crate) fn start_mpris(
     deps: &Deps,
     config: &IntegrationsConfig,
@@ -100,6 +111,7 @@ pub(crate) fn start_lastfm(
     start_scrobbler(kind, deps, config, client, "lastfm")
 }
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn start_presence(
     deps: &Deps,
     config: &IntegrationsConfig,
@@ -128,6 +140,25 @@ pub(crate) fn start_presence(
             IntegrationStatus::from_error(kind, &IntegrationError::Thread(err.to_string())),
         ),
     }
+}
+
+/// Android has no D-Bus and no desktop Discord client: both report themselves disabled,
+/// which is what the settings page already knows how to show. The phone's media session
+/// is `MediaSessionService` on the Kotlin side (phase 9b), not this seam.
+#[cfg(target_os = "android")]
+pub(crate) fn start_mpris(
+    _deps: &Deps,
+    _config: &IntegrationsConfig,
+) -> (Option<crate::mpris::MprisHandle>, IntegrationStatus) {
+    (None, IntegrationStatus::disabled(IntegrationKind::Mpris))
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn start_presence(
+    _deps: &Deps,
+    _config: &IntegrationsConfig,
+) -> (Option<PresenceHandle>, IntegrationStatus) {
+    (None, IntegrationStatus::disabled(IntegrationKind::Discord))
 }
 
 fn start_scrobbler(

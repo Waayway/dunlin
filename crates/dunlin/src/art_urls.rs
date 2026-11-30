@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use app_core::{ImageKind, ImageLoader, ImageSize, Track};
-use integrations::mpris::ArtUrlSource;
+use integrations::ArtUrlSource;
 
 /// Reports the cached cover file as a `file://` URL when the app has it, and TIDAL's own
 /// resource URL when it does not.

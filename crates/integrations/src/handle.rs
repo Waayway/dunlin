@@ -233,7 +233,7 @@ impl IntegrationsHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mpris::NoArtUrls;
+    use crate::art::NoArtUrls;
     use crate::runner::Integrations;
     use crate::secrets::SecretStore as _;
     use crate::secrets::{MemorySecretStore, keys};

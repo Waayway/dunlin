@@ -1,6 +1,6 @@
 use app_core::{PlaybackStatus, PlayerState, TrackDuration};
 
-use crate::mpris::art::ArtUrlSource;
+use crate::art::ArtUrlSource;
 use crate::mpris::track_path::{NO_TRACK_PATH, track_path};
 
 /// Everything an MPRIS client can read about the player, as plain data.
@@ -97,7 +97,7 @@ impl MprisSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mpris::art::{NoArtUrls, TidalCoverArt};
+    use crate::art::{NoArtUrls, TidalCoverArt};
     use app_core::Track;
 
     fn state_with(tracks: Vec<Track>, index: Option<usize>) -> PlayerState {

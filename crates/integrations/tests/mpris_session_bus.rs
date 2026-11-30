@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use app_core::{PlaybackStatus, Player, PlayerState, TrackDuration};
 use app_fakes::FakePlayer;
 use integrations::IgnoreWindowControl;
-use integrations::mpris::{MprisConfig, MprisError, MprisHandle, NoArtUrls, start};
+use integrations::NoArtUrls;
+use integrations::mpris::{MprisConfig, MprisError, MprisHandle, start};
 use mpris_server::zbus::proxy::{Builder as ProxyBuilder, CacheProperties};
 use mpris_server::zbus::{Connection, OwnedVariant, Proxy, block_on};
 

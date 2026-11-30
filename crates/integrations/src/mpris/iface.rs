@@ -4,8 +4,8 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use app_core::{Player, PlayerState};
 use mpris_server::zbus::fdo;
 
+use crate::art::ArtUrlSource;
 use crate::mpris::MprisConfig;
-use crate::mpris::art::ArtUrlSource;
 use crate::mpris::command::MprisCommand;
 use crate::mpris::snapshot::MprisSnapshot;
 use crate::window::WindowControl;
@@ -87,7 +87,7 @@ impl MprisPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mpris::art::NoArtUrls;
+    use crate::art::NoArtUrls;
     use crate::window::IgnoreWindowControl;
     use app_core::PlaybackStatus;
     use app_fakes::FakePlayer;

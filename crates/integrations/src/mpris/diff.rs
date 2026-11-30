@@ -72,7 +72,7 @@ fn metadata_differs(old: &MprisSnapshot, new: &MprisSnapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mpris::art::NoArtUrls;
+    use crate::art::NoArtUrls;
     use app_core::{PlaybackStatus, PlayerState, TrackDuration};
 
     fn snapshot_at(index: usize, position: u64) -> MprisSnapshot {

@@ -45,7 +45,7 @@ pub(crate) fn position(snapshot: &MprisSnapshot) -> Time {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mpris::art::NoArtUrls;
+    use crate::art::NoArtUrls;
     use crate::mpris::track_path::NO_TRACK_PATH;
     use app_core::{PlayerState, TrackDuration};
 

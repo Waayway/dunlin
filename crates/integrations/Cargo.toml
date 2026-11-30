@@ -11,11 +11,9 @@ workspace = true
 [dependencies]
 app-core = { path = "../app-core" }
 directories = "6"
-discord-rich-presence = "1"
 integration-config = { path = "../integration-config" }
 md5 = "0.8"
 pollster = "0.4"
-mpris-server = "0.11"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "form",
     "blocking",
@@ -25,6 +23,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tracing = "0.1"
+
+# MPRIS needs a D-Bus session bus and Discord needs a desktop Discord client: neither
+# exists on Android, where the media session is `MediaSessionService` (phase 9b). Keeping
+# the two crates out of the Android graph is what makes `zbus` unreachable from a shared
+# crate — scrobbling (Last.fm, ListenBrainz) and everything pure stays available there.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+discord-rich-presence = "1"
+mpris-server = "0.11"
 
 [dev-dependencies]
 app-fakes = { path = "../app-fakes" }
