@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::migrate::CURRENT_VERSION;
 use crate::now_playing_tab::NowPlayingTab;
 use crate::theme_choice::ThemeChoice;
+use crate::track_sorts::TrackSorts;
 
 /// How big the on-disk image cache may grow, in MB, when nothing says otherwise. Same
 /// 500 MB `app-images` has always used; it lives here now so the settings page can move
@@ -54,6 +55,10 @@ pub struct Settings {
     /// Which tab the Now Playing view's right-hand panel last showed.
     pub now_playing_tab: NowPlayingTab,
 
+    /// How each track list was last sorted, keyed by list id. Per list, not global: see
+    /// [`TrackSorts`].
+    pub track_sorts: TrackSorts,
+
     /// Everything the desktop integrations read: an `enabled` flag per integration plus
     /// the advanced keys (a self-hosted ListenBrainz URL, the MPRIS bus name, the
     /// scrobble queue policy, the Discord timestamp mode). The toggles are what the
@@ -79,6 +84,7 @@ impl Default for Settings {
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
             restore_queue: true,
             now_playing_tab: NowPlayingTab::default(),
+            track_sorts: TrackSorts::default(),
             integrations: IntegrationsConfig::default(),
         }
     }
@@ -113,6 +119,7 @@ impl Settings {
             self.output_device = None;
         }
         self.integrations.sanitize();
+        self.track_sorts.sanitize();
         self.version = CURRENT_VERSION;
         self
     }
@@ -147,6 +154,10 @@ mod tests {
         assert!(settings.restore_queue);
         assert_eq!(settings.theme, ThemeChoice::System);
         assert_eq!(settings.now_playing_tab, NowPlayingTab::Lyrics);
+        assert!(
+            settings.track_sorts.is_empty(),
+            "every list starts in its own order"
+        );
         // Position 0.7 on the dB curve: -18 dB, the fresh-install volume.
         assert_eq!(settings.volume, 0.7);
         assert_eq!(app_core::volume_label(settings.volume), "-18 dB");
@@ -188,6 +199,33 @@ mod tests {
         };
         let text = serde_json::to_string_pretty(&settings).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+    }
+
+    /// A remembered sort has to survive a save and a reload, which is the whole point of
+    /// keeping it here rather than in the shell.
+    #[test]
+    fn a_remembered_sort_round_trips_and_is_sanitized() {
+        let list = app_catalog::TrackListKind::Playlist.list_id("abc");
+        let mut settings = Settings::default();
+        settings.track_sorts.set(
+            &list,
+            app_catalog::TrackSort::by(app_catalog::SortField::Duration),
+        );
+        let settings = settings.sanitized();
+
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        let reloaded: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(reloaded, settings);
+        assert_eq!(
+            reloaded.track_sorts.get(&list),
+            app_catalog::TrackSort::by(app_catalog::SortField::Duration)
+        );
+
+        let broken: Settings = serde_json::from_str(r#"{"track_sorts": {"": {}}}"#).unwrap();
+        assert!(
+            broken.sanitized().track_sorts.is_empty(),
+            "an entry no list can use is dropped on load"
+        );
     }
 
     #[test]
