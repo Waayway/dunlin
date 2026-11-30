@@ -32,7 +32,34 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 on: without it the APK carries every unused Compose class and starts
+            // slower. The keep rules are in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+
+        // The build the owner judges speed on. A debug APK is debuggable, not minified and
+        // carries no baseline profile, which makes Compose several times slower than it is
+        // in a real build; judging "the transitions are slow" on a debug build measures the
+        // debug build. Staging is release (R8, resource shrinking, not debuggable) signed
+        // with the debug key, so `adb install` works with no keystore to manage.
+        //
+        // applicationIdSuffix: it is what lets both builds sit on the phone at the same
+        // time (com.vanwaaij.dunlin and com.vanwaaij.dunlin.staging are different packages
+        // to the package manager), so the owner can compare them back to back without
+        // uninstalling. The launcher activity keeps its name, so the adb commands only
+        // differ in the package id.
+        create("staging") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 

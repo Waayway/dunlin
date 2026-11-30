@@ -38,6 +38,57 @@ To check an APK after building it:
 aapt2 dump badging app/build/outputs/apk/debug/app-debug.apk | grep -iE 'sdkversion|launchable|^package'
 ```
 
+## Build types (judge speed on `staging`, not on `debug`)
+
+| | `debug` | `staging` | `release` |
+|---|---|---|---|
+| application id | `com.vanwaaij.dunlin` | `com.vanwaaij.dunlin.staging` | `com.vanwaaij.dunlin` |
+| `debuggable` | yes | **no** | no |
+| R8 (`isMinifyEnabled`) | no | **yes** | yes |
+| resource shrinking | no | yes | yes |
+| signed with | debug key | debug key | nothing yet |
+| installs with `adb install` | yes | yes | no |
+
+A debug APK is debuggable and unminified, and Compose is several times slower in it than in a
+real build — so "the transitions are slow" measured on a debug build is partly measuring the debug
+build. `staging` is the release configuration (R8, shrinking, not debuggable) signed with the debug
+key, so it sideloads with no keystore to manage.
+
+The `.staging` application-id suffix is there for one reason: it makes staging a *different package*
+to the package manager, so both builds sit on the phone at once and can be compared back to back
+without uninstalling. The launcher activity keeps its name, so only the package id changes:
+
+```sh
+./gradlew :app:assembleStaging
+adb install -r app/build/outputs/apk/staging/app-staging.apk
+adb shell am start -n com.vanwaaij.dunlin.staging/com.vanwaaij.dunlin.MainActivity
+
+# and the measurement commands take the staging id too:
+adb shell dumpsys gfxinfo com.vanwaaij.dunlin.staging reset
+```
+
+R8 keep rules are in `app/proguard-rules.pro`. Two things are kept for reasons that are not
+obvious: the enum constant *names* under `com.vanwaaij.dunlin` (settings are persisted by
+`Quality.name` / `ThemeChoice.name`, and the theme chips show those names), and the whole
+`com.sun.jna.**` / `uniffi.**` surface that phase 8's Rust bridge will resolve by name at runtime.
+
+## Navigation motion
+
+`ui/motion/Motion.kt` holds every duration; `ui/motion/NavTransitions.kt` turns them into the four
+`NavHost` lambdas. Three motions, picked from the pair of routes:
+
+| | | |
+|---|---|---|
+| top-level switch (bottom bar / rail) | fade-through, 90 ms out then 150 ms in, no slide | siblings, so nothing should slide |
+| drill-down (album, artist, playlist, queue) | slide in from the end by a quarter width + fade, 220 ms, `FastOutSlowIn`; the pop mirrors it | the direction is the information |
+| Now Playing | slide up 250 ms, down 200 ms | it comes up over the app |
+
+Nothing is over 300 ms, which `MotionTest` asserts. Left out, `NavHost` falls back to Navigation
+Compose's own default, which is `fadeIn(tween(700))` / `fadeOut(tween(700))` — about 0.7 s per
+screen change, and the reason this phase exists. The specs are ordinary `tween`s, so Compose's
+`MotionDurationScale` still scales them by the system's animator duration scale: "remove animations"
+in Developer options or an accessibility setting turns them off without any code of ours.
+
 ## Install and run on a phone
 
 The debug APK is unsigned-for-release but signed with the Android debug key, so it installs by sideloading.
