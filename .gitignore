@@ -3,3 +3,8 @@ target/
 *.png
 !docs/**/*.png
 .env
+assets/icons/png/
+assets/icons/Dunlin.ico
+assets/icons/Dunlin.icns
+assets/icons/Dunlin.iconset/
+dunlin-build-report.txt
