@@ -21,6 +21,7 @@ use gpui::{
 use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
 use crate::components::sleep_menu::OpenSleepMenu;
+use crate::components::speed_menu::OpenSpeedMenu;
 use crate::history_state::{HistoryTab, HistoryTop};
 use crate::inputs::ShellInputs;
 use crate::integration_watch;
@@ -152,6 +153,10 @@ pub struct AppShell {
     pub(crate) sleep_menu: Option<OpenSleepMenu>,
     /// Bumped per arm/cancel so only the newest sleep ticker loop keeps polling.
     pub(crate) sleep_generation: u64,
+    /// The open playback-speed menu, if any (`components/speed_menu.rs`) — the player
+    /// bar's and the Now Playing view's speed buttons both open this one. The speed
+    /// itself is not kept here: it is playback state, read off the player.
+    pub(crate) speed_menu: Option<OpenSpeedMenu>,
 }
 
 impl AppShell {
@@ -229,6 +234,7 @@ impl AppShell {
             sleep: SleepTimer::new(),
             sleep_menu: None,
             sleep_generation: 0,
+            speed_menu: None,
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);
@@ -609,6 +615,7 @@ impl Render for AppShell {
             });
         let menu = self.render_context_menu(window, cx);
         let sleep_menu = self.render_sleep_menu(window, cx);
+        let speed_menu = self.render_speed_menu(window, cx);
         let dialog = self.render_dialogs(&theme, window, cx);
         // The Now Playing view covers the sidebar and the page area (the player bar
         // stays below either way) — a structural swap of this whole row, not a route
@@ -660,6 +667,7 @@ impl Render for AppShell {
             .child(self.render_player_bar(&theme, window, cx))
             .children(menu)
             .children(sleep_menu)
+            .children(speed_menu)
             .children(dialog)
             .into_any_element()
     }

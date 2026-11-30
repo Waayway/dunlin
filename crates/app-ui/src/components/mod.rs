@@ -10,6 +10,7 @@ pub mod player_bar;
 pub mod popup_layer;
 pub mod sidebar;
 pub mod sleep_menu;
+pub mod speed_menu;
 pub mod status;
 pub mod tooltip;
 pub mod track_list;

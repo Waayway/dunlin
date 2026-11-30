@@ -516,6 +516,7 @@ mod tests {
             status: app_core::PlaybackStatus::Stopped,
             position: Default::default(),
             volume: 1.0,
+            speed: app_core::PlaybackSpeed::NORMAL,
             quality: app_core::Quality::Lossless,
             stream: None,
             buffering: false,

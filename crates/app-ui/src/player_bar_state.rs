@@ -1,7 +1,7 @@
 use app_core::volume::{gain_to_position, nudge_position, position_to_gain};
 use app_core::{
-    AlbumId, ArtistId, ImageId, PlaybackStatus, PlayerState, RepeatMode, ShuffleMode,
-    TrackDuration, TrackId, volume_label,
+    AlbumId, ArtistId, ImageId, PlaybackSpeed, PlaybackStatus, PlayerState, RepeatMode,
+    ShuffleMode, TrackDuration, TrackId, volume_label,
 };
 
 use gpui::assets::IconName;
@@ -191,6 +191,8 @@ pub enum PlayerBarAction {
     CycleRepeat,
     /// A relative seek, in seconds — the Left/Right arrow shortcuts.
     SeekBy(i64),
+    /// A row of the speed menu (`components/speed_menu.rs`): play at this speed.
+    SetSpeed(PlaybackSpeed),
 }
 
 /// What transport call that intent should trigger.
@@ -208,6 +210,7 @@ pub enum PlayerIntent {
     SetRepeat(RepeatMode),
     /// Already resolved to an absolute position, clamped into the current track.
     Seek(TrackDuration),
+    SetSpeed(PlaybackSpeed),
 }
 
 /// Pure player-state reducer: the current state + a UI action -> the transport intent to
@@ -233,6 +236,9 @@ pub fn reduce(state: &PlayerState, action: PlayerBarAction) -> PlayerIntent {
         PlayerBarAction::Reshuffle => PlayerIntent::Reshuffle,
         PlayerBarAction::CycleRepeat => PlayerIntent::SetRepeat(state.repeat.next()),
         PlayerBarAction::SeekBy(offset) => PlayerIntent::Seek(seek_target(state, offset)),
+        // The menu row already carries a `PlaybackSpeed`, which cannot be out of range or
+        // off the 0.05 grid — there is nothing about the current state to reduce against.
+        PlayerBarAction::SetSpeed(speed) => PlayerIntent::SetSpeed(speed),
     }
 }
 
@@ -673,6 +679,28 @@ mod tests {
             PlayerIntent::Seek(TrackDuration::from_secs(200)),
             "seeking past the end must land on the end, not beyond it"
         );
+    }
+
+    /// A speed row maps straight through, from whatever speed the player is already at —
+    /// the menu's own `stepped` rows are what make a relative change, not the reducer.
+    #[test]
+    fn a_speed_row_sets_exactly_the_speed_it_names() {
+        for from in [
+            PlaybackSpeed::MIN,
+            PlaybackSpeed::NORMAL,
+            PlaybackSpeed::MAX,
+        ] {
+            let state = PlayerState {
+                speed: from,
+                ..PlayerState::default()
+            };
+            for to in PlaybackSpeed::PRESETS {
+                assert_eq!(
+                    reduce(&state, PlayerBarAction::SetSpeed(to)),
+                    PlayerIntent::SetSpeed(to)
+                );
+            }
+        }
     }
 
     #[test]

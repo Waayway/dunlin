@@ -381,6 +381,7 @@ impl Player for SnapshotPlayer {
     ok!(previous());
     ok!(seek(TrackDuration));
     ok!(set_volume(f32));
+    ok!(set_speed(app_core::PlaybackSpeed));
     ok!(enqueue_next(Vec<Track>));
     ok!(enqueue_last(Vec<Track>));
     ok!(remove_from_queue(usize));

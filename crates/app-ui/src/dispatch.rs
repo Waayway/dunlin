@@ -39,6 +39,7 @@ impl AppShell {
                 PlayerIntent::Reshuffle => player.reshuffle().await,
                 PlayerIntent::SetRepeat(repeat) => player.set_repeat(repeat).await,
                 PlayerIntent::Seek(position) => player.seek(position).await,
+                PlayerIntent::SetSpeed(speed) => player.set_speed(speed).await,
             };
         });
         self.run_background_steps(vec![step], cx);
