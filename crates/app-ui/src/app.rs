@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use app_actions::{ActionId, Invocation};
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, ImageId, IntegrationKind,
     IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, PlaylistId, RecordedPlay,
@@ -29,15 +30,12 @@ use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
 use crate::pages::collection::{CollectionData, CollectionTab};
-use crate::player_bar_state::PlayerBarAction;
+use crate::palette_state::PaletteState;
 use crate::player_watch;
 use crate::playlist_edit::NewPlaylistDraft;
 use crate::queue_persist;
 use crate::settings_watch;
 use crate::theme::Theme;
-
-/// How far the Left/Right arrow shortcuts seek.
-const SEEK_STEP_SECS: i64 = 5;
 
 /// The whole shell: one entity owns navigation, the services facade and UI-local state,
 /// and farms out rendering to per-concern methods defined in sibling files (components/,
@@ -157,6 +155,12 @@ pub struct AppShell {
     /// bar's and the Now Playing view's speed buttons both open this one. The speed
     /// itself is not kept here: it is playback state, read off the player.
     pub(crate) speed_menu: Option<OpenSpeedMenu>,
+    /// The open command palette (Ctrl+K), if any (`palette_state.rs`).
+    pub(crate) palette: Option<PaletteState>,
+    /// Which commands have been run from the palette, newest first, so it can offer them
+    /// again first. Session-only and never persisted (the brief's own call): it is an
+    /// ordering of a list the registry already owns, not a preference.
+    pub(crate) palette_recent: Vec<Invocation>,
 }
 
 impl AppShell {
@@ -235,6 +239,8 @@ impl AppShell {
             sleep_menu: None,
             sleep_generation: 0,
             speed_menu: None,
+            palette: None,
+            palette_recent: Vec::new(),
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);
@@ -440,72 +446,38 @@ impl AppShell {
         self.run_background_steps(steps, cx);
     }
 
+    /// The whole window-wide keyboard, resolved through the action registry
+    /// (`shortcuts.rs` turns the keystroke into an `app_actions::Shortcut`,
+    /// `action_dispatch.rs` runs what it finds). Nothing about which key does what lives
+    /// here any more: that is the registry's list, which the palette shows and 7k's
+    /// editor will rebind.
     fn handle_global_key(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let modifiers = event.keystroke.modifiers;
+        // While the palette is open it owns the keyboard: its query box is a text box,
+        // its arrows/Enter/Escape are the kit's own, and the only window-wide shortcut
+        // that still applies is the one that closes it again.
+        if self.palette.is_some() {
+            let closes = self
+                .action_for_keystroke(&event.keystroke, true)
+                .is_some_and(|invocation| invocation.id == ActionId::OpenCommandPalette);
+            if closes {
+                self.close_palette(window, cx);
+            }
+            return;
+        }
         // Plain-letter and arrow shortcuts stay out of the way of typing.
         let typing = self.inputs.typing(window, cx);
-        match event.keystroke.key.as_str() {
-            "f" if modifiers.control => {
-                self.navigate(NavAction::GoSearch, cx);
-                self.inputs
-                    .search
-                    .read(cx)
-                    .focus_handle(cx)
-                    .focus(window, cx);
-            }
-            "q" if modifiers.control => {
-                self.navigate(NavAction::GoQueue, cx);
-            }
-            // Ctrl+, is the settings shortcut on every desktop platform.
-            "," if modifiers.control => {
-                self.navigate(NavAction::GoSettings, cx);
-            }
-            "space" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
-            }
-            "n" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::Next, cx);
-            }
-            "p" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::Previous, cx);
-            }
-            "l" if !modifiers.modified() && !typing => {
-                self.toggle_lyrics(cx);
-            }
-            "f" if crate::pages::now_playing::now_playing_shortcut_should_fire(
-                "f",
-                modifiers.modified(),
-                typing,
-            ) =>
-            {
-                self.toggle_now_playing(cx);
-            }
-            "escape" if matches!(self.route(), Route::NowPlaying) => {
-                self.toggle_now_playing(cx);
-            }
-            // Real OS fullscreen, independent of the Now Playing overlay — a function
-            // key, never part of typed text, so no `typing` guard.
-            "f11" => {
-                window.toggle_fullscreen();
-            }
-            "left" if modifiers.alt => {
-                self.navigate(NavAction::Back, cx);
-            }
-            "right" if modifiers.alt => {
-                self.navigate(NavAction::Forward, cx);
-            }
-            "left" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::SeekBy(-SEEK_STEP_SECS), cx);
-            }
-            "right" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::SeekBy(SEEK_STEP_SECS), cx);
-            }
-            _ => {}
+        if self.handle_shortcut(&event.keystroke, typing, window, cx) {
+            return;
+        }
+        // Escape is not a binding of its own: it means "leave the Now Playing view" and
+        // nothing anywhere else, so it stays here rather than in the registry.
+        if event.keystroke.key == "escape" && matches!(self.route(), Route::NowPlaying) {
+            self.toggle_now_playing(cx);
         }
     }
 
@@ -616,6 +588,7 @@ impl Render for AppShell {
         let menu = self.render_context_menu(window, cx);
         let sleep_menu = self.render_sleep_menu(window, cx);
         let speed_menu = self.render_speed_menu(window, cx);
+        let palette = self.render_palette(&theme, window, cx);
         let dialog = self.render_dialogs(&theme, window, cx);
         // The Now Playing view covers the sidebar and the page area (the player bar
         // stays below either way) — a structural swap of this whole row, not a route
@@ -668,6 +641,7 @@ impl Render for AppShell {
             .children(menu)
             .children(sleep_menu)
             .children(speed_menu)
+            .children(palette)
             .children(dialog)
             .into_any_element()
     }

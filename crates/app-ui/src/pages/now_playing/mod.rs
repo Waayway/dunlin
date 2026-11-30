@@ -234,38 +234,3 @@ impl AppShell {
         }
     }
 }
-
-/// Whether the plain `F` key should toggle the Now Playing view: not while a text box
-/// has the focus (typing an "f" must stay an "f"), and not with a modifier held (that is
-/// some other shortcut, e.g. a future Cmd+F / Ctrl+F — the search box already claims
-/// Ctrl+F, checked by its own, separate match arm before this one is reached).
-pub(crate) fn now_playing_shortcut_should_fire(key: &str, modified: bool, typing: bool) -> bool {
-    key == "f" && !modified && !typing
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fires_on_a_plain_f_with_nothing_focused() {
-        assert!(now_playing_shortcut_should_fire("f", false, false));
-    }
-
-    #[test]
-    fn does_not_fire_while_a_text_box_is_focused() {
-        assert!(!now_playing_shortcut_should_fire("f", false, true));
-    }
-
-    #[test]
-    fn does_not_fire_with_a_modifier_held() {
-        assert!(!now_playing_shortcut_should_fire("f", true, false));
-        assert!(!now_playing_shortcut_should_fire("f", true, true));
-    }
-
-    #[test]
-    fn does_not_fire_for_another_key() {
-        assert!(!now_playing_shortcut_should_fire("g", false, false));
-        assert!(!now_playing_shortcut_should_fire("escape", false, false));
-    }
-}

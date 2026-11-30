@@ -57,6 +57,15 @@ pub struct Theme {
     /// card read as a form.
     pub field_width: Pixels,
 
+    /// How wide the command palette overlay is, and how tall its list may grow before it
+    /// scrolls: wide enough for a track title and its artist on one line, short enough to
+    /// leave the page it is over visible around it.
+    pub palette_width: Pixels,
+    pub palette_list_height: Pixels,
+    /// How far below the top of the window the palette hangs, so the page behind it is
+    /// still recognisable.
+    pub palette_top_gap: Pixels,
+
     /// Lyrics are read from across a room, so they get their own, much larger type size
     /// and a matching line gap rather than the body size every other page uses.
     pub lyrics_text: Pixels,
@@ -160,6 +169,10 @@ impl Theme {
             small_cover_size: px(28.0),
             field_width: px(360.0),
 
+            palette_width: px(560.0),
+            palette_list_height: px(320.0),
+            palette_top_gap: px(96.0),
+
             lyrics_text: px(24.0),
             lyrics_line_gap: px(14.0),
             lyrics_edge_pad: px(260.0),
@@ -222,6 +235,10 @@ impl Theme {
             row_number_width: px(32.0),
             small_cover_size: px(28.0),
             field_width: px(360.0),
+
+            palette_width: px(560.0),
+            palette_list_height: px(320.0),
+            palette_top_gap: px(96.0),
 
             lyrics_text: px(24.0),
             lyrics_line_gap: px(14.0),

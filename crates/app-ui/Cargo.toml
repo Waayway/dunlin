@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+app-actions = { path = "../app-actions" }
 app-catalog = { path = "../app-catalog" }
 app-core = { path = "../app-core" }
 app-queue = { path = "../app-queue" }

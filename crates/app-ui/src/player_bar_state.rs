@@ -185,10 +185,15 @@ pub enum PlayerBarAction {
     /// One press of the single shuffle button, cycling off -> shuffle -> album runs ->
     /// artist runs -> off.
     CycleShuffle,
+    /// Exactly this mode, from a menu row that names it (the command palette's
+    /// "Shuffle: Album runs") rather than from the cycling button.
+    SetShuffle(ShuffleMode),
     /// A new order for the tracks still to come, without restarting the one playing.
     Reshuffle,
     /// One press of the single repeat button, cycling off -> all -> one -> off.
     CycleRepeat,
+    /// Exactly this mode, same reason as [`PlayerBarAction::SetShuffle`].
+    SetRepeat(RepeatMode),
     /// A relative seek, in seconds — the Left/Right arrow shortcuts.
     SeekBy(i64),
     /// A row of the speed menu (`components/speed_menu.rs`): play at this speed.
@@ -233,8 +238,12 @@ pub fn reduce(state: &PlayerState, action: PlayerBarAction) -> PlayerIntent {
             nudge_position(gain_to_position(state.volume), delta),
         )),
         PlayerBarAction::CycleShuffle => PlayerIntent::SetShuffle(state.shuffle.next()),
+        // A row that names its mode has nothing to reduce against, the same as a speed
+        // row below: what it says is what it sets.
+        PlayerBarAction::SetShuffle(mode) => PlayerIntent::SetShuffle(mode),
         PlayerBarAction::Reshuffle => PlayerIntent::Reshuffle,
         PlayerBarAction::CycleRepeat => PlayerIntent::SetRepeat(state.repeat.next()),
+        PlayerBarAction::SetRepeat(mode) => PlayerIntent::SetRepeat(mode),
         PlayerBarAction::SeekBy(offset) => PlayerIntent::Seek(seek_target(state, offset)),
         // The menu row already carries a `PlaybackSpeed`, which cannot be out of range or
         // off the 0.05 grid — there is nothing about the current state to reduce against.
@@ -679,6 +688,36 @@ mod tests {
             PlayerIntent::Seek(TrackDuration::from_secs(200)),
             "seeking past the end must land on the end, not beyond it"
         );
+    }
+
+    /// A mode row names its mode, whatever mode the player is in: unlike the cycling
+    /// button, picking "Album runs" twice lands on album runs both times.
+    #[test]
+    fn a_mode_row_sets_exactly_the_mode_it_names() {
+        for from in ShuffleMode::ALL {
+            let state = PlayerState {
+                shuffle: from,
+                ..PlayerState::default()
+            };
+            for to in ShuffleMode::ALL {
+                assert_eq!(
+                    reduce(&state, PlayerBarAction::SetShuffle(to)),
+                    PlayerIntent::SetShuffle(to)
+                );
+            }
+        }
+        for from in RepeatMode::ALL {
+            let state = PlayerState {
+                repeat: from,
+                ..PlayerState::default()
+            };
+            for to in RepeatMode::ALL {
+                assert_eq!(
+                    reduce(&state, PlayerBarAction::SetRepeat(to)),
+                    PlayerIntent::SetRepeat(to)
+                );
+            }
+        }
     }
 
     /// A speed row maps straight through, from whatever speed the player is already at —

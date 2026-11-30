@@ -28,6 +28,15 @@ impl<T> Loadable<T> {
     pub fn is_loading(&self) -> bool {
         matches!(self, Loadable::Loading)
     }
+
+    /// What was loaded, if anything has been yet — for a reader that treats "still
+    /// loading", "failed" and "never asked" alike and only wants the rows it has.
+    pub fn value(&self) -> Option<&T> {
+        match self {
+            Loadable::Ready(value) => Some(value),
+            Loadable::NotRequested | Loadable::Loading | Loadable::Failed { .. } => None,
+        }
+    }
 }
 
 /// Runs `future` to completion on `runtime` — never on the caller's own executor,
