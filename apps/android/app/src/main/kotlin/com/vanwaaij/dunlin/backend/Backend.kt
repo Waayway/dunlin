@@ -1,0 +1,93 @@
+package com.vanwaaij.dunlin.backend
+
+import com.vanwaaij.dunlin.domain.AlbumDetail
+import com.vanwaaij.dunlin.domain.AlbumId
+import com.vanwaaij.dunlin.domain.ArtistDetail
+import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.HistoryEntry
+import com.vanwaaij.dunlin.domain.HomeFeed
+import com.vanwaaij.dunlin.domain.Library
+import com.vanwaaij.dunlin.domain.Lyrics
+import com.vanwaaij.dunlin.domain.PlaySource
+import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.domain.PlaylistDetail
+import com.vanwaaij.dunlin.domain.PlaylistId
+import com.vanwaaij.dunlin.domain.RepeatMode
+import com.vanwaaij.dunlin.domain.SearchResults
+import com.vanwaaij.dunlin.domain.ShuffleMode
+import com.vanwaaij.dunlin.domain.SleepTimer
+import com.vanwaaij.dunlin.domain.TrackId
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * The only interface the UI uses. No screen, component or ViewModel may import anything
+ * from `backend.fake` or `backend.rust`: swapping the implementation is a one-line change
+ * in [com.vanwaaij.dunlin.di.AppContainer].
+ *
+ * Contract:
+ * - nothing throws; every call returns a [BackendResult] and failures carry the message
+ *   the UI shows;
+ * - the catalogue calls are suspend functions (one answer per call);
+ * - player state is a hot [Flow] the backend owns, so the mini player, the player bar and
+ *   Now Playing always read the same snapshot;
+ * - the AI filter is applied here, not in the UI: a track the backend refuses to play is
+ *   still returned by [search] so the user can find it by exact title (decision D4).
+ */
+interface Backend {
+
+    // ---- catalogue ----
+
+    suspend fun home(): BackendResult<HomeFeed>
+
+    suspend fun search(query: String): BackendResult<SearchResults>
+
+    suspend fun album(id: AlbumId): BackendResult<AlbumDetail>
+
+    suspend fun artist(id: ArtistId): BackendResult<ArtistDetail>
+
+    suspend fun playlist(id: PlaylistId): BackendResult<PlaylistDetail>
+
+    suspend fun library(): BackendResult<Library>
+
+    suspend fun history(): BackendResult<List<HistoryEntry>>
+
+    suspend fun lyrics(trackId: TrackId): BackendResult<Lyrics>
+
+    suspend fun setFavorite(trackId: TrackId, favorite: Boolean): BackendResult<Unit>
+
+    // ---- playback ----
+
+    /** The current player snapshot. Always emits once on collection. */
+    val playerState: Flow<PlayerState>
+
+    suspend fun play(source: PlaySource): BackendResult<Unit>
+
+    suspend fun resume(): BackendResult<Unit>
+
+    suspend fun pause(): BackendResult<Unit>
+
+    suspend fun seek(ms: Long): BackendResult<Unit>
+
+    suspend fun next(): BackendResult<Unit>
+
+    suspend fun previous(): BackendResult<Unit>
+
+    /** Appends to the user queue, which is played before the context continues. */
+    suspend fun enqueue(trackIds: List<TrackId>): BackendResult<Unit>
+
+    suspend fun removeFromQueue(entryId: String): BackendResult<Unit>
+
+    suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit>
+
+    suspend fun setRepeat(mode: RepeatMode): BackendResult<Unit>
+
+    /** 0..1 along the volume curve, not a decibel value. */
+    suspend fun setVolumePosition(position: Float): BackendResult<Unit>
+
+    suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit>
+
+    // ---- settings that change what the backend returns ----
+
+    /** Decision D4. Changing it re-filters home, radio and playable lists immediately. */
+    suspend fun setAllowAiTracks(allow: Boolean): BackendResult<Unit>
+}

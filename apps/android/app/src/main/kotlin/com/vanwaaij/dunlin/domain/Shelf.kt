@@ -1,0 +1,14 @@
+package com.vanwaaij.dunlin.domain
+
+/** A horizontal row on Home: a title and the albums in it. */
+data class Shelf(
+    val id: String,
+    val title: String,
+    val albums: List<Album>,
+    /** True for shelves Dunlin recommends itself, which the AI filter empties (D4). */
+    val isRecommendation: Boolean = false,
+)
+
+data class HomeFeed(
+    val shelves: List<Shelf>,
+)

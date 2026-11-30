@@ -1,0 +1,27 @@
+package com.vanwaaij.dunlin.domain
+
+/** What the transport is doing. */
+enum class PlaybackStatus { Idle, Playing, Paused, Buffering }
+
+/**
+ * The whole player snapshot the UI renders. One immutable value, pushed as a Flow, so the
+ * mini player, the player bar and Now Playing can never disagree.
+ */
+data class PlayerState(
+    val status: PlaybackStatus = PlaybackStatus.Idle,
+    val current: Track? = null,
+    val positionMs: Long = 0,
+    val shuffle: ShuffleMode = ShuffleMode.Off,
+    val repeat: RepeatMode = RepeatMode.Off,
+    /** 0..1; the desktop calls this the volume position because the curve is not linear. */
+    val volumePosition: Float = 0.7f,
+    val sleepTimer: SleepTimer = SleepTimer.Off,
+    /** User-queued items, played before the context continues. */
+    val userQueue: List<QueueItem> = emptyList(),
+    /** The rest of the album/playlist/radio that is playing. */
+    val contextQueue: List<QueueItem> = emptyList(),
+    val contextLabel: String = "",
+) {
+    val durationMs: Long get() = current?.durationMs ?: 0
+    val isPlaying: Boolean get() = status == PlaybackStatus.Playing
+}
