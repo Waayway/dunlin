@@ -34,6 +34,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.rust.CoreStatus
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.perf.FrameStatsOverlay
 import com.vanwaaij.dunlin.perf.JankMonitor
@@ -79,11 +81,20 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
         },
     )
     val loginState by login.state.collectAsStateWithLifecycle()
+    // The real core is built on a background thread, so the gate's "checking" state covers
+    // its start-up too; a failure is shown on the sign-in screen, because with no core
+    // there is nothing to sign in to.
+    val coreStatus by container.coreStatus.collectAsStateWithLifecycle()
 
     when (loginState) {
         is LoginUiState.Checking -> CheckingSplash(modifier)
         is LoginUiState.LoggedIn -> SignedInShell(container, login, modifier)
-        else -> LoginRoute(viewModel = login, modifier = modifier)
+        else -> LoginRoute(
+            viewModel = login,
+            modifier = modifier,
+            coreFailure = (coreStatus as? CoreStatus.Failed)?.message,
+            onUseDemoData = { container.settings.setBackendChoice(BackendChoice.Fake) },
+        )
     }
 }
 

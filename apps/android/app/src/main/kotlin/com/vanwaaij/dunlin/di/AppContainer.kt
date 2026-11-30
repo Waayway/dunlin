@@ -2,17 +2,24 @@ package com.vanwaaij.dunlin.di
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.Stable
 import com.vanwaaij.dunlin.BuildConfig
+import com.vanwaaij.dunlin.audio.AndroidPcmOutput
 import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.backend.fake.FakeBackend
+import com.vanwaaij.dunlin.backend.rust.CoreConfigs
+import com.vanwaaij.dunlin.backend.rust.CoreFactory
+import com.vanwaaij.dunlin.backend.rust.CoreStatus
 import com.vanwaaij.dunlin.backend.rust.RustBackend
 import com.vanwaaij.dunlin.backend.rust.RustCalls
 import com.vanwaaij.dunlin.backend.rust.RustCore
 import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.car.LogcatCarLog
+import com.vanwaaij.dunlin.domain.isSignedIn
 import com.vanwaaij.dunlin.perf.PerfTools
 import com.vanwaaij.dunlin.secrets.EncryptedFileSecrets
 import com.vanwaaij.dunlin.secrets.KeystoreCipher
@@ -20,6 +27,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.dunlin_ffi.SecretStoreCallback
@@ -43,7 +52,55 @@ class AppContainer private constructor(
     /** The resume store, recorder, policy and browse tree; see [CarDeps]. */
     val car: CarDeps,
     private val scope: CoroutineScope,
+    /** Where the real core is: loading, ready or failed. [CoreStatus.NotStarted] on a fake. */
+    val coreStatus: StateFlow<CoreStatus> = MutableStateFlow(CoreStatus.NotStarted),
 ) {
+
+    /**
+     * The diagnostics block as it is *now*, rather than as it was when the container was
+     * built: the core's state, the sign-in state, the audio counters and the error log all
+     * change while the app runs, and the whole value of this screen is that the owner reads
+     * it after something went wrong.
+     */
+    fun diagnosticsNow(): Diagnostics = Diagnostics.of(
+        requested = diagnostics.requested,
+        active = diagnostics.active,
+        core = coreStatus.value,
+        login = backend.loginStatus(),
+        library = libraryLoad,
+    )
+
+    /** What the last `library()` call answered; the one fact Diagnostics cannot read. */
+    @Volatile
+    var libraryLoad: String = "not loaded yet"
+        private set
+
+    /**
+     * Asks the backend for the library once and writes down what happened, which is the
+     * line owner stage A reads ("library loaded"). It is also the cheapest end-to-end test
+     * of the whole stack — TLS, the TIDAL API, the session, the mapping — and it runs in
+     * the background with nothing waiting on it.
+     *
+     * `restoreSession()` first: the probe can start before the sign-in gate has run, and
+     * the call is local, idempotent and makes the answer honest rather than "signed out".
+     */
+    fun probeLibrary() {
+        scope.launch { libraryLoad = describeLibrary() }
+    }
+
+    private suspend fun describeLibrary(): String {
+        backend.restoreSession()
+        if (!backend.loginStatus().isSignedIn) return "not attempted: signed out"
+        return when (val result = backend.library()) {
+            is BackendResult.Ok -> with(result.value) {
+                "loaded: ${favoriteTracks.size} favourite tracks, " +
+                    "${albums.size} albums, ${playlists.size} playlists"
+            }
+
+            is BackendResult.Failed -> "FAILED: ${result.message}"
+            BackendResult.Loading -> "still loading"
+        }
+    }
 
     init {
         // Start writing the resume state down immediately: the owner's complaint is that
@@ -82,6 +139,9 @@ class AppContainer private constructor(
     companion object {
         private const val TICK_MS = 500L
 
+        /** The sink's own logcat tag; the owner greps it beside `DunlinCore`. */
+        private const val AUDIO_TAG = "DunlinAudio"
+
         /** The seed `rustfake` builds `Core::fake` with; the same world every run. */
         private const val RUST_FAKE_SEED: ULong = 20_261_130uL
 
@@ -107,28 +167,56 @@ class AppContainer private constructor(
          * because that message is the whole of what can be sent back from a phone this
          * host cannot reach.
          */
+        /**
+         * The backend for a choice, and the choice that won.
+         *
+         * `rust` is now the real core and **does not fall back**: a core that will not
+         * build answers every call with the message of the failure, which the login screen
+         * shows beside a "Use demo data" button and Diagnostics shows in full. Silently
+         * showing fixtures where the owner asked for his own library would be the one
+         * failure mode he could not tell from "TIDAL is empty today".
+         *
+         * `rustfake` still builds its core inline. It is `Core::fake` — no disk, no
+         * network, no session — so it costs a tokio runtime and nothing else, and when it
+         * fails it falls back to the Kotlin fake so that a phone where the library will not
+         * load still has a running app and a readable Diagnostics screen.
+         */
         private fun backendFor(
             choice: BackendChoice,
             settings: SettingsStore,
             scope: CoroutineScope,
-            filesDir: File,
-        ): Pair<Backend, BackendChoice> {
-            val core = when (choice) {
-                BackendChoice.Fake -> null
-                BackendChoice.RustFake -> RustCore.fake(RUST_FAKE_SEED, secretsIn(filesDir))
-                // The real wiring constructor is not exported yet (see the phase 9e
-                // report, step 6). `rustfake` is the one that proves the FFI today.
-                BackendChoice.Rust -> null
+            application: Application,
+            factory: CoreFactory,
+        ): Pair<Backend, BackendChoice> = when (choice) {
+            BackendChoice.Rust -> {
+                factory.start(
+                    config = CoreConfigs.of(application, settings.current),
+                    secrets = secretsIn(application.filesDir),
+                    sink = AndroidPcmOutput.sink { message -> Log.i(AUDIO_TAG, message) },
+                )
+                RustBackend(
+                    provider = { factory.core() },
+                    scope = scope,
+                    unavailable = { factory.failure ?: "The Dunlin core is still starting." },
+                ) to BackendChoice.Rust
             }
-            return if (core == null) {
-                FakeBackend(
-                    allowAiTracks = settings.current.allowAiTracks,
-                    loginScenario = settings.current.loginScenario,
-                ) to BackendChoice.Fake
-            } else {
-                RustBackend(core, scope) to choice
+
+            BackendChoice.RustFake -> {
+                val core = RustCore.fake(RUST_FAKE_SEED, secretsIn(application.filesDir))
+                if (core == null) {
+                    kotlinFake(settings) to BackendChoice.Fake
+                } else {
+                    RustBackend(core, scope) to BackendChoice.RustFake
+                }
             }
+
+            BackendChoice.Fake -> kotlinFake(settings) to BackendChoice.Fake
         }
+
+        private fun kotlinFake(settings: SettingsStore) = FakeBackend(
+            allowAiTracks = settings.current.allowAiTracks,
+            loginScenario = settings.current.loginScenario,
+        )
 
         /**
          * The Keystore-backed secret store, in its own subdirectory of the app's private
@@ -158,7 +246,8 @@ class AppContainer private constructor(
             // build always runs what it was assembled with.
             val requested =
                 if (PerfTools.available) settings.current.backend else BackendChoice.of(BuildConfig.BACKEND)
-            val (backend, active) = backendFor(requested, settings, scope, application.filesDir)
+            val factory = CoreFactory(scope)
+            val (backend, active) = backendFor(requested, settings, scope, application, factory)
             diagnostics = Diagnostics.of(requested = requested, active = active)
             return AppContainer(
                 backend = backend,
@@ -171,7 +260,8 @@ class AppContainer private constructor(
                     log = LogcatCarLog(),
                 ),
                 scope = scope,
-            )
+                coreStatus = factory.status,
+            ).also { if (active == BackendChoice.Rust) it.probeLibrary() }
         }
 
         /** For tests and `@Preview`: a container over an explicit backend. */

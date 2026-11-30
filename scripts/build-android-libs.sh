@@ -20,8 +20,13 @@ if [ "${1:-}" = "--debug" ]; then
     PROFILE_DIR="debug"
 fi
 
-# `cargo ndk`'s ABI names, and the rust target each one builds.
-ABIS=(arm64-v8a armeabi-v7a x86_64)
+# `cargo ndk`'s ABI names, and the rust target each one builds. All three by default; the
+# environment variable is what lets Gradle link only what the APK it is building packages
+# (phase 9h: debug and staging are arm64-only, `release` carries all three), which is the
+# difference between one link and three on a four-core builder.
+#
+#   DUNLIN_ANDROID_ABIS="arm64-v8a" scripts/build-android-libs.sh
+read -r -a ABIS <<< "${DUNLIN_ANDROID_ABIS:-arm64-v8a armeabi-v7a x86_64}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/target/android-libs"
@@ -39,9 +44,14 @@ mkdir -p "$OUT"
 # RUSTFLAGS strips the symbol table at link time. A UniFFI cdylib exports everything
 # through `#[no_mangle]` scaffolding functions, which `-C strip=symbols` keeps (they are
 # dynamic symbols, not debug info), so the APK carries a few MB instead of a few tens.
+TARGET_FLAGS=()
+for abi in "${ABIS[@]}"; do
+    TARGET_FLAGS+=(-t "$abi")
+done
+
 RUSTFLAGS="${RUSTFLAGS:-} -C strip=symbols" \
     cargo ndk \
-    -t arm64-v8a -t armeabi-v7a -t x86_64 \
+    "${TARGET_FLAGS[@]}" \
     -o "$OUT" \
     build $PROFILE_FLAG -p dunlin-ffi
 

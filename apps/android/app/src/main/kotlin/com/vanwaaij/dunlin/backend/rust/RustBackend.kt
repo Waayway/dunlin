@@ -26,6 +26,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import uniffi.dunlin_ffi.DunlinCoreInterface
@@ -42,15 +44,36 @@ import uniffi.dunlin_ffi.PlayerSnapshot
  * building. The core owns all of that (including the D4 AI filter), which is why the same
  * screens work against [com.vanwaaij.dunlin.backend.fake.FakeBackend] and against TIDAL.
  *
+ * **The core arrives late.** `DunlinCore.real` is built on a background thread (see
+ * [CoreFactory]) because it opens files, a database and a tokio runtime, and
+ * `AppContainer.from(...)` runs on the main thread. So this adapter takes a *provider*
+ * rather than a core: every `suspend` member awaits it, and the three synchronous reads
+ * answer from [ready], which is set as soon as the first await resolves. A core that
+ * failed to build is not hidden — every call answers [BackendResult.Failed] with the
+ * message the login screen and Diagnostics both show.
+ *
  * Takes [DunlinCoreInterface] rather than the concrete `DunlinCore`, so the JVM tests can
  * drive the whole adapter with a hand-written fake and no native library.
  */
 class RustBackend(
-    private val core: DunlinCoreInterface,
+    private val provider: suspend () -> DunlinCoreInterface?,
     scope: CoroutineScope,
+    /** Why there is no core, when there is none. Shown as the failure of every call. */
+    private val unavailable: () -> String = { UNAVAILABLE },
 ) : Backend {
 
+    /** For the tests and for `rustfake`: a core that is already there. */
+    constructor(core: DunlinCoreInterface, scope: CoroutineScope) : this({ core }, scope)
+
     private val favorites = FavoriteMarks()
+
+    /**
+     * The core once it has been seen, for the three members that cannot suspend. Null
+     * until the first suspending call resolves — which is `restoreSession()`, the sign-in
+     * gate's first act, so by the time any screen reads [loginStatus] it is set.
+     */
+    @Volatile
+    private var ready: DunlinCoreInterface? = null
 
     /**
      * The last source `play` was asked for. The core's snapshot does not echo it back, and
@@ -65,11 +88,181 @@ class RustBackend(
      *
      * `callbackFlow` + `awaitClose { handle.cancel() }` is the shape the FFI was built for:
      * the listener runs on the core's pump thread and must not block, so it only offers
-     * the snapshot to the channel. `stateIn(Eagerly)` means the first snapshot is already
-     * there when a screen collects — `Backend.playerState` promises "always emits once" —
-     * and that the pump thread never has a full channel to back up against.
+     * the snapshot to the channel. `stateIn(Eagerly)` means a snapshot is already there
+     * when a screen collects — `Backend.playerState` promises "always emits once" — and
+     * that the pump thread never has a full channel to back up against. Until the core is
+     * built, that snapshot is the idle one.
      */
-    override val playerState: Flow<PlayerState> = callbackFlow {
+    override val playerState: Flow<PlayerState> = flow {
+        val core = awaitCore() ?: return@flow
+        emit(RustCalls.readOr(PlayerMapping.idleSnapshot()) { core.playerState() })
+        emitAll(subscription(core))
+    }
+        .map(::state)
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = state(PlayerMapping.idleSnapshot()),
+        )
+
+    // ---- catalogue ----
+
+    override suspend fun home(): BackendResult<HomeFeed> =
+        onCore { CatalogMapping.homeFeed(it.home()) }
+
+    override suspend fun search(query: String): BackendResult<SearchResults> =
+        onCore { core ->
+            val results = CatalogMapping.searchResults(core.search(query))
+            results.copy(tracks = favorites.mark(results.tracks))
+        }
+
+    override suspend fun album(id: AlbumId): BackendResult<AlbumDetail> =
+        onCore { core ->
+            val detail = CatalogMapping.albumDetail(core.album(id.value))
+            detail.copy(tracks = favorites.mark(detail.tracks))
+        }
+
+    override suspend fun artist(id: ArtistId): BackendResult<ArtistDetail> =
+        onCore { core ->
+            val detail = CatalogMapping.artistDetail(core.artist(id.value))
+            detail.copy(topTracks = favorites.mark(detail.topTracks))
+        }
+
+    override suspend fun playlist(id: PlaylistId): BackendResult<PlaylistDetail> =
+        onCore { core ->
+            val detail = CatalogMapping.playlistDetail(core.playlist(id.value))
+            detail.copy(tracks = favorites.mark(detail.tracks))
+        }
+
+    override suspend fun library(): BackendResult<Library> =
+        onCore { core ->
+            val library = CatalogMapping.library(core.library())
+            favorites.replaceFrom(library.favoriteTracks)
+            library.copy(favoriteTracks = favorites.mark(library.favoriteTracks))
+        }
+
+    override suspend fun history(): BackendResult<List<HistoryEntry>> =
+        onCore { core ->
+            core.history().map { entry ->
+                val mapped = CatalogMapping.historyEntry(entry)
+                mapped.copy(track = favorites.mark(mapped.track))
+            }
+        }
+
+    override suspend fun lyrics(trackId: TrackId): BackendResult<Lyrics> =
+        onCore { CatalogMapping.lyrics(it.lyrics(trackId.value)) }
+
+    override suspend fun setFavorite(trackId: TrackId, favorite: Boolean): BackendResult<Unit> =
+        onCore { core ->
+            core.setFavorite(trackId.value, favorite)
+            favorites.set(trackId.value, favorite)
+        }
+
+    // ---- playback ----
+
+    override suspend fun play(source: PlaySource): BackendResult<Unit> =
+        onCore { core ->
+            contextSource = source
+            core.play(PlayerMapping.playSource(source))
+        }
+
+    override suspend fun resume(): BackendResult<Unit> = onCore { it.resume() }
+
+    override suspend fun pause(): BackendResult<Unit> = onCore { it.pause() }
+
+    override suspend fun seek(ms: Long): BackendResult<Unit> =
+        onCore { it.seek(ms.coerceAtLeast(0).toULong()) }
+
+    override suspend fun next(): BackendResult<Unit> = onCore { it.next() }
+
+    override suspend fun previous(): BackendResult<Unit> = onCore { it.previous() }
+
+    override suspend fun enqueue(trackIds: List<TrackId>): BackendResult<Unit> =
+        onCore { core -> core.enqueue(trackIds.map { it.value }) }
+
+    override suspend fun removeFromQueue(entryId: String): BackendResult<Unit> =
+        onCore { it.removeFromQueue(entryId) }
+
+    override suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit> =
+        onCore { it.setShuffle(EnumMapping.shuffle(mode)) }
+
+    override suspend fun setRepeat(mode: RepeatMode): BackendResult<Unit> =
+        onCore { it.setRepeat(EnumMapping.repeat(mode)) }
+
+    override suspend fun setVolumePosition(position: Float): BackendResult<Unit> =
+        onCore { it.setVolumePosition(position.coerceIn(0f, 1f)) }
+
+    override suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit> =
+        onCore { it.setSleepTimer(EnumMapping.sleepTimer(timer)) }
+
+    // ---- session ----
+
+    override fun loginStatus(): LoginStatus {
+        val core = ready ?: return LoginStatus.LoggedOut
+        return RustCalls.readOr(LoginStatus.LoggedOut) { SessionMapping.loginStatus(core.loginStatus()) }
+    }
+
+    override suspend fun restoreSession(): BackendResult<Unit> = onCore { it.restoreSession() }
+
+    override suspend fun startDeviceLogin(): BackendResult<Unit> = onCore { it.startDeviceLogin() }
+
+    override suspend fun pollDeviceLogin(): BackendResult<Unit> = onCore { it.pollDeviceLogin() }
+
+    /**
+     * The protocol defaults, because the core does not expose the server's numbers yet:
+     * `tidal-api` stores the device link's `interval` and `expires_in` in its pending
+     * login (`crates/tidal-api/src/session.rs`) but `dunlin_core::dto::LoginStatus` carries
+     * neither. The defaults are the conservative direction — polling every 5 s is never
+     * faster than a server-sent interval, so this cannot get the client rate-limited; a
+     * code that TIDAL kept alive for longer than five minutes would be declared expired
+     * early, and the retry asks for a new one.
+     */
+    override fun deviceLoginTiming(): DeviceLoginTiming = DeviceLoginTiming()
+
+    override suspend fun startLogin(): BackendResult<Unit> = onCore { it.startLogin() }
+
+    override suspend fun finishLogin(redirectUrl: String): BackendResult<Unit> =
+        onCore { it.finishLogin(redirectUrl) }
+
+    override suspend fun logout(): BackendResult<Unit> = onCore { it.logout() }
+
+    // ---- settings ----
+
+    override suspend fun setAllowAiTracks(allow: Boolean): BackendResult<Unit> =
+        onCore { it.setAllowAiTracks(allow) }
+
+    override fun allowAiTracks(): Boolean {
+        val core = ready ?: return false
+        return RustCalls.readOr(false) { core.allowAiTracks() }
+    }
+
+    // ---- internals ----
+
+    /**
+     * One call on the core, or one honest failure. The two layers are different: a core
+     * that is **not there** is a build failure the owner has to see, and a call that
+     * **threw** is the core's own typed error, which [RustCalls] turns into the sentence
+     * the UI shows.
+     */
+    private suspend fun <T> onCore(body: suspend (DunlinCoreInterface) -> T): BackendResult<T> {
+        val core = awaitCore() ?: return BackendResult.Failed(RustCalls.record(unavailable()))
+        return RustCalls.result { body(core) }
+    }
+
+    private suspend fun awaitCore(): DunlinCoreInterface? {
+        ready?.let { return it }
+        val core = try {
+            provider()
+        } catch (error: Throwable) {
+            if (error is kotlin.coroutines.cancellation.CancellationException) throw error
+            RustCalls.record(RustCalls.unexpected(error))
+            null
+        }
+        ready = core
+        return core
+    }
+
+    private fun subscription(core: DunlinCoreInterface): Flow<PlayerSnapshot> = callbackFlow {
         val listener = object : PlayerListener {
             override fun onState(snapshot: PlayerSnapshot) {
                 trySend(snapshot)
@@ -78,148 +271,13 @@ class RustBackend(
         val handle = core.subscribe(listener)
         awaitClose { handle.cancel() }
     }
-        .map(::state)
-        .stateIn(
-            scope = scope,
-            started = SharingStarted.Eagerly,
-            initialValue = state(
-                RustCalls.readOr(PlayerMapping.idleSnapshot()) { core.playerState() },
-            ),
-        )
-
-    // ---- catalogue ----
-
-    override suspend fun home(): BackendResult<HomeFeed> =
-        RustCalls.result { CatalogMapping.homeFeed(core.home()) }
-
-    override suspend fun search(query: String): BackendResult<SearchResults> =
-        RustCalls.result {
-            val results = CatalogMapping.searchResults(core.search(query))
-            results.copy(tracks = favorites.mark(results.tracks))
-        }
-
-    override suspend fun album(id: AlbumId): BackendResult<AlbumDetail> =
-        RustCalls.result {
-            val detail = CatalogMapping.albumDetail(core.album(id.value))
-            detail.copy(tracks = favorites.mark(detail.tracks))
-        }
-
-    override suspend fun artist(id: ArtistId): BackendResult<ArtistDetail> =
-        RustCalls.result {
-            val detail = CatalogMapping.artistDetail(core.artist(id.value))
-            detail.copy(topTracks = favorites.mark(detail.topTracks))
-        }
-
-    override suspend fun playlist(id: PlaylistId): BackendResult<PlaylistDetail> =
-        RustCalls.result {
-            val detail = CatalogMapping.playlistDetail(core.playlist(id.value))
-            detail.copy(tracks = favorites.mark(detail.tracks))
-        }
-
-    override suspend fun library(): BackendResult<Library> =
-        RustCalls.result {
-            val library = CatalogMapping.library(core.library())
-            favorites.replaceFrom(library.favoriteTracks)
-            library.copy(favoriteTracks = favorites.mark(library.favoriteTracks))
-        }
-
-    override suspend fun history(): BackendResult<List<HistoryEntry>> =
-        RustCalls.result {
-            core.history().map { entry ->
-                val mapped = CatalogMapping.historyEntry(entry)
-                mapped.copy(track = favorites.mark(mapped.track))
-            }
-        }
-
-    override suspend fun lyrics(trackId: TrackId): BackendResult<Lyrics> =
-        RustCalls.result { CatalogMapping.lyrics(core.lyrics(trackId.value)) }
-
-    override suspend fun setFavorite(trackId: TrackId, favorite: Boolean): BackendResult<Unit> =
-        RustCalls.result {
-            core.setFavorite(trackId.value, favorite)
-            favorites.set(trackId.value, favorite)
-        }
-
-    // ---- playback ----
-
-    override suspend fun play(source: PlaySource): BackendResult<Unit> =
-        RustCalls.result {
-            contextSource = source
-            core.play(PlayerMapping.playSource(source))
-        }
-
-    override suspend fun resume(): BackendResult<Unit> = RustCalls.result { core.resume() }
-
-    override suspend fun pause(): BackendResult<Unit> = RustCalls.result { core.pause() }
-
-    override suspend fun seek(ms: Long): BackendResult<Unit> =
-        RustCalls.result { core.seek(ms.coerceAtLeast(0).toULong()) }
-
-    override suspend fun next(): BackendResult<Unit> = RustCalls.result { core.next() }
-
-    override suspend fun previous(): BackendResult<Unit> = RustCalls.result { core.previous() }
-
-    override suspend fun enqueue(trackIds: List<TrackId>): BackendResult<Unit> =
-        RustCalls.result { core.enqueue(trackIds.map { it.value }) }
-
-    override suspend fun removeFromQueue(entryId: String): BackendResult<Unit> =
-        RustCalls.result { core.removeFromQueue(entryId) }
-
-    override suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit> =
-        RustCalls.result { core.setShuffle(EnumMapping.shuffle(mode)) }
-
-    override suspend fun setRepeat(mode: RepeatMode): BackendResult<Unit> =
-        RustCalls.result { core.setRepeat(EnumMapping.repeat(mode)) }
-
-    override suspend fun setVolumePosition(position: Float): BackendResult<Unit> =
-        RustCalls.result { core.setVolumePosition(position.coerceIn(0f, 1f)) }
-
-    override suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit> =
-        RustCalls.result { core.setSleepTimer(EnumMapping.sleepTimer(timer)) }
-
-    // ---- session ----
-
-    override fun loginStatus(): LoginStatus =
-        RustCalls.readOr(LoginStatus.LoggedOut) { SessionMapping.loginStatus(core.loginStatus()) }
-
-    override suspend fun restoreSession(): BackendResult<Unit> =
-        RustCalls.result { core.restoreSession() }
-
-    override suspend fun startDeviceLogin(): BackendResult<Unit> =
-        RustCalls.result { core.startDeviceLogin() }
-
-    override suspend fun pollDeviceLogin(): BackendResult<Unit> =
-        RustCalls.result { core.pollDeviceLogin() }
-
-    /**
-     * The protocol defaults, because the core does not expose the server's numbers yet:
-     * `tidal-api` stores the device link's `interval` and `expires_in` in its pending
-     * login (`crates/tidal-api/src/session.rs`) but `dunlin_core::dto::LoginStatus` carries
-     * neither, and this phase changes no Rust. The defaults are the conservative direction
-     * — polling every 5 s is never faster than a server-sent interval, so this cannot get
-     * the client rate-limited; a code that TIDAL kept alive for longer than five minutes
-     * would be declared expired early, and the retry asks for a new one.
-     */
-    override fun deviceLoginTiming(): DeviceLoginTiming = DeviceLoginTiming()
-
-    override suspend fun startLogin(): BackendResult<Unit> = RustCalls.result { core.startLogin() }
-
-    override suspend fun finishLogin(redirectUrl: String): BackendResult<Unit> =
-        RustCalls.result { core.finishLogin(redirectUrl) }
-
-    override suspend fun logout(): BackendResult<Unit> = RustCalls.result { core.logout() }
-
-    // ---- settings ----
-
-    override suspend fun setAllowAiTracks(allow: Boolean): BackendResult<Unit> =
-        RustCalls.result { core.setAllowAiTracks(allow) }
-
-    override fun allowAiTracks(): Boolean = RustCalls.readOr(false) { core.allowAiTracks() }
-
-    // ---- internals ----
 
     private fun state(snapshot: PlayerSnapshot): PlayerState {
         val mapped = PlayerMapping.snapshot(snapshot, contextSource)
         return mapped.copy(current = mapped.current?.let(favorites::mark))
+    }
+
+    private companion object {
+        const val UNAVAILABLE = "The Dunlin core is not running: see Settings > Diagnostics."
     }
 }

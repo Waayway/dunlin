@@ -27,6 +27,13 @@ internal object EnumMapping {
         FfiQuality.HI_RES -> Quality.HiRes
     }
 
+    fun quality(quality: Quality): FfiQuality = when (quality) {
+        Quality.Normal -> FfiQuality.NORMAL
+        Quality.High -> FfiQuality.HIGH
+        Quality.Lossless -> FfiQuality.LOSSLESS
+        Quality.HiRes -> FfiQuality.HI_RES
+    }
+
     fun status(status: FfiPlaybackStatus): PlaybackStatus = when (status) {
         FfiPlaybackStatus.IDLE -> PlaybackStatus.Idle
         FfiPlaybackStatus.PLAYING -> PlaybackStatus.Playing

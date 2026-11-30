@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.backend.rust
 
 import uniffi.dunlin_ffi.AlbumDetail
 import uniffi.dunlin_ffi.ArtistDetail
+import uniffi.dunlin_ffi.CoreInfo
 import uniffi.dunlin_ffi.DunlinCoreInterface
 import uniffi.dunlin_ffi.DunlinException
 import uniffi.dunlin_ffi.HistoryEntry
@@ -17,6 +18,7 @@ import uniffi.dunlin_ffi.PlaylistDetail
 import uniffi.dunlin_ffi.RepeatMode
 import uniffi.dunlin_ffi.SearchResults
 import uniffi.dunlin_ffi.ShuffleMode
+import uniffi.dunlin_ffi.SinkStats
 import uniffi.dunlin_ffi.SleepTimer
 import uniffi.dunlin_ffi.SubscriptionHandle
 
@@ -127,4 +129,20 @@ internal open class FakeCore(
     override fun allowAiTracks(): Boolean = false
 
     override suspend fun setAllowAiTracks(allow: Boolean) = answer("setAllowAiTracks:$allow", Unit)
+
+    /**
+     * Null and all-zero, which is what a *fake* core answers on the Rust side too
+     * (`DunlinCore::fake` has no `CoreInfo` and no sink). The adapter must therefore be
+     * able to render Diagnostics with neither, and these two lines are what make the tests
+     * prove it rather than assume it.
+     */
+    override fun info(): CoreInfo? = null
+
+    override fun audioSinkStats(): SinkStats = SinkStats(
+        opens = 0uL,
+        samplesAccepted = 0uL,
+        shortWrites = 0uL,
+        errors = 0uL,
+        lastError = null,
+    )
 }

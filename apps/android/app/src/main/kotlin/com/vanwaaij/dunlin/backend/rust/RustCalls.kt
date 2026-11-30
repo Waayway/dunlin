@@ -54,6 +54,7 @@ internal object RustCalls {
 
     fun record(message: String): String {
         lastFailure = message
+        CoreErrors.add(message)
         return message
     }
 }

@@ -12,10 +12,14 @@ import androidx.media3.session.MediaSession
 import com.vanwaaij.dunlin.MainActivity
 import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.domain.PlaybackStatus
+import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.resume.ResumeLogEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
@@ -53,6 +57,7 @@ class PlaybackService : MediaLibraryService() {
     private var environment: AndroidPlaybackEnvironment? = null
     private var androidAutoConnected = false
     private var volumeBeforeDuck: Float? = null
+    private var idleStop: Job? = null
     private lateinit var log: CarLog
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -116,6 +121,45 @@ class PlaybackService : MediaLibraryService() {
         }
 
         registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+
+        // Stop the service when it has nothing to do. The player's own state is the only
+        // honest signal, so it is the one we watch.
+        scope.launch {
+            container.backend.playerState.collect { state -> watchForIdle(state) }
+        }
+    }
+
+    /**
+     * A foreground service that is paused with an empty queue is holding a notification,
+     * a wake lock's worth of goodwill and a process the system would rather have back. So:
+     * **[IDLE_STOP_MS] after playback stops with nothing queued, the service stops itself.**
+     *
+     * Ten minutes, and the number is a compromise between two real cases. Shorter would
+     * kill the session during the kind of pause that is a conversation or a shop, and the
+     * next play would be a cold start (the process, the core, the session, the first
+     * stream). Much longer and a phone in a pocket keeps a media notification all evening
+     * for a queue that has already ended. The resume store is written on every pause
+     * anyway, so what is lost by stopping is start-up time and never a queue.
+     *
+     * Nothing stops the service while something is paused *mid-queue*: that is exactly the
+     * state Android Auto resumes from, and it is the owner's complaint about his old player.
+     */
+    private fun watchForIdle(state: PlayerState) {
+        val busy = state.status == PlaybackStatus.Playing ||
+            state.current != null ||
+            state.userQueue.isNotEmpty() ||
+            state.contextQueue.isNotEmpty()
+        if (busy) {
+            idleStop?.cancel()
+            idleStop = null
+            return
+        }
+        if (idleStop != null) return
+        idleStop = scope.launch {
+            delay(IDLE_STOP_MS)
+            log.log("service: idle for ${IDLE_STOP_MS / 60_000} minutes with nothing queued, stopping")
+            stopSelf()
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -170,6 +214,9 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         private const val SELF = ResumeLogEntry.SELF
         private const val ACTION_TEST_RESUME = "com.vanwaaij.dunlin.action.TEST_RESUME"
+
+        /** How long a paused, empty session keeps the service alive; see `watchForIdle`. */
+        private const val IDLE_STOP_MS = 10 * 60 * 1000L
 
         /**
          * Runs the resume path from the app. It goes through the service on purpose: that

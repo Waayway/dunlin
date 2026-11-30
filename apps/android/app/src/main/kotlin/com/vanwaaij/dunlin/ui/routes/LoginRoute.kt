@@ -41,6 +41,9 @@ fun LoginRoute(
     viewModel: LoginViewModel,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    /** The Rust core's failure, when there is one; see [LoginScreen]. */
+    coreFailure: String? = null,
+    onUseDemoData: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -88,6 +91,11 @@ fun LoginRoute(
             clock = viewModel::now,
             modifier = Modifier.padding(padding),
             contentPadding = contentPadding,
+            coreFailure = coreFailure,
+            onUseDemoData = {
+                onUseDemoData()
+                message = "Demo data is on. Close Dunlin and open it again."
+            },
         )
     }
 }

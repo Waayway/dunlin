@@ -52,9 +52,9 @@ fun SettingsRoute(
         onShowFrameStatsChange = viewModel::setShowFrameStats,
         onBackendChange = viewModel::setBackend,
         onLoginScenarioChange = viewModel::setLoginScenario,
-        diagnostics = AppContainer.diagnostics,
+        diagnostics = container.diagnosticsNow(),
         onCopyDiagnostics = {
-            val text = AppContainer.diagnostics.asText()
+            val text = container.diagnosticsNow().asText()
             clipboard.setPrimaryClip(ClipData.newPlainText("Dunlin diagnostics", text))
         },
     )

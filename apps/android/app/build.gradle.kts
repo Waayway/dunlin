@@ -18,14 +18,60 @@ val uniffiKotlinDir: File = File(repoRoot, "target/bindings/kotlin")
 val uniffiGeneratedDir = layout.buildDirectory.dir("generated/uniffi")
 
 /**
- * The three release `libdunlin_ffi.so` files, in the `jniLibs.srcDirs` layout. Never
+ * Which ABIs the builds the owner installs carry.
+ *
+ * `arm64-v8a` only, for size and for build time: `libdunlin_ffi.so` is ~15 MiB per ABI
+ * since the real core was wired in (phase 9g), and every phone the owner has is arm64.
+ * `armeabi-v7a` is only reachable on 32-bit hardware older than this app's `minSdk 26`
+ * fleet, and `x86_64` is only an emulator, which this project does not use (no KVM on the
+ * build host). Add it for one build when an emulator *is* available:
+ *
+ *   ./gradlew :app:assembleDebug -Pdunlin.abi.x86_64
+ *
+ * The `release` build type is the one that may have to run anywhere, so it carries all
+ * three — and [abisToLink] is what makes `assembleRelease` actually link all three while
+ * a staging or debug build links one.
+ */
+val devAbis: Set<String> = buildSet {
+    add("arm64-v8a")
+    if (providers.gradleProperty("dunlin.abi.x86_64").isPresent) add("x86_64")
+}
+
+val releaseAbis: Set<String> = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
+/**
+ * What `buildRustLibs` links, decided from the task names this invocation was given: a
+ * release build needs all three, anything else needs what [devAbis] says. It is a
+ * configuration-time guess by design — the alternative is three cargo links on every
+ * `assembleDebug`, and the only cost of guessing wrong is a missing ABI in a release APK,
+ * which `aapt2 dump badging` reports and the gate checks.
+ */
+val abisToLink: Set<String> =
+    if (gradle.startParameter.taskNames.any { it.contains("elease") }) releaseAbis else devAbis
+
+/**
+ * Which `Backend` the DI container builds, per build type.
+ *
+ * `staging` and `release` default to **`rust`** — the real core against real TIDAL, which
+ * is what the owner installs and judges. `debug` defaults to `fake`, because a debug build
+ * is what runs with no account, no network and no sound while a screen is being worked on.
+ * `-Pdunlin.backend=<fake|rustfake|rust>` overrides any of them for one build, and a debug
+ * or staging build can also switch it in Settings > Developer (which takes effect on the
+ * next app start).
+ */
+val backendProperty: String? = providers.gradleProperty("dunlin.backend").orNull
+
+fun backendFor(default: String): String = backendProperty ?: default
+
+/**
+ * The release `libdunlin_ffi.so` files, in the `jniLibs.srcDirs` layout. Never
  * up-to-date on Gradle's side on purpose: cargo is the incremental layer and knows far
  * better than a timestamp on a directory whether a Rust change needs a relink. A warm run
  * is a few seconds; it is what makes "the APK was built from this commit" true.
  */
 val buildRustLibs = tasks.register<Exec>("buildRustLibs") {
     group = "rust"
-    description = "Builds libdunlin_ffi.so (release, stripped) for the three Android ABIs."
+    description = "Builds libdunlin_ffi.so (release, stripped) for the ABIs this build packages."
     workingDir = repoRoot
     commandLine(
         "nix",
@@ -34,6 +80,11 @@ val buildRustLibs = tasks.register<Exec>("buildRustLibs") {
         "--command",
         "scripts/build-android-libs.sh",
     )
+    // Only link what gets packaged. `assembleRelease` is the build that carries all three
+    // ABIs; everything the owner installs is arm64 (plus x86_64 with -Pdunlin.abi.x86_64),
+    // and on a four-core builder that is one cargo link instead of three. The task is
+    // never up-to-date (cargo is the incremental layer), so this is pure saving.
+    environment("DUNLIN_ANDROID_ABIS", abisToLink.joinToString(" "))
     outputs.upToDateWhen { false }
 }
 
@@ -54,25 +105,6 @@ val runUniffiBindgen = tasks.register<Exec>("runUniffiBindgen") {
  * source. NOT committed: it is regenerated from the library's own metadata on every build,
  * so there is no second copy of the FFI surface to keep in step.
  */
-/**
- * Which ABIs the builds the owner installs carry.
- *
- * `arm64-v8a` only, for size: `libdunlin_ffi.so` is ~4 MiB per ABI and `libjnidispatch.so`
- * another ~100 KiB, so three ABIs would nearly treble an APK that is otherwise ~2 MiB
- * (staging) — and every phone the owner has is arm64. `armeabi-v7a` is only reachable on
- * 32-bit hardware older than this app's `minSdk 26` fleet, and `x86_64` is only an
- * emulator, which this project does not use (no KVM on the build host). Add it for one
- * build when an emulator *is* available:
- *
- *   ./gradlew :app:assembleDebug -Pdunlin.abi.x86_64
- *
- * The `release` build type is unfiltered and carries all three.
- */
-val devAbis: Set<String> = buildSet {
-    add("arm64-v8a")
-    if (providers.gradleProperty("dunlin.abi.x86_64").isPresent) add("x86_64")
-}
-
 val generateUniffiBindings = tasks.register<Sync>("generateUniffiBindings") {
     group = "rust"
     description = "Copies the generated UniFFI Kotlin into app/build/generated/uniffi."
@@ -96,15 +128,10 @@ android {
         versionName = "0.1.0-phase9a"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Which Backend the DI container builds. `fake` is the only one that works in
-        // phase 9a; phase 8 will build with -Pdunlin.backend=rust once dunlin-ffi exists.
+        // The default for a build type with no opinion; every type below sets its own.
         // A build switch rather than a product flavour, so the debug APK keeps its plain
         // path (app/build/outputs/apk/debug/app-debug.apk) for sideloading.
-        buildConfigField(
-            "String",
-            "BACKEND",
-            "\"${providers.gradleProperty("dunlin.backend").getOrElse("fake")}\"",
-        )
+        buildConfigField("String", "BACKEND", "\"${backendFor("fake")}\"")
     }
 
     buildTypes {
@@ -119,9 +146,11 @@ android {
             )
             // A release APK is the one that may have to run on anything, so it carries
             // all three ABIs. Debug and staging do not (see `devAbis` below).
-            ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+            ndk { abiFilters += releaseAbis }
+            buildConfigField("String", "BACKEND", "\"${backendFor("rust")}\"")
         }
         debug {
+            buildConfigField("String", "BACKEND", "\"${backendFor("fake")}\"")
             ndk { abiFilters += devAbis }
         }
 
@@ -142,6 +171,8 @@ android {
             versionNameSuffix = "-staging"
             isDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
+            // The owner wants real TIDAL from the build he installs.
+            buildConfigField("String", "BACKEND", "\"${backendFor("rust")}\"")
             matchingFallbacks += listOf("release")
             ndk {
                 abiFilters.clear()

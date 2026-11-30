@@ -25,7 +25,10 @@
     <!-- enableOnBackInvokedCallback: the predictive-back gesture. Without it the system
          falls back to the legacy back behaviour and NavHost's pop transitions cannot be
          seeked, so the back gesture shows no preview of the screen underneath. -->
+    <!-- The Application subclass starts the Rust core on a background thread as the
+         process comes up, and installs StrictMode in debug/staging (log only). -->
     <application
+        android:name=".DunlinApplication"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
