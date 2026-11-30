@@ -13,7 +13,9 @@ pub struct TrackerRules {
     /// A listen is due after this long, even for a very long track.
     pub max_required_secs: u64,
     /// The largest position step still treated as "playback advanced" rather than a seek.
-    /// Snapshots arrive about once a second while playing.
+    /// Snapshots arrive about once a second while playing — and the position they carry is
+    /// **track** time, so at a faster playback speed each of those seconds moves it
+    /// further; `observe` scales this by the speed for that reason.
     pub max_step_secs: u64,
     /// A position at or below this, after a jump backwards, means the track restarted.
     pub restart_secs: u64,
@@ -115,6 +117,8 @@ impl ListenTracker {
                 scrobbled: false,
             });
         }
+        // Read before the borrow below, which takes `self` mutably.
+        let max_step = self.max_step_secs(state);
         let Some(progress) = self.current.as_mut() else {
             return Vec::new();
         };
@@ -125,7 +129,7 @@ impl ListenTracker {
             events.push(TrackerEvent::NowPlaying(progress.info.clone()));
         }
         let step = position.saturating_sub(progress.last_position);
-        if step > 0 && step <= self.rules.max_step_secs {
+        if step > 0 && step <= max_step {
             progress.listened_secs = progress.listened_secs.saturating_add(step);
         }
         progress.last_position = position;
@@ -142,6 +146,20 @@ impl ListenTracker {
 
     fn is_restart(&self, progress: &Progress, position: u64) -> bool {
         position < progress.last_position && position <= self.rules.restart_secs
+    }
+
+    /// The seek guard, widened by the playback speed: at 2x a snapshot a second apart
+    /// carries a position two seconds further on, which is playback and not a jump. Never
+    /// narrowed below the configured value, so a slow speed cannot start calling ordinary
+    /// progress a seek.
+    ///
+    /// What is deliberately *not* scaled is the listened time itself: it is accumulated in
+    /// track time, so "half the track" means half the track at any speed — which is what
+    /// both services mean by a listen, and what makes a sped-up play scrobble the same
+    /// track it would have scrobbled anyway.
+    fn max_step_secs(&self, state: &PlayerState) -> u64 {
+        let scaled = self.rules.max_step_secs as f64 * state.speed.as_f64();
+        (scaled.round() as u64).max(self.rules.max_step_secs)
     }
 }
 
@@ -214,6 +232,48 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A track played at 2x scrobbles on the same rule as one played at 1x: the
+    /// thresholds are in track time, so half of a 200-second track is 100 seconds of the
+    /// track whatever the speed — and the bigger per-snapshot steps a faster speed
+    /// produces are credited rather than written off as seeks.
+    #[test]
+    fn a_sped_up_listen_scrobbles_on_the_tracks_own_half_way_point() {
+        let tracks = vec![track_of(200)];
+        let mut tracker = ListenTracker::default();
+        // Snapshots a second apart at 2x: the position moves two seconds each time.
+        let mut events = Vec::new();
+        for tick in 0..=50 {
+            let mut state = state(tracks.clone(), 0, tick * 2, PlaybackStatus::Playing);
+            state.speed = app_core::PlaybackSpeed::MAX;
+            events.extend(tracker.observe(&state, at(START + tick)));
+        }
+        assert_eq!(tracker.listened_secs(), 100, "credited in track seconds");
+        let scrobbled = scrobbles(&events);
+        assert_eq!(
+            scrobbled.len(),
+            1,
+            "exactly one scrobble, at the half-way point"
+        );
+        assert_eq!(scrobbled[0].started_at, START);
+    }
+
+    /// The guard still works at speed: a jump far beyond what even 2x could have played
+    /// is a seek and is not credited.
+    #[test]
+    fn a_seek_at_double_speed_is_still_not_credited() {
+        let tracks = vec![track_of(200)];
+        let mut tracker = ListenTracker::default();
+        let mut first = state(tracks.clone(), 0, 0, PlaybackStatus::Playing);
+        first.speed = app_core::PlaybackSpeed::MAX;
+        tracker.observe(&first, at(START));
+
+        let mut jumped = state(tracks, 0, 150, PlaybackStatus::Playing);
+        jumped.speed = app_core::PlaybackSpeed::MAX;
+        let events = tracker.observe(&jumped, at(START + 1));
+        assert_eq!(tracker.listened_secs(), 0);
+        assert!(scrobbles(&events).is_empty());
     }
 
     #[test]

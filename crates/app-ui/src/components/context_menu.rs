@@ -200,6 +200,8 @@ impl AppShell {
                 }
             }
             MenuAction::DeletePlaylist(id) => self.ask_to_delete_playlist(id, cx),
+            MenuAction::BlockArtist(entry) => self.block_artist(entry, cx),
+            MenuAction::BlockTrack(entry) => self.block_track(entry, cx),
             MenuAction::SetSort(sort) => {
                 if let MenuTarget::TrackSort { list, .. } = &target {
                     self.set_track_sort(list.clone(), sort, cx);

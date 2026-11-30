@@ -3,8 +3,8 @@ use std::sync::Arc;
 use app_core::{ImageSize, Player};
 use integration_config::IntegrationsConfig;
 
+use crate::art::{ArtUrlSource, TidalCoverArt};
 use crate::handle::IntegrationsHandle;
-use crate::mpris::{ArtUrlSource, TidalCoverArt};
 use crate::secrets::SecretStore;
 use crate::starters::Deps;
 use crate::window::WindowControl;

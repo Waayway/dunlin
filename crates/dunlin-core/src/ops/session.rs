@@ -1,0 +1,48 @@
+use crate::Core;
+use crate::dto::LoginStatus;
+use crate::error::FacadeError;
+
+/// The login flow. Not part of the Android `Backend` interface yet — see the phase 8c
+/// report's "Kotlin adjustments needed" — but the facade has to own it: a shell that
+/// cannot sign in cannot do anything else either.
+impl Core {
+    pub fn login_status(&self) -> LoginStatus {
+        self.services.session.state().into()
+    }
+
+    /// Starts the PKCE browser login. Opening the `url` the state then carries is the
+    /// shell's job (an `Intent` on Android, the system browser on a desktop).
+    pub async fn start_login(&self) -> Result<(), FacadeError> {
+        self.services.session.start_login().await?;
+        Ok(())
+    }
+
+    /// Starts the device-code login: show the code, poll until it completes.
+    pub async fn start_device_login(&self) -> Result<(), FacadeError> {
+        self.services.session.start_device_login().await?;
+        Ok(())
+    }
+
+    /// Finishes a browser login from the URL it redirected to.
+    pub async fn finish_login(&self, redirect_url: String) -> Result<(), FacadeError> {
+        self.services.session.finish_login(redirect_url).await?;
+        Ok(())
+    }
+
+    /// Polls a device-code login once. The interval is the caller's business.
+    pub async fn poll_device_login(&self) -> Result<(), FacadeError> {
+        self.services.session.poll_device_login().await?;
+        Ok(())
+    }
+
+    pub async fn logout(&self) -> Result<(), FacadeError> {
+        self.services.session.logout().await?;
+        Ok(())
+    }
+
+    /// Restores a session saved by a previous run, if there is one.
+    pub async fn restore_session(&self) -> Result<(), FacadeError> {
+        self.services.session.restore().await?;
+        Ok(())
+    }
+}

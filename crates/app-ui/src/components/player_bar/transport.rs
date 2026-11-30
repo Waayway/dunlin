@@ -1,10 +1,10 @@
-use app_core::{PlaybackStatus, RepeatMode};
+use app_core::RepeatMode;
 use gpui::assets::IconName;
 use gpui::{Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::components::icon::icon;
-use crate::player_bar_state::PlayerBarAction;
+use crate::player_bar_state::{PlayerBarAction, PlayerBarViewModel};
 use crate::theme::Theme;
 
 impl AppShell {
@@ -14,12 +14,12 @@ impl AppShell {
     pub(crate) fn player_bar_transport(
         &mut self,
         theme: &Theme,
-        status: PlaybackStatus,
-        shuffle: bool,
-        repeat: RepeatMode,
-        repeat_icon: IconName,
+        vm: &PlayerBarViewModel,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let (shuffle, repeat) = (vm.shuffle, vm.repeat);
+        let (shuffle_icon, repeat_icon) = (vm.shuffle_icon(), vm.repeat_icon());
+        let playing = vm.is_playing;
         div()
             .flex()
             .flex_row()
@@ -28,10 +28,10 @@ impl AppShell {
             .child(self.mode_icon_button(
                 theme,
                 "shuffle",
-                IconName::Shuffle,
-                "Shuffle",
-                shuffle,
-                PlayerBarAction::ToggleShuffle,
+                shuffle_icon,
+                shuffle.label(),
+                shuffle.is_on(),
+                PlayerBarAction::CycleShuffle,
                 cx,
             ))
             .child(self.transport_icon_button(
@@ -42,7 +42,7 @@ impl AppShell {
                 PlayerBarAction::Previous,
                 cx,
             ))
-            .child(self.play_pause_button(theme, status, cx))
+            .child(self.play_pause_button(theme, playing, cx))
             .child(self.transport_icon_button(
                 theme,
                 "next",
@@ -67,10 +67,9 @@ impl AppShell {
     fn play_pause_button(
         &mut self,
         theme: &Theme,
-        status: PlaybackStatus,
+        playing: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let playing = status == PlaybackStatus::Playing;
         let (name, label) = if playing {
             (IconName::Pause, "Pause")
         } else {

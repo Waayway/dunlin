@@ -142,17 +142,23 @@ impl AppShell {
     }
 }
 
-/// How much of the current track is still to play, or `None` with nothing playing at
-/// all — which is what tells an end-of-track timer there is no track left to wait for.
-/// A paused player keeps its position, so an end-of-track timer waits rather than firing.
+/// How long, **on the clock**, the current track still has to play — or `None` with
+/// nothing playing at all, which is what tells an end-of-track timer there is no track
+/// left to wait for. A paused player keeps its position, so an end-of-track timer waits
+/// rather than firing.
+///
+/// The player's position and the track's duration are both *track* time; the sleep timer
+/// is wall-clock throughout (a countdown compares instants, and its final fade is ten
+/// real seconds), so the playback speed divides here. At 2x a track with 20 seconds left
+/// ends in 10, and the fade therefore starts at the right moment rather than half way
+/// through it.
 fn track_remaining(state: &PlayerState) -> Option<Duration> {
     let track = state.current_track()?;
-    Some(
-        track
-            .duration
-            .as_std()
-            .saturating_sub(state.position.as_std()),
-    )
+    let remaining = track
+        .duration
+        .as_std()
+        .saturating_sub(state.position.as_std());
+    Some(remaining.div_f64(state.speed.as_f64()))
 }
 
 /// `m:ss`, the same shape (and the same `TrackDuration` formatter) as the player bar's
@@ -183,7 +189,7 @@ pub(crate) fn sleep_label(mode: Option<SleepMode>, remaining: Option<Duration>) 
 
 #[cfg(test)]
 mod tests {
-    use app_core::{AlbumId, ArtistId, PlaybackStatus, Quality, Track, TrackId};
+    use app_core::{AlbumId, ArtistId, PlaybackStatus, Quality, Track, TrackId, TrackMeta};
 
     use super::*;
 
@@ -202,7 +208,7 @@ mod tests {
             explicit: false,
             ai: false,
             cover: None,
-            meta: Default::default(),
+            meta: TrackMeta::default(),
         }
     }
 
@@ -216,6 +222,35 @@ mod tests {
             ..PlayerState::default()
         };
         assert_eq!(track_remaining(&state), Some(Duration::from_secs(10)));
+    }
+
+    /// The timer is wall-clock, so a sped-up track runs out sooner: 20 seconds of track
+    /// left at 2x is 10 seconds of the listener's time, and 5 at half speed is 10 again.
+    /// This is what puts the final fade in the right place at any speed.
+    #[test]
+    fn the_remaining_time_is_wall_clock_so_the_speed_divides_it() {
+        let state = |speed, position| PlayerState {
+            queue: vec![track(200)],
+            queue_index: Some(0),
+            position: TrackDuration::from_secs(position),
+            status: PlaybackStatus::Playing,
+            speed,
+            ..PlayerState::default()
+        };
+        assert_eq!(
+            track_remaining(&state(app_core::PlaybackSpeed::MAX, 180)),
+            Some(Duration::from_secs(10)),
+            "20 track seconds at 2x are 10 on the clock"
+        );
+        assert_eq!(
+            track_remaining(&state(app_core::PlaybackSpeed::MIN, 195)),
+            Some(Duration::from_secs(10)),
+            "5 track seconds at 0.5x are 10 on the clock"
+        );
+        assert_eq!(
+            track_remaining(&state(app_core::PlaybackSpeed::NORMAL, 190)),
+            Some(Duration::from_secs(10))
+        );
     }
 
     #[test]

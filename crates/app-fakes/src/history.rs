@@ -111,7 +111,7 @@ fn play_of(track: &Track, played_at: u64, context: PlayContext) -> Play {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use app_core::RecentPlays;
+    use app_core::{RecentPlays, TopPeriod};
 
     const NOW: u64 = 1_800_000_000;
 
@@ -150,7 +150,8 @@ mod tests {
     fn the_last_thirty_days_leave_the_oldest_track_out_of_most_played() {
         let history = fake_history(NOW);
         let since = NOW - 30 * DAY;
-        let top = pollster::block_on(history.top_tracks(since, 10)).expect("the query runs");
+        let top = pollster::block_on(history.top_tracks(TopPeriod::since(since), 10))
+            .expect("the query runs");
         assert_eq!(top[0].plays, 6);
         assert_eq!(top[0].title, "Low Tide");
         assert!(
@@ -159,7 +160,8 @@ mod tests {
             "the 35-day-old play is outside the window"
         );
 
-        let artists = pollster::block_on(history.top_artists(since, 10)).expect("the query runs");
+        let artists = pollster::block_on(history.top_artists(TopPeriod::since(since), 10))
+            .expect("the query runs");
         assert!(artists[0].plays >= top[0].plays, "artists aggregate tracks");
     }
 }

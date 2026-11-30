@@ -21,14 +21,50 @@ use crate::settings::Settings;
 ///   reshaping — `#[serde(default)]` already gives a file from any earlier version
 ///   the current default ([`app_settings::NowPlayingTab::Lyrics`](crate::NowPlayingTab))
 ///   — so there is no `upgrade_3_to_4`, only the version bump itself.
-/// - **5** — today: `volume` exists, the volume slider's **position** on the dB curve
+/// - **5** — `volume` exists, the volume slider's **position** on the dB curve
 ///   (`app_core::volume`). No earlier version persisted a volume at all — every run
 ///   started at unity gain — so there is no old linear value to convert and no
 ///   `upgrade_4_to_5`: a file from any earlier version gets
 ///   `app_core::volume::DEFAULT_POSITION` (0.7, i.e. -18 dB) from `#[serde(default)]`.
 ///   Had a gain been stored, this is where it would have been turned into the equivalent
 ///   position with `gain_to_position`, to keep the level the user had.
-pub const CURRENT_VERSION: u32 = 5;
+/// - **6** — `track_sorts` exists, the per-list sort choice
+///   ([`TrackSorts`](crate::TrackSorts)). Nothing was stored before it, so an older
+///   file gets the empty map from `#[serde(default)]` and every list opens in its own
+///   order: no `upgrade_5_to_6`, only the version bump.
+/// - **7** — `blocked_artists`, `blocked_tracks`, `prefer_clean` and
+///   `keep_awake` exist (the block list and the two playback opinions that go with it).
+///   Again purely additive — an older file gets two empty lists, `prefer_clean: false`
+///   and `keep_awake: true` from `Default` — so there is no `upgrade_6_to_7`.
+/// - **8** — `crossfade_secs` exists, the overlap between two tracks in whole
+///   seconds ([`app_core::CrossfadeSecs`]). Additive again: an older file gets `0`, i.e.
+///   the gapless boundary it already had, so there is no `upgrade_7_to_8`.
+/// - **9** — `allow_ai_tracks` exists (D4's AI filter). Additive as well, and the
+///   default an older file gets from `Default` (`false`, AI tracks kept out of playback)
+///   is the behaviour the owner asked for, so there is no `upgrade_8_to_9` either.
+/// - **10** — `loudness_leveling` and `loudness_target` exist (EBU R128 leveling
+///   of tracks TIDAL has no ReplayGain tag for, [`app_core::LoudnessTarget`]). Additive
+///   once more: an older file gets `false` and -14 LUFS from `Default`, i.e. leveling
+///   off, which is the only safe upgrade — the measurements it needs do not exist yet on
+///   an older install, and switching it on behind the user's back would change how a
+///   library already tuned with ReplayGain and a pre-amp sounds. So there is no
+///   `upgrade_9_to_10`, only the version bump.
+/// - **11** — `equalizer` exists, the ten-band equalizer's chosen preset together
+///   with the curve drawn by hand ([`app_core::EqualizerSettings`]). Additive once more,
+///   and the default an older file gets from `Default` is Flat — which the engine
+///   bypasses bit for bit, so an upgraded install sounds exactly as it did before. Flat
+///   is also the only answer available: no earlier version stored a curve, so there is
+///   nothing to convert and inventing one would re-voice someone's whole library. Hence
+///   no `upgrade_10_to_11`, only the version bump.
+/// - **12** — today: `shortcuts` exists, the keyboard shortcuts the user rebound or
+///   cleared ([`crate::ShortcutOverrides`]). Additive, and additive in a way that matters
+///   more than usual: the table holds **only** the user's own changes, so an older file
+///   gets an empty one and keeps exactly the keyboard it had — every default, including
+///   any default a later version moves. There is nothing to convert (no earlier version
+///   let the keyboard be changed at all), so there is no `upgrade_11_to_12`, only the
+///   version bump. A chord in the table that is not a chord costs its own entry and
+///   nothing else, which is `ShortcutOverrides`' own reader rather than a step here.
+pub const CURRENT_VERSION: u32 = 12;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -265,6 +301,443 @@ mod tests {
             parse(r#"{"version": 5, "volume": 0.0}"#).unwrap().volume,
             0.0
         );
+    }
+
+    #[test]
+    fn a_file_from_before_the_sort_menus_has_no_remembered_sort() {
+        // v6 added `track_sorts`; nothing before it stored a sort, so an older file
+        // opens every list in the list's own order rather than in some default sort.
+        for text in [
+            r#"{"version": 5, "volume": 0.5}"#,
+            r#"{"version": 2}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(settings.track_sorts.is_empty(), "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v6_file_keeps_the_sorts_it_stored_and_gets_the_block_defaults() {
+        // v7 added the block list, `prefer_clean` and `keep_awake`. A v6 file has to
+        // keep its sorts and land on "nothing blocked, stay awake while playing".
+        let settings = parse(
+            r#"{
+                "version": 6,
+                "track_sorts": {"playlist:abc": {"field": "duration", "direction": "ascending"}}
+            }"#,
+        )
+        .expect("a v6 file is old, not corrupt");
+        assert_eq!(
+            settings
+                .track_sorts
+                .get(&app_catalog::TrackListKind::Playlist.list_id("abc")),
+            app_catalog::TrackSort {
+                field: Some(app_catalog::SortField::Duration),
+                direction: app_catalog::SortDirection::Ascending,
+            }
+        );
+        assert!(settings.blocked_artists.is_empty());
+        assert!(settings.blocked_tracks.is_empty());
+        assert!(!settings.prefer_clean);
+        assert!(settings.keep_awake);
+        assert_eq!(settings.version, CURRENT_VERSION);
+    }
+
+    #[test]
+    fn a_v7_file_keeps_the_artists_and_tracks_it_blocked() {
+        let settings = parse(
+            r#"{
+                "version": 7,
+                "blocked_artists": [{"id": "artist-1", "name": "Dustbowl Radio"}],
+                "blocked_tracks": [
+                    {"id": "track-1", "title": "Sea Fog", "artist_name": "Amber Static"}
+                ],
+                "prefer_clean": true,
+                "keep_awake": false
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(settings.blocked_artists.len(), 1);
+        assert_eq!(settings.blocked_artists[0].name, "Dustbowl Radio");
+        assert_eq!(settings.blocked_tracks.len(), 1);
+        assert!(settings.prefer_clean);
+        assert!(!settings.keep_awake);
+        assert!(
+            settings
+                .catalog_filter()
+                .blocked
+                .blocks_artist(&app_core::ArtistId::new("artist-1"))
+        );
+    }
+
+    /// v8 added `crossfade_secs`. Every older file has to land on "off": the boundary
+    /// those versions actually played was gapless, and turning a crossfade on behind the
+    /// user's back would change how their library sounds.
+    #[test]
+    fn a_file_from_before_the_crossfade_is_still_gapless() {
+        for text in [
+            r#"{"version": 7, "keep_awake": false}"#,
+            r#"{"version": 4, "quality": "high"}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert_eq!(
+                settings.crossfade_secs,
+                app_core::CrossfadeSecs::OFF,
+                "{text}"
+            );
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v8_file_keeps_the_crossfade_it_stored_and_clamps_an_impossible_one() {
+        let settings = parse(r#"{"version": 8, "crossfade_secs": 9}"#).unwrap();
+        assert_eq!(settings.crossfade_secs.secs(), 9);
+        let clamped = parse(r#"{"version": 8, "crossfade_secs": 120}"#).unwrap();
+        assert_eq!(
+            clamped.crossfade_secs.secs(),
+            app_core::CrossfadeSecs::MAX_SECS
+        );
+    }
+
+    /// v9 added `allow_ai_tracks`. Every older file has to land on "AI tracks do not
+    /// play" (D4): it is the answer the owner asked for out of the box, and the one a
+    /// fresh install gets, so an upgrade must not silently start playing them.
+    #[test]
+    fn a_file_from_before_the_ai_filter_keeps_ai_tracks_out_of_playback() {
+        for text in [
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            r#"{"version": 7, "prefer_clean": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(!settings.allow_ai_tracks, "{text}");
+            assert!(!settings.catalog_filter().allow_ai, "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v9_file_keeps_the_ai_answer_it_stored() {
+        let settings = parse(r#"{"version": 9, "allow_ai_tracks": true}"#).unwrap();
+        assert!(settings.allow_ai_tracks);
+        assert!(settings.catalog_filter().allow_ai);
+    }
+
+    /// v10 added `loudness_leveling` and `loudness_target`. Every older file has to land
+    /// on "off, aiming at -14": nothing on an older install has been measured yet, and
+    /// turning leveling on behind the user's back would change how their library sounds.
+    #[test]
+    fn a_file_from_before_loudness_leveling_has_it_switched_off() {
+        for text in [
+            r#"{"version": 9, "allow_ai_tracks": true}"#,
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            r#"{"version": 1, "replay_gain": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(!settings.loudness_leveling, "{text}");
+            assert_eq!(
+                settings.loudness_target,
+                app_core::LoudnessTarget::DEFAULT,
+                "{text}"
+            );
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v10_file_keeps_the_leveling_choice_it_stored() {
+        let settings =
+            parse(r#"{"version": 10, "loudness_leveling": true, "loudness_target": -18}"#).unwrap();
+        assert!(settings.loudness_leveling);
+        assert_eq!(settings.loudness_target, app_core::LoudnessTarget::new(-18));
+        // ReplayGain is untouched by it: tags still come first.
+        assert_eq!(settings.replay_gain, ReplayGainMode::Track);
+    }
+
+    /// v11 added `equalizer`. Every older file has to land on Flat: nothing before it
+    /// stored a curve, Flat is what the engine bypasses bit for bit, and any other answer
+    /// would re-voice a library because its owner installed an update.
+    #[test]
+    fn a_file_from_before_the_equalizer_is_flat() {
+        for text in [
+            r#"{"version": 10, "loudness_leveling": true}"#,
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            r#"{"version": 1, "replay_gain": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert_eq!(
+                settings.equalizer,
+                app_core::EqualizerSettings::FLAT,
+                "{text}"
+            );
+            assert!(settings.equalizer.is_flat(), "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v11_file_keeps_the_preset_and_the_curve_it_stored() {
+        let settings = parse(
+            r#"{
+                "version": 11,
+                "equalizer": {"preset": "custom", "custom": [6, 5, 3, 1, 0, 0, 0, 0, -2, -3]}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(settings.equalizer.preset, app_core::EqPreset::Custom);
+        assert_eq!(settings.equalizer.bands().gain_db(0), 6.0);
+        assert_eq!(settings.equalizer.bands().gain_db(9), -3.0);
+        assert!(!settings.equalizer.is_flat());
+
+        // A named preset is kept as the preset, with the drawn curve underneath it.
+        let named = parse(
+            r#"{
+                "version": 11,
+                "equalizer": {"preset": "rock", "custom": [6, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(named.equalizer.preset, app_core::EqPreset::Rock);
+        assert_eq!(
+            named.equalizer.bands(),
+            app_core::EqPreset::Rock.gains().unwrap()
+        );
+        assert_eq!(named.equalizer.custom.gain_db(0), 6.0);
+    }
+
+    /// v12 added `shortcuts`. Every older file has to land on "nothing overridden", which
+    /// is not merely the default but the *only* safe answer: it is what keeps the whole
+    /// default keyboard — including any default a later version moves — working for
+    /// someone who never asked for a change.
+    #[test]
+    fn a_file_from_before_the_shortcut_editor_keeps_the_default_keyboard() {
+        for text in [
+            r#"{"version": 11, "equalizer": {"preset": "rock"}}"#,
+            r#"{"version": 7, "prefer_clean": true}"#,
+            r#"{"version": 1, "replay_gain": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(settings.shortcuts.is_empty(), "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v12_file_keeps_the_shortcuts_it_stored() {
+        let settings = parse(
+            r#"{
+                "version": 12,
+                "shortcuts": {
+                    "playback.play_pause": "Ctrl+Space",
+                    "view.fullscreen": null,
+                    "playback.next": "nonsense"
+                }
+            }"#,
+        )
+        .unwrap();
+        let stored: Vec<_> = settings.shortcuts.entries().collect();
+        assert_eq!(
+            stored,
+            vec![
+                (
+                    "playback.play_pause",
+                    Some(app_keys::Shortcut::primary("space"))
+                ),
+                ("view.fullscreen", None),
+            ],
+            "a rebinding and a cleared action survive; a chord that is not a chord does not"
+        );
+    }
+
+    /// The last five steps walked together, because they were written on separate
+    /// branches and met here: a v7 file has to pick up *every* new default, a v8 file all
+    /// but the crossfade it chose, a v9 file the loudness pair, the equalizer and the
+    /// keyboard, a v10 file the equalizer and the keyboard, a v11 file only the keyboard,
+    /// and a v12 file nothing — and none of the six may lose a field the file did store.
+    #[test]
+    fn the_v7_to_v12_ladder_fills_in_each_new_field_and_loses_nothing() {
+        // Everything older than v8 knows about, so "nothing lost" is a real claim.
+        let kept = r#"
+            "quality": "lossless",
+            "output_rate_policy": {"fixed": 96000},
+            "replay_gain": "album",
+            "replay_gain_pre_amp_db": -3.0,
+            "volume": 0.4,
+            "theme": "light",
+            "image_cache_mb": 250,
+            "restore_queue": false,
+            "now_playing_tab": "queue",
+            "track_sorts": {"album:a1": {"field": "title", "direction": "descending"}},
+            "blocked_artists": [{"id": "artist-1", "name": "Dustbowl Radio"}],
+            "blocked_tracks": [
+                {"id": "track-1", "title": "Sea Fog", "artist_name": "Amber Static"}
+            ],
+            "prefer_clean": true,
+            "keep_awake": false,
+            "integrations": {"listenbrainz": {"enabled": true}}
+        "#;
+        let at = |version: u32, newer: &str| {
+            parse(&format!(r#"{{"version": {version}, {kept} {newer}}}"#))
+                .expect("an old file is old, not corrupt")
+        };
+
+        let v7 = at(7, "");
+        let v8 = at(8, r#", "crossfade_secs": 6"#);
+        let v9 = at(9, r#", "crossfade_secs": 6, "allow_ai_tracks": true"#);
+        let v10 = at(
+            10,
+            r#", "crossfade_secs": 6, "allow_ai_tracks": true,
+               "loudness_leveling": true, "loudness_target": -18"#,
+        );
+        let v11 = at(
+            11,
+            r#", "crossfade_secs": 6, "allow_ai_tracks": true,
+               "loudness_leveling": true, "loudness_target": -18,
+               "equalizer": {"preset": "custom", "custom": [4,3,0,0,0,0,0,0,0,-2]}"#,
+        );
+        let v12 = at(
+            12,
+            r#", "crossfade_secs": 6, "allow_ai_tracks": true,
+               "loudness_leveling": true, "loudness_target": -18,
+               "equalizer": {"preset": "custom", "custom": [4,3,0,0,0,0,0,0,0,-2]},
+               "shortcuts": {"playback.play_pause": "ctrl+space"}"#,
+        );
+
+        // The new field of each step, defaulted for the versions that predate it.
+        assert_eq!(v7.crossfade_secs, app_core::CrossfadeSecs::OFF);
+        assert!(!v7.allow_ai_tracks);
+        assert!(!v7.loudness_leveling);
+        assert!(v7.equalizer.is_flat());
+        assert_eq!(v8.crossfade_secs, app_core::CrossfadeSecs::new(6));
+        assert!(!v8.allow_ai_tracks);
+        assert!(!v8.loudness_leveling);
+        assert!(v8.equalizer.is_flat());
+        assert_eq!(v9.crossfade_secs, app_core::CrossfadeSecs::new(6));
+        assert!(v9.allow_ai_tracks);
+        assert!(!v9.loudness_leveling);
+        assert!(v9.equalizer.is_flat());
+        assert_eq!(
+            v9.loudness_target,
+            app_core::LoudnessTarget::DEFAULT,
+            "a file from before the target existed aims at -14"
+        );
+        assert_eq!(v10.crossfade_secs, app_core::CrossfadeSecs::new(6));
+        assert!(v10.allow_ai_tracks);
+        assert!(v10.loudness_leveling);
+        assert_eq!(v10.loudness_target, app_core::LoudnessTarget::new(-18));
+        assert_eq!(
+            v10.equalizer,
+            app_core::EqualizerSettings::FLAT,
+            "a file from before the equalizer plays flat"
+        );
+        assert_eq!(v11.loudness_target, app_core::LoudnessTarget::new(-18));
+        assert_eq!(v11.equalizer.preset, app_core::EqPreset::Custom);
+        assert_eq!(v11.equalizer.bands().gain_db(0), 4.0);
+        assert_eq!(v11.equalizer.bands().gain_db(9), -2.0);
+        for (version, settings) in [(7, &v7), (8, &v8), (9, &v9), (10, &v10), (11, &v11)] {
+            assert!(
+                settings.shortcuts.is_empty(),
+                "v{version} predates the shortcut editor and must keep every default key"
+            );
+        }
+        assert_eq!(
+            v12.shortcuts.entries().collect::<Vec<_>>(),
+            vec![(
+                "playback.play_pause",
+                Some(app_keys::Shortcut::primary("space"))
+            )],
+            "a v12 file keeps the one shortcut its owner moved"
+        );
+
+        // …and every older field survives all six steps unchanged.
+        for (version, settings) in [
+            (7, &v7),
+            (8, &v8),
+            (9, &v9),
+            (10, &v10),
+            (11, &v11),
+            (12, &v12),
+        ] {
+            let at = |what: &str| format!("v{version} lost {what}");
+            assert_eq!(settings.version, CURRENT_VERSION, "{}", at("its version"));
+            assert_eq!(
+                settings.quality,
+                QualityPreference::Lossless,
+                "{}",
+                at("quality")
+            );
+            assert_eq!(
+                settings.output_rate_policy,
+                OutputRatePolicy::Fixed(96_000),
+                "{}",
+                at("the rate policy")
+            );
+            assert_eq!(
+                settings.replay_gain,
+                ReplayGainMode::Album,
+                "{}",
+                at("the ReplayGain mode")
+            );
+            assert_eq!(
+                settings.replay_gain_pre_amp_db,
+                -3.0,
+                "{}",
+                at("the pre-amp")
+            );
+            assert_eq!(settings.volume, 0.4, "{}", at("the volume position"));
+            assert_eq!(settings.theme, ThemeChoice::Light, "{}", at("the theme"));
+            assert_eq!(settings.image_cache_mb, 250, "{}", at("the cache budget"));
+            assert!(!settings.restore_queue, "{}", at("restore_queue"));
+            assert_eq!(
+                settings.now_playing_tab,
+                crate::now_playing_tab::NowPlayingTab::Queue,
+                "{}",
+                at("the Now Playing tab")
+            );
+            assert_eq!(
+                settings
+                    .track_sorts
+                    .get(&app_catalog::TrackListKind::Album.list_id("a1")),
+                app_catalog::TrackSort {
+                    field: Some(app_catalog::SortField::Title),
+                    direction: app_catalog::SortDirection::Descending,
+                },
+                "{}",
+                at("its sort")
+            );
+            assert_eq!(
+                settings.blocked_artists.len(),
+                1,
+                "{}",
+                at("a blocked artist")
+            );
+            assert_eq!(
+                settings.blocked_artists[0].name,
+                "Dustbowl Radio",
+                "{}",
+                at("a blocked artist's name")
+            );
+            assert_eq!(
+                settings.blocked_tracks.len(),
+                1,
+                "{}",
+                at("a blocked track")
+            );
+            assert!(settings.prefer_clean, "{}", at("prefer_clean"));
+            assert!(!settings.keep_awake, "{}", at("keep_awake"));
+            assert!(
+                settings.integrations.listenbrainz.enabled,
+                "{}",
+                at("a ListenBrainz flag")
+            );
+        }
     }
 
     #[test]

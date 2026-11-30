@@ -21,7 +21,7 @@ fn load(engine: &Engine, events: &EngineEvents, server: &DashServer) {
         Command::Load {
             source: Box::new(DashSource::open(server.stream()).expect("open dash source")),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(
@@ -113,7 +113,7 @@ fn a_missing_segment_errors_and_leaves_the_engine_usable() {
         Command::Load {
             source: Box::new(DashSource::open(server.stream()).expect("open dash source")),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);
@@ -132,7 +132,7 @@ fn a_missing_segment_errors_and_leaves_the_engine_usable() {
         Command::Load {
             source: Box::new(FileSource::open(&path).expect("fixture")),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);
@@ -157,7 +157,7 @@ fn a_stream_with_neither_byte_nor_time_seeking_still_reports_an_error() {
         Command::Load {
             source: Box::new(DashSource::open(stream).expect("open dash source")),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(5), |e| matches!(

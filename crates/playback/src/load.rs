@@ -1,6 +1,6 @@
 use std::sync::mpsc::Sender;
 
-use app_core::{CoreError, QualityPreference, StreamResolver, Track};
+use app_core::{CoreError, LoudnessCache, QualityPreference, StreamResolver, Track};
 use audio_engine::engine::{Command, TrackMeta};
 
 use crate::source_factory;
@@ -14,6 +14,7 @@ pub(crate) async fn resolve_and_load(
     hub: &StateHub,
     sender: &Sender<Command>,
     resolver: &dyn StreamResolver,
+    loudness: &dyn LoudnessCache,
     preference: QualityPreference,
     track: Track,
 ) -> Result<(), CoreError> {
@@ -39,7 +40,10 @@ pub(crate) async fn resolve_and_load(
             return Err(err);
         }
     };
-    let gain = resolved.replay_gain.map(source_factory::to_engine_gain);
+    // What a previous play of this track measured, if leveling was on then and the track
+    // had no tag. The engine decides what to do with it (tags still win) and whether
+    // this play has to measure the track at all.
+    let gain = source_factory::to_track_gain(&resolved, loudness.get(&track.id));
     let hint = TrackMeta {
         title: Some(track.title.clone()),
         duration_hint: Some(track.duration.as_std()),
@@ -63,12 +67,13 @@ pub(crate) async fn resolve_and_queue_next(
     hub: &StateHub,
     sender: &Sender<Command>,
     resolver: &dyn StreamResolver,
+    loudness: &dyn LoudnessCache,
     preference: QualityPreference,
     track: Track,
 ) -> Result<(), CoreError> {
     let resolved = resolver.resolve(track.id.clone(), preference).await?;
     let source = source_factory::build_source(&resolved.source)?;
-    let gain = resolved.replay_gain.map(source_factory::to_engine_gain);
+    let gain = source_factory::to_track_gain(&resolved, loudness.get(&track.id));
     let hint = TrackMeta {
         title: Some(track.title.clone()),
         duration_hint: Some(track.duration.as_std()),
@@ -111,11 +116,12 @@ pub(crate) async fn load_with_retry(
     hub: &StateHub,
     sender: &Sender<Command>,
     resolver: &dyn StreamResolver,
+    loudness: &dyn LoudnessCache,
     preference: QualityPreference,
     mut track: Track,
 ) {
     loop {
-        if resolve_and_load(hub, sender, resolver, preference, track.clone())
+        if resolve_and_load(hub, sender, resolver, loudness, preference, track.clone())
             .await
             .is_ok()
         {

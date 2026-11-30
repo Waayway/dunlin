@@ -1,4 +1,6 @@
-use crate::{AlbumId, ArtistId, BoxFuture, CoreError, ImageId, Play, RecordedPlay, TrackId};
+use crate::{
+    AlbumId, ArtistId, BoxFuture, CoreError, ImageId, Play, RecordedPlay, TopPeriod, TrackId,
+};
 
 /// One page of "recently played", newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -38,16 +40,16 @@ pub struct TopArtist {
 pub trait PlayHistory: Send + Sync {
     fn record(&self, play: Play) -> BoxFuture<'_, Result<(), CoreError>>;
     fn recent(&self, query: RecentPlays) -> BoxFuture<'_, Result<Vec<RecordedPlay>, CoreError>>;
-    /// Most played tracks with a `played_at` at or after `since_unix`, most plays first.
+    /// Most played tracks inside `period`, most plays first.
     fn top_tracks(
         &self,
-        since_unix: u64,
+        period: TopPeriod,
         limit: u32,
     ) -> BoxFuture<'_, Result<Vec<TopTrack>, CoreError>>;
     /// Most played artists over the same period.
     fn top_artists(
         &self,
-        since_unix: u64,
+        period: TopPeriod,
         limit: u32,
     ) -> BoxFuture<'_, Result<Vec<TopArtist>, CoreError>>;
     /// Drops one recorded play; an unknown id is a no-op.

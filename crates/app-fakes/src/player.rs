@@ -2,8 +2,8 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use app_core::{
-    BoxFuture, CoreError, PlayContext, PlaybackStatus, Player, PlayerState, RepeatMode, Track,
-    TrackDuration,
+    BoxFuture, CoreError, PlayContext, PlaybackStatus, Player, PlayerState, RepeatMode,
+    ShuffleMode, Track, TrackDuration,
 };
 
 use crate::fake_queue::Edit;
@@ -212,6 +212,15 @@ impl Player for FakePlayer {
         })
     }
 
+    fn set_speed(&self, speed: app_core::PlaybackSpeed) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            // Visible in the state, like the real player's — the fake has no engine to
+            // play anything faster, so the state *is* the whole effect.
+            self.mutate(|state| state.speed = speed);
+            Ok(())
+        })
+    }
+
     fn enqueue_next(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             self.edit(|edit| {
@@ -258,9 +267,16 @@ impl Player for FakePlayer {
         })
     }
 
-    fn set_shuffle(&self, shuffle: bool) -> BoxFuture<'_, Result<(), CoreError>> {
+    fn set_shuffle(&self, mode: ShuffleMode) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
-            self.edit(|edit| edit.set_shuffle(shuffle));
+            self.edit(|edit| edit.set_shuffle(mode));
+            Ok(())
+        })
+    }
+
+    fn reshuffle(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.edit(|edit| edit.reshuffle());
             Ok(())
         })
     }
@@ -534,16 +550,16 @@ mod tests {
         pollster::block_on(player.load_queue(tracks.clone(), 2, PlayContext::None, String::new()))
             .unwrap();
 
-        pollster::block_on(player.set_shuffle(true)).unwrap();
+        pollster::block_on(player.set_shuffle(ShuffleMode::Tracks)).unwrap();
         let shuffled = player.state();
-        assert!(shuffled.shuffle);
+        assert_eq!(shuffled.shuffle, ShuffleMode::Tracks);
         assert_eq!(shuffled.queue_index, Some(0));
         assert_eq!(shuffled.current_track(), Some(&tracks[2]));
         assert_eq!(shuffled.queue.len(), tracks.len());
 
-        pollster::block_on(player.set_shuffle(false)).unwrap();
+        pollster::block_on(player.set_shuffle(ShuffleMode::Off)).unwrap();
         let restored = player.state();
-        assert!(!restored.shuffle);
+        assert_eq!(restored.shuffle, ShuffleMode::Off);
         assert_eq!(restored.queue, tracks);
         assert_eq!(restored.current_track(), Some(&tracks[2]));
     }

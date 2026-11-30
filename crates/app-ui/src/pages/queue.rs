@@ -7,6 +7,7 @@ use crate::app::AppShell;
 use crate::components::status::empty_line;
 use crate::components::track_list;
 use crate::components::track_row::{RowPosition, TrackRowClick, TrackRowOptions};
+use crate::player_bar_state::PlayerBarAction;
 use crate::queue_action::{QueueAction, UserQueueAction};
 use crate::theme::Theme;
 
@@ -81,7 +82,20 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let count = self.services.player.state().remaining_count();
+        let state = self.services.player.state();
+        let count = state.remaining_count();
+        // Only with something in the queue to seed from: a radio built from nothing
+        // would be TIDAL's charts, not this queue's station.
+        let radio = state.current_track().is_some().then(|| {
+            self.queue_button(
+                theme,
+                "queue-start-radio",
+                "Start radio",
+                QueueButtonAction::StartRadio,
+                cx,
+            )
+            .into_any_element()
+        });
         let body = self.queue_contents(theme, window, cx);
 
         div()
@@ -101,8 +115,16 @@ impl AppShell {
                     .child(div().text_color(theme.text).child("Queue"))
                     .child(
                         div()
-                            .text_color(theme.text_muted)
-                            .child(format!("{count} tracks")),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap)
+                            .child(
+                                div()
+                                    .text_color(theme.text_muted)
+                                    .child(format!("{count} tracks")),
+                            )
+                            .children(radio),
                     ),
             )
             .child(div().flex_1().min_h(gpui::px(0.0)).child(body))
@@ -191,12 +213,24 @@ impl AppShell {
                     .context_title
                     .clone()
                     .unwrap_or_else(|| "this queue".to_string());
-                let heading = if state.shuffle {
-                    format!("Next from {title} (shuffled)")
+                let heading = if state.shuffle.is_on() {
+                    format!("Next from {title} ({})", state.shuffle.label())
                 } else {
                     format!("Next from {title}")
                 };
-                heading_row(theme, &heading, None)
+                // The one place a reshuffle belongs: it re-orders exactly this list, and
+                // the result is visible right where the button is.
+                let reshuffle = state.shuffle.is_on().then(|| {
+                    self.queue_button(
+                        theme,
+                        "context-reshuffle",
+                        "Reshuffle",
+                        QueueButtonAction::Player(PlayerBarAction::Reshuffle),
+                        cx,
+                    )
+                    .into_any_element()
+                });
+                heading_row(theme, &heading, reshuffle)
             }
             QueueSlot::ContextRow(index) => self.context_queue_row(theme, state, *index, cx),
         }
@@ -387,6 +421,8 @@ impl AppShell {
                 match action {
                     QueueButtonAction::Context(action) => this.dispatch_queue_action(action, cx),
                     QueueButtonAction::User(action) => this.dispatch_user_queue_action(action, cx),
+                    QueueButtonAction::Player(action) => this.dispatch_player_action(action, cx),
+                    QueueButtonAction::StartRadio => this.start_radio(cx),
                 }
             }))
             .child(label)
@@ -434,11 +470,16 @@ fn heading_row(
         .into_any_element()
 }
 
-/// Lets `queue_button` take either section's action type without two near-identical
-/// methods.
+/// Lets `queue_button` take either section's action type — or a player-bar action, for
+/// the reshuffle button, which is a transport mode change rather than a queue edit, or
+/// "Start radio", which is neither — without four near-identical methods.
+#[derive(Clone, Copy)]
 enum QueueButtonAction {
     Context(QueueAction),
     User(UserQueueAction),
+    Player(PlayerBarAction),
+    /// Extend the queue with a station seeded from it (`radio_action`).
+    StartRadio,
 }
 
 impl From<QueueAction> for QueueButtonAction {
@@ -475,11 +516,12 @@ mod tests {
             status: app_core::PlaybackStatus::Stopped,
             position: Default::default(),
             volume: 1.0,
+            speed: app_core::PlaybackSpeed::NORMAL,
             quality: app_core::Quality::Lossless,
             stream: None,
             buffering: false,
             error: None,
-            shuffle: false,
+            shuffle: app_core::ShuffleMode::Off,
             repeat: RepeatMode::Off,
             context: PlayContext::None,
             context_title: None,

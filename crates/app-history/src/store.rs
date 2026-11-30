@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use app_core::{
-    BoxFuture, CoreError, Play, PlayHistory, RecentPlays, RecordedPlay, TopArtist, TopTrack,
+    BoxFuture, CoreError, Play, PlayHistory, RecentPlays, RecordedPlay, TopArtist, TopPeriod,
+    TopTrack,
 };
 use rusqlite::Connection;
 
@@ -92,11 +93,11 @@ impl PlayHistory for SqliteHistory {
 
     fn top_tracks(
         &self,
-        since_unix: u64,
+        period: TopPeriod,
         limit: u32,
     ) -> BoxFuture<'_, Result<Vec<TopTrack>, CoreError>> {
         Box::pin(async move {
-            queries::top_tracks(&self.lock(), since_unix, limit)
+            queries::top_tracks(&self.lock(), period, limit)
                 .map_err(HistoryError::from)
                 .map_err(CoreError::from)
         })
@@ -104,11 +105,11 @@ impl PlayHistory for SqliteHistory {
 
     fn top_artists(
         &self,
-        since_unix: u64,
+        period: TopPeriod,
         limit: u32,
     ) -> BoxFuture<'_, Result<Vec<TopArtist>, CoreError>> {
         Box::pin(async move {
-            queries::top_artists(&self.lock(), since_unix, limit)
+            queries::top_artists(&self.lock(), period, limit)
                 .map_err(HistoryError::from)
                 .map_err(CoreError::from)
         })

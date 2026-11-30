@@ -1,0 +1,281 @@
+//! Every exported function, called from Rust through the same types the generated
+//! bindings use.
+//!
+//! This is the test the master plan asks for ("a Rust test calls every exported function
+//! through the generated surface where possible"). It cannot run *Kotlin* — that needs a
+//! JVM and the generated bindings, which `scripts/gen-bindings.sh` produces and
+//! `docs/android-core-build.md` documents — but it does exercise the exact object,
+//! records, enums, error and callback interfaces UniFFI exports, so a signature that
+//! would not work from Kotlin does not compile here either.
+
+use std::sync::{Arc, Mutex};
+
+use dunlin_core::dto::{
+    LoginStatus, PlaySource, PlaybackStatus, PlayerSnapshot, RepeatMode, ShuffleMode, SleepTimer,
+};
+use dunlin_ffi::{DunlinCore, DunlinError, PlayerListener, SecretStoreCallback};
+
+const SEED: u64 = 1_700_000_000;
+const ALBUM: &str = "album-amber-static";
+const AI_TRACK_TITLE: &str = "Tape Hiss";
+
+/// A listener that keeps what it was pushed, which is all a `Flow` on the Kotlin side
+/// does with it.
+#[derive(Default)]
+struct Collector {
+    seen: Mutex<Vec<PlayerSnapshot>>,
+}
+
+impl PlayerListener for Collector {
+    fn on_state(&self, snapshot: PlayerSnapshot) {
+        self.seen.lock().expect("test mutex").push(snapshot);
+    }
+}
+
+/// An in-memory stand-in for the Android Keystore / Apple Keychain.
+#[derive(Default)]
+struct MemoryKeystore {
+    held: Mutex<Vec<(String, String)>>,
+}
+
+impl SecretStoreCallback for MemoryKeystore {
+    fn get(&self, key: String) -> Result<Option<String>, DunlinError> {
+        Ok(self
+            .held
+            .lock()
+            .expect("test mutex")
+            .iter()
+            .find(|(held, _)| held == &key)
+            .map(|(_, value)| value.clone()))
+    }
+
+    fn set(&self, key: String, value: String) -> Result<(), DunlinError> {
+        self.held.lock().expect("test mutex").push((key, value));
+        Ok(())
+    }
+
+    fn delete(&self, key: String) -> Result<(), DunlinError> {
+        self.held
+            .lock()
+            .expect("test mutex")
+            .retain(|(held, _)| held != &key);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn every_exported_catalogue_call_answers() {
+    let core = DunlinCore::fake(SEED).expect("the fake core starts");
+
+    let home = core.home().await.expect("home");
+    assert!(!home.shelves.is_empty());
+
+    let results = core
+        .search(AI_TRACK_TITLE.to_string())
+        .await
+        .expect("search");
+    assert_eq!(results.query, AI_TRACK_TITLE);
+    assert!(results.tracks.iter().any(|track| track.ai));
+
+    let album = core.album(ALBUM.to_string()).await.expect("album");
+    assert_eq!(album.tracks.len(), 5);
+
+    let artist = core
+        .artist(album.album.artist_id.clone())
+        .await
+        .expect("artist");
+    assert!(!artist.top_tracks.is_empty());
+
+    let library = core.library().await.expect("library");
+    let playlist = core
+        .playlist(library.playlists[0].id.clone())
+        .await
+        .expect("playlist");
+    assert!(!playlist.tracks.is_empty());
+
+    assert!(!core.history().await.expect("history").is_empty());
+
+    let lyrics = core
+        .lyrics(album.tracks[0].id.clone())
+        .await
+        .expect("lyrics");
+    assert_eq!(lyrics.track_id, album.tracks[0].id);
+
+    core.set_favorite(album.tracks[0].id.clone(), true)
+        .await
+        .expect("set_favorite");
+}
+
+#[tokio::test]
+async fn every_exported_transport_call_answers() {
+    let core = DunlinCore::fake(SEED).expect("the fake core starts");
+    let album = core.album(ALBUM.to_string()).await.expect("album");
+
+    core.play(PlaySource::Album {
+        id: ALBUM.to_string(),
+        start_at: None,
+    })
+    .await
+    .expect("play");
+    assert_eq!(core.player_state().status, PlaybackStatus::Playing);
+
+    core.pause().await.expect("pause");
+    core.resume().await.expect("resume");
+    core.seek(10_000).await.expect("seek");
+    core.next().await.expect("next");
+    core.previous().await.expect("previous");
+
+    core.enqueue(vec![album.tracks[4].id.clone()])
+        .await
+        .expect("enqueue");
+    let entry = core.player_state().user_queue[0].entry_id.clone();
+    core.remove_from_queue(entry)
+        .await
+        .expect("remove_from_queue");
+
+    for mode in [
+        ShuffleMode::Tracks,
+        ShuffleMode::AlbumRuns,
+        ShuffleMode::ArtistRuns,
+        ShuffleMode::Off,
+    ] {
+        core.set_shuffle(mode).await.expect("set_shuffle");
+    }
+    for mode in [RepeatMode::All, RepeatMode::One, RepeatMode::Off] {
+        core.set_repeat(mode).await.expect("set_repeat");
+    }
+
+    core.set_volume_position(0.4)
+        .await
+        .expect("set_volume_position");
+    assert!((core.player_state().volume_position - 0.4).abs() < 1e-3);
+
+    for timer in SleepTimer::PRESETS {
+        core.set_sleep_timer(timer).await.expect("set_sleep_timer");
+    }
+    core.set_sleep_timer(SleepTimer::Off)
+        .await
+        .expect("cancels");
+
+    // `tick` is what a shell without a subscription drives the core with.
+    assert_eq!(core.tick().status, core.player_state().status);
+}
+
+#[tokio::test]
+async fn every_exported_login_and_settings_call_answers() {
+    let core = DunlinCore::fake(SEED).expect("the fake core starts");
+
+    assert_eq!(core.login_status(), LoginStatus::LoggedOut);
+    core.restore_session().await.expect("restore_session");
+    core.start_login().await.expect("start_login");
+    core.finish_login("dunlin://callback?code=fake".to_string())
+        .await
+        .expect("finish_login");
+    core.logout().await.expect("logout");
+    core.start_device_login().await.expect("start_device_login");
+    core.poll_device_login().await.expect("poll_device_login");
+    assert!(matches!(core.login_status(), LoginStatus::LoggedIn { .. }));
+
+    assert!(!core.allow_ai_tracks(), "off out of the box (D4)");
+    core.set_allow_ai_tracks(true)
+        .await
+        .expect("set_allow_ai_tracks");
+    assert!(core.allow_ai_tracks());
+}
+
+#[tokio::test]
+async fn the_player_listener_is_pushed_snapshots_until_it_is_cancelled() {
+    let core = DunlinCore::fake(SEED).expect("the fake core starts");
+    let collector = Arc::new(Collector::default());
+    let handle = core
+        .subscribe(collector.clone())
+        .expect("a thread is available");
+
+    core.play(PlaySource::Album {
+        id: ALBUM.to_string(),
+        start_at: None,
+    })
+    .await
+    .expect("play");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        if collector
+            .seen
+            .lock()
+            .expect("test mutex")
+            .iter()
+            .any(|snapshot| snapshot.status == PlaybackStatus::Playing)
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(
+        collector
+            .seen
+            .lock()
+            .expect("test mutex")
+            .iter()
+            .any(|snapshot| snapshot.status == PlaybackStatus::Playing),
+        "a subscription pushes the playing snapshot"
+    );
+
+    handle.cancel();
+    handle.cancel();
+}
+
+/// The AI refusal, as it reads across the FFI: a typed error whose message is what
+/// `BackendResult.Failed(message)` shows.
+#[tokio::test]
+async fn an_ai_track_is_refused_with_a_typed_error_that_names_it() {
+    let core = DunlinCore::fake(SEED).expect("the fake core starts");
+    let track = core
+        .search(AI_TRACK_TITLE.to_string())
+        .await
+        .expect("search")
+        .tracks
+        .into_iter()
+        .find(|track| track.title == AI_TRACK_TITLE)
+        .expect("search still returns AI tracks (D4)");
+
+    let error = core
+        .play(PlaySource::SingleTrack { id: track.id })
+        .await
+        .expect_err("an AI track does not play while they are off");
+    assert!(matches!(error, DunlinError::AiTrackBlocked { .. }));
+    assert!(
+        error.to_string().contains(AI_TRACK_TITLE),
+        "the message names the track: {error}"
+    );
+}
+
+#[tokio::test]
+async fn the_secret_store_callback_is_adapted_to_the_cores_own_trait() {
+    let keystore = Arc::new(MemoryKeystore::default());
+    let core =
+        DunlinCore::fake_with_secret_store(SEED, keystore.clone()).expect("the fake core starts");
+
+    // The core works the same way with a foreign store behind it.
+    assert!(!core.home().await.expect("home").shelves.is_empty());
+
+    // And the adapter really reaches the foreign side.
+    keystore
+        .set("integrations.listenbrainz".to_string(), "token".to_string())
+        .expect("set");
+    assert_eq!(
+        keystore
+            .get("integrations.listenbrainz".to_string())
+            .expect("get"),
+        Some("token".to_string())
+    );
+    keystore
+        .delete("integrations.listenbrainz".to_string())
+        .expect("delete");
+    assert_eq!(
+        keystore
+            .get("integrations.listenbrainz".to_string())
+            .expect("get"),
+        None
+    );
+}

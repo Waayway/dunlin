@@ -17,7 +17,7 @@ fn play_to_end_emits_track_ended_and_matches_fixture_pcm() {
         Command::Load {
             source: Box::new(source),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);
@@ -48,7 +48,7 @@ fn erroring_source_emits_error_and_engine_stays_usable() {
         Command::Load {
             source: Box::new(FailingSource),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -62,7 +62,7 @@ fn erroring_source_emits_error_and_engine_stays_usable() {
         Command::Load {
             source: Box::new(source),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -83,7 +83,7 @@ fn dropping_the_engine_joins_its_thread_without_hanging() {
         Command::Load {
             source: Box::new(source),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);

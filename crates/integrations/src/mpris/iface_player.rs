@@ -10,8 +10,11 @@ use crate::mpris::metadata::{metadata, playback_status, position};
 /// `org.mpris.MediaPlayer2.Player`: the transport and the properties behind it.
 ///
 /// Every method is a `MprisCommand` planned against the live player state; every property
-/// is a field of the current `MprisSnapshot`. Loop, shuffle and rate are not supported by
-/// the player yet, so they report their neutral values and ignore writes.
+/// is a field of the current `MprisSnapshot`. Loop and shuffle are not carried in that
+/// snapshot, so they report their neutral values and ignore writes — the player does have
+/// shuffle modes (`app_core::ShuffleMode`), they just do not cross this bridge yet. `Rate`
+/// does: it is readable, writable and announced, over the same 0.5 to 2.0 range the player
+/// bar's own speed control offers.
 impl PlayerInterface for MprisPlayer {
     async fn next(&self) -> fdo::Result<()> {
         self.dispatch(MprisCommand::Next)
@@ -68,11 +71,16 @@ impl PlayerInterface for MprisPlayer {
     }
 
     async fn rate(&self) -> fdo::Result<PlaybackRate> {
-        Ok(1.0)
+        Ok(self.snapshot().rate)
     }
 
-    async fn set_rate(&self, _rate: PlaybackRate) -> Result<()> {
-        tracing::debug!("ignoring a Rate set: playback runs at 1.0 only");
+    /// The spec's own note applies: a client may send anything between `MinimumRate` and
+    /// `MaximumRate`, and `app_core::PlaybackSpeed` rounds it onto the 0.05 grid the
+    /// player bar's control uses rather than refusing it.
+    async fn set_rate(&self, rate: PlaybackRate) -> Result<()> {
+        if let Err(err) = self.dispatch(MprisCommand::SetRate(rate)) {
+            tracing::warn!(%err, "setting the rate over MPRIS failed");
+        }
         Ok(())
     }
 
@@ -81,7 +89,7 @@ impl PlayerInterface for MprisPlayer {
     }
 
     async fn set_shuffle(&self, _shuffle: bool) -> Result<()> {
-        tracing::debug!("ignoring a Shuffle set: the player has no shuffle mode yet");
+        tracing::debug!("ignoring a Shuffle set: the MPRIS snapshot carries no shuffle mode");
         Ok(())
     }
 
@@ -105,11 +113,11 @@ impl PlayerInterface for MprisPlayer {
     }
 
     async fn minimum_rate(&self) -> fdo::Result<PlaybackRate> {
-        Ok(1.0)
+        Ok(f64::from(app_core::PlaybackSpeed::MIN.as_f32()))
     }
 
     async fn maximum_rate(&self) -> fdo::Result<PlaybackRate> {
-        Ok(1.0)
+        Ok(f64::from(app_core::PlaybackSpeed::MAX.as_f32()))
     }
 
     async fn can_go_next(&self) -> fdo::Result<bool> {

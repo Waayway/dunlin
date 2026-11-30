@@ -1,5 +1,5 @@
 use app_core::{
-    AlbumId, ArtistId, ImageId, Play, RecentPlays, RecordedPlay, TopArtist, TopTrack,
+    AlbumId, ArtistId, ImageId, Play, RecentPlays, RecordedPlay, TopArtist, TopPeriod, TopTrack,
     TrackDuration, TrackId,
 };
 use rusqlite::{Connection, Row, params};
@@ -57,21 +57,34 @@ pub fn recent(connection: &Connection, query: &RecentPlays) -> rusqlite::Result<
     rows.collect()
 }
 
+/// The upper bound as SQL sees it: an open-ended period becomes "before the end of
+/// time", so both queries can use one half-open `>= ?1 AND < ?2` and neither needs a
+/// second prepared statement.
+fn bounds(period: TopPeriod) -> (i64, i64) {
+    (
+        period.since_unix as i64,
+        period
+            .until_unix
+            .map_or(i64::MAX, |until| until.min(i64::MAX as u64) as i64),
+    )
+}
+
 pub fn top_tracks(
     connection: &Connection,
-    since_unix: u64,
+    period: TopPeriod,
     limit: u32,
 ) -> rusqlite::Result<Vec<TopTrack>> {
+    let (since, until) = bounds(period);
     let mut statement = connection.prepare(
         "SELECT track_id, title, artist_id, artist_name, album_id, album_title, cover_id,
                 COUNT(*) AS plays, MAX(played_at) AS last_played
          FROM plays
-         WHERE played_at >= ?1
+         WHERE played_at >= ?1 AND played_at < ?2
          GROUP BY track_id
          ORDER BY plays DESC, last_played DESC
-         LIMIT ?2",
+         LIMIT ?3",
     )?;
-    let rows = statement.query_map(params![since_unix as i64, limit as i64], |row| {
+    let rows = statement.query_map(params![since, until, limit as i64], |row| {
         Ok(TopTrack {
             track: TrackId::new(row.get::<_, String>(0)?),
             title: row.get(1)?,
@@ -88,18 +101,19 @@ pub fn top_tracks(
 
 pub fn top_artists(
     connection: &Connection,
-    since_unix: u64,
+    period: TopPeriod,
     limit: u32,
 ) -> rusqlite::Result<Vec<TopArtist>> {
+    let (since, until) = bounds(period);
     let mut statement = connection.prepare(
         "SELECT artist_id, artist_name, COUNT(*) AS plays, MAX(played_at) AS last_played
          FROM plays
-         WHERE played_at >= ?1
+         WHERE played_at >= ?1 AND played_at < ?2
          GROUP BY artist_id
          ORDER BY plays DESC, last_played DESC
-         LIMIT ?2",
+         LIMIT ?3",
     )?;
-    let rows = statement.query_map(params![since_unix as i64, limit as i64], |row| {
+    let rows = statement.query_map(params![since, until, limit as i64], |row| {
         Ok(TopArtist {
             artist: ArtistId::new(row.get::<_, String>(0)?),
             name: row.get(1)?,

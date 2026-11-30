@@ -1,4 +1,4 @@
-use app_core::{AlbumId, ArtistId, Quality, TrackDuration, TrackId};
+use app_core::{AlbumId, ArtistId, Quality, ShuffleMode, TrackDuration, TrackId};
 
 use super::*;
 
@@ -25,8 +25,35 @@ fn tracks() -> Vec<Track> {
     vec![track("t1"), track("t2"), track("t3")]
 }
 
+/// `track` puts every track on one artist and one album on purpose (the degenerate case
+/// for the shuffle's spacing rule); this gives a track its own, so the modes have
+/// something to group and space by.
+fn solo(id: &str) -> Track {
+    Track {
+        artist_id: ArtistId::new(format!("artist-{id}")),
+        album_id: AlbumId::new(format!("album-{id}")),
+        ..track(id)
+    }
+}
+
 fn many(count: usize) -> Vec<Track> {
-    (0..count).map(|i| track(&format!("t{i}"))).collect()
+    (0..count).map(|i| solo(&format!("t{i}"))).collect()
+}
+
+/// Three albums of three tracks, one artist each — what the run modes are about.
+fn shelf() -> Vec<Track> {
+    let mut tracks = Vec::new();
+    for album in ["one", "two", "three"] {
+        for number in 1..=3u32 {
+            tracks.push(Track {
+                artist_id: ArtistId::new(format!("artist-{album}")),
+                album_id: AlbumId::new(album),
+                track_number: number,
+                ..track(&format!("{album}-{number}"))
+            });
+        }
+    }
+    tracks
 }
 
 fn ids(queue: &Queue) -> Vec<String> {
@@ -390,9 +417,9 @@ fn removing_the_context_resume_point_does_not_interrupt_a_playing_user_queue_tra
 fn shuffle_leaves_the_user_queue_alone() {
     let mut q = Queue::new(many(10), 0);
     q.enqueue_last(vec![track("u1"), track("u2")]);
-    q.set_shuffle(true, 0xfeed);
+    q.set_shuffle(ShuffleMode::Tracks, 0xfeed);
     assert_eq!(user_ids(&q), ["u1", "u2"]);
-    q.set_shuffle(false, 0);
+    q.set_shuffle(ShuffleMode::Off, 0);
     assert_eq!(user_ids(&q), ["u1", "u2"]);
 }
 
@@ -591,8 +618,8 @@ fn shuffle_keeps_the_current_track_playing_and_puts_it_first() {
     let mut q = Queue::new(many(20), 7);
     assert_eq!(current_id(&q).as_deref(), Some("t7"));
 
-    q.set_shuffle(true, 0xfeed);
-    assert!(q.shuffle());
+    q.set_shuffle(ShuffleMode::Tracks, 0xfeed);
+    assert!(q.shuffle().is_on());
     assert_eq!(q.index(), Some(0));
     assert_eq!(
         current_id(&q).as_deref(),
@@ -604,7 +631,7 @@ fn shuffle_keeps_the_current_track_playing_and_puts_it_first() {
 #[test]
 fn a_shuffled_queue_plays_every_track_exactly_once_before_repeating() {
     let mut q = Queue::new(many(30), 0);
-    q.set_shuffle(true, 0xabc_def);
+    q.set_shuffle(ShuffleMode::Tracks, 0xabc_def);
 
     let mut seen: Vec<String> = ids(&q);
     assert_eq!(seen.len(), 30);
@@ -627,7 +654,7 @@ fn a_shuffled_queue_plays_every_track_exactly_once_before_repeating() {
 #[test]
 fn shuffling_actually_reorders_the_pending_tracks() {
     let mut q = Queue::new(many(30), 0);
-    q.set_shuffle(true, 0x5eed);
+    q.set_shuffle(ShuffleMode::Tracks, 0x5eed);
     assert_ne!(
         ids(&q),
         many(30)
@@ -641,13 +668,13 @@ fn shuffling_actually_reorders_the_pending_tracks() {
 fn turning_shuffle_off_restores_the_loaded_order_and_follows_the_current_track() {
     let original = many(12);
     let mut q = Queue::new(original.clone(), 3);
-    q.set_shuffle(true, 0x1234);
+    q.set_shuffle(ShuffleMode::Tracks, 0x1234);
     q.advance();
     q.advance();
     let playing = current_id(&q).unwrap();
 
-    q.set_shuffle(false, 0);
-    assert!(!q.shuffle());
+    q.set_shuffle(ShuffleMode::Off, 0);
+    assert_eq!(q.shuffle(), ShuffleMode::Off);
     assert_eq!(
         ids(&q),
         original
@@ -665,20 +692,20 @@ fn turning_shuffle_off_restores_the_loaded_order_and_follows_the_current_track()
 #[test]
 fn setting_shuffle_to_what_it_already_is_does_not_reshuffle() {
     let mut q = Queue::new(many(20), 0);
-    q.set_shuffle(true, 1);
+    q.set_shuffle(ShuffleMode::Tracks, 1);
     let order = ids(&q);
-    q.set_shuffle(true, 999);
+    q.set_shuffle(ShuffleMode::Tracks, 999);
     assert_eq!(ids(&q), order);
 }
 
 #[test]
 fn loading_a_new_queue_while_shuffled_shuffles_it_too() {
     let mut q = Queue::new(many(20), 0);
-    q.set_shuffle(true, 11);
+    q.set_shuffle(ShuffleMode::Tracks, 11);
     q.set_repeat(RepeatMode::All);
 
     q.load(many(20), 0, 22);
-    assert!(q.shuffle(), "shuffle must survive a new queue");
+    assert!(q.shuffle().is_on(), "shuffle must survive a new queue");
     assert_eq!(q.repeat(), RepeatMode::All);
     assert_eq!(q.index(), Some(0));
     assert_eq!(
@@ -691,11 +718,11 @@ fn loading_a_new_queue_while_shuffled_shuffles_it_too() {
 #[test]
 fn a_track_removed_while_shuffled_does_not_come_back_when_shuffle_goes_off() {
     let mut q = Queue::new(tracks(), 0);
-    q.set_shuffle(true, 4);
+    q.set_shuffle(ShuffleMode::Tracks, 4);
     let doomed = q.tracks()[2].id.as_str().to_string();
     q.remove(2);
 
-    q.set_shuffle(false, 0);
+    q.set_shuffle(ShuffleMode::Off, 0);
     assert!(!ids(&q).contains(&doomed));
     assert_eq!(ids(&q).len(), 2);
 }
@@ -703,21 +730,169 @@ fn a_track_removed_while_shuffled_does_not_come_back_when_shuffle_goes_off() {
 #[test]
 fn clearing_after_the_current_track_while_shuffled_also_clears_the_loaded_order() {
     let mut q = Queue::new(many(10), 0);
-    q.set_shuffle(true, 6);
+    q.set_shuffle(ShuffleMode::Tracks, 6);
     q.clear_after_current();
     assert_eq!(q.tracks().len(), 1);
 
-    q.set_shuffle(false, 0);
+    q.set_shuffle(ShuffleMode::Off, 0);
     assert_eq!(q.tracks().len(), 1, "the dropped tracks must stay dropped");
+}
+
+#[test]
+fn a_reshuffle_keeps_the_current_track_and_everything_already_played() {
+    let mut q = Queue::new(many(14), 0);
+    q.set_shuffle(ShuffleMode::Tracks, 0x1111);
+    q.advance();
+    q.advance();
+    let before = ids(&q);
+    let playing = current_id(&q);
+
+    q.reshuffle(0x2222);
+    assert_eq!(current_id(&q), playing, "the track playing must play on");
+    assert_eq!(q.index(), Some(2));
+    assert_eq!(
+        ids(&q)[..3],
+        before[..3],
+        "what has already played this cycle must stay where it played"
+    );
+    let mut pending = ids(&q)[3..].to_vec();
+    assert_ne!(
+        pending,
+        before[3..],
+        "the rest has to actually be reordered"
+    );
+    pending.sort();
+    let mut was = before[3..].to_vec();
+    was.sort();
+    assert_eq!(pending, was, "a reshuffle may not lose or add a track");
+}
+
+#[test]
+fn a_reshuffle_with_shuffle_off_leaves_the_loaded_order_alone() {
+    let mut q = Queue::new(many(10), 3);
+    let before = ids(&q);
+    q.reshuffle(0x3333);
+    assert_eq!(ids(&q), before);
+    assert_eq!(q.index(), Some(3));
+}
+
+#[test]
+fn switching_between_shuffle_modes_carries_the_cycle_on() {
+    let mut q = Queue::new(shelf(), 0);
+    q.set_shuffle(ShuffleMode::Tracks, 0x4444);
+    q.advance();
+    let played = ids(&q)[..2].to_vec();
+    let playing = current_id(&q);
+
+    q.set_shuffle(ShuffleMode::AlbumRuns, 0x5555);
+    assert_eq!(q.shuffle(), ShuffleMode::AlbumRuns);
+    assert_eq!(current_id(&q), playing);
+    assert_eq!(ids(&q)[..2], played[..]);
+    let mut all = ids(&q);
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 9, "the cycle still covers every track once");
+}
+
+#[test]
+fn an_album_runs_shuffle_keeps_each_album_whole() {
+    let mut q = Queue::new(shelf(), 0);
+    q.set_shuffle(ShuffleMode::AlbumRuns, 0x6666);
+    let albums: Vec<String> = q
+        .tracks()
+        .iter()
+        .map(|t| t.album_id.as_str().to_string())
+        .collect();
+    let mut blocks: Vec<&String> = Vec::new();
+    for album in &albums {
+        if blocks.last() != Some(&album) {
+            blocks.push(album);
+        }
+    }
+    assert_eq!(blocks.len(), 3, "an album was split up: {albums:?}");
+}
+
+#[test]
+fn wrapping_round_under_repeat_all_starts_a_fresh_cycle_in_a_fresh_order() {
+    let mut q = Queue::new(many(12), 0);
+    q.set_shuffle(ShuffleMode::Tracks, 0x7777);
+    q.set_repeat(RepeatMode::All);
+    let first_cycle = ids(&q);
+
+    // Walk to the last track of this cycle.
+    for _ in 1..12 {
+        q.advance();
+    }
+    assert_eq!(q.index(), Some(11));
+    assert_eq!(
+        q.peek_next(),
+        None,
+        "the next cycle's order is not drawn until the queue gets there"
+    );
+
+    assert!(q.advance().is_some(), "repeat-all must carry on");
+    assert_eq!(q.index(), Some(0));
+    let second_cycle = ids(&q);
+    assert_ne!(
+        second_cycle, first_cycle,
+        "a new cycle must not replay the order of the one that just ended"
+    );
+    let mut covered = second_cycle.clone();
+    covered.sort();
+    covered.dedup();
+    assert_eq!(covered.len(), 12, "the new cycle must cover every track");
+
+    // And the new cycle really does walk every track once.
+    let mut walked = vec![current_id(&q).unwrap_or_default()];
+    for _ in 1..12 {
+        walked.push(
+            q.advance()
+                .map(|t| t.id.as_str().to_string())
+                .unwrap_or_default(),
+        );
+    }
+    assert_eq!(walked, second_cycle);
+}
+
+#[test]
+fn an_unshuffled_queue_wrapping_round_keeps_its_loaded_order_and_its_prefetch() {
+    let mut q = Queue::new(many(4), 3);
+    q.set_repeat(RepeatMode::All);
+    let before = ids(&q);
+    assert_eq!(
+        next_id(&q).as_deref(),
+        Some("t0"),
+        "with shuffle off the wrap target is known, so it stays prefetchable"
+    );
+    q.advance();
+    assert_eq!(q.index(), Some(0));
+    assert_eq!(ids(&q), before, "an unshuffled queue is never reordered");
+}
+
+#[test]
+fn skipping_past_the_end_of_a_shuffled_cycle_also_starts_a_new_one() {
+    let mut q = Queue::new(many(8), 7);
+    q.set_shuffle(ShuffleMode::Tracks, 0x8888);
+    q.set_repeat(RepeatMode::All);
+    // Shuffle moved the current track to the front, so walk back to the end first.
+    for _ in 1..8 {
+        q.skip_next();
+    }
+    let first_cycle = ids(&q);
+    assert_eq!(q.index(), Some(7));
+
+    q.skip_next();
+    assert_eq!(q.index(), Some(0));
+    assert_ne!(ids(&q), first_cycle);
 }
 
 #[test]
 fn shuffling_an_empty_queue_is_harmless_both_ways() {
     let mut q = Queue::default();
-    q.set_shuffle(true, 1);
-    assert!(q.shuffle());
+    q.set_shuffle(ShuffleMode::Tracks, 1);
+    assert!(q.shuffle().is_on());
     assert_eq!(q.index(), None);
-    q.set_shuffle(false, 0);
-    assert!(!q.shuffle());
+    q.set_shuffle(ShuffleMode::Off, 0);
+    assert_eq!(q.shuffle(), ShuffleMode::Off);
     assert!(q.tracks().is_empty());
 }

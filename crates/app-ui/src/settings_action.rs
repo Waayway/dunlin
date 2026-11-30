@@ -33,11 +33,17 @@ impl AppShell {
     pub(crate) fn apply_settings(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         let player = self.services.player_settings.clone();
         player.set_quality_preference(settings.quality);
+        // The catalog reads this on every call (`FilteredCatalog`), so a block takes
+        // effect on the next load with nothing else to invalidate.
+        self.services.filter.set(settings.catalog_filter());
         let mut failure = None;
         for result in [
             player.set_output_device(settings.output_device.clone()),
             player.set_output_rate_policy(settings.output_rate_policy),
             player.set_replay_gain(settings.replay_gain, settings.effective_pre_amp_db()),
+            player.set_loudness_leveling(settings.loudness_leveling, settings.loudness_target),
+            player.set_equalizer(settings.equalizer),
+            player.set_crossfade(settings.crossfade_secs),
             self.services
                 .images
                 .set_cache_limit_bytes(settings.image_cache_bytes()),
@@ -48,10 +54,14 @@ impl AppShell {
         }
         self.settings_error = failure;
         // The theme is a gpui global, so changing it here is what repaints the whole
-        // shell — including this page.
+        // shell — including this page. `--theme` outranks the saved choice, or every
+        // setting change in a forced-theme run would quietly drop back to the setting.
         set_theme(
             cx,
-            Theme::for_choice(settings.theme, self.system_appearance),
+            Theme::for_choice(
+                self.theme_override.unwrap_or(settings.theme),
+                self.system_appearance,
+            ),
         );
         self.cache_usage_bytes = None;
         cx.refresh_windows();

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use crate::secrets::{SecretError, SecretStore};
+use crate::{SecretError, SecretStore};
 
 /// An in-memory `SecretStore` for tests: nothing survives the process, nothing touches
 /// the OS keyring.
@@ -49,30 +49,29 @@ impl SecretStore for MemorySecretStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secrets::keys;
+
+    // The real key names live with their owner (`integrations::keys`); this crate only
+    // needs *some* keys to prove the store keeps them apart.
+    const TOKEN: &str = "listenbrainz.user-token";
+    const SESSION_KEY: &str = "lastfm.session-key";
+    const USERNAME: &str = "lastfm.username";
 
     #[test]
     fn round_trips_and_deletes_a_value() {
         let store = MemorySecretStore::new();
-        assert_eq!(store.get(keys::LISTENBRAINZ_TOKEN).unwrap(), None);
+        assert_eq!(store.get(TOKEN).unwrap(), None);
 
-        store.set(keys::LISTENBRAINZ_TOKEN, "a-token").unwrap();
-        assert_eq!(
-            store.get(keys::LISTENBRAINZ_TOKEN).unwrap().as_deref(),
-            Some("a-token")
-        );
+        store.set(TOKEN, "a-token").unwrap();
+        assert_eq!(store.get(TOKEN).unwrap().as_deref(), Some("a-token"));
 
-        store.delete(keys::LISTENBRAINZ_TOKEN).unwrap();
-        assert_eq!(store.get(keys::LISTENBRAINZ_TOKEN).unwrap(), None);
+        store.delete(TOKEN).unwrap();
+        assert_eq!(store.get(TOKEN).unwrap(), None);
     }
 
     #[test]
     fn with_seeds_one_key() {
-        let store = MemorySecretStore::with(keys::LASTFM_SESSION_KEY, "session");
-        assert_eq!(
-            store.get(keys::LASTFM_SESSION_KEY).unwrap().as_deref(),
-            Some("session")
-        );
-        assert_eq!(store.get(keys::LASTFM_USERNAME).unwrap(), None);
+        let store = MemorySecretStore::with(SESSION_KEY, "session");
+        assert_eq!(store.get(SESSION_KEY).unwrap().as_deref(), Some("session"));
+        assert_eq!(store.get(USERNAME).unwrap(), None);
     }
 }

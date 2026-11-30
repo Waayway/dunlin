@@ -4,8 +4,8 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, PlayReporter, PlaybackStatus, StreamInfo, StreamResolver, Track,
-    TrackDuration,
+    BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, PlayReporter, PlaybackSpeed,
+    PlaybackStatus, StreamInfo, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 
@@ -23,6 +23,16 @@ pub(crate) struct Deps {
     pub(crate) reporter: Arc<dyn PlayReporter>,
     pub(crate) background: Arc<dyn BackgroundRuntime>,
     pub(crate) preference: Arc<crate::quality_cell::QualityCell>,
+    /// Read on every position tick: a crossfade has to be prefetched earlier than a
+    /// gapless boundary does. See [`crate::crossfade_cell::CrossfadeCell`].
+    pub(crate) crossfade: Arc<crate::crossfade_cell::CrossfadeCell>,
+    /// Read on every position tick too, and for the same reason: the prefetch's lead
+    /// times are wall-clock while the position is track time. See
+    /// [`crate::speed_cell::SpeedCell`].
+    pub(crate) speed: Arc<crate::speed_cell::SpeedCell>,
+    /// Read on every resolve (what a previous play measured) and written when the engine
+    /// reports a measurement, which is the only place in the app that writes it.
+    pub(crate) loudness: Arc<dyn LoudnessCache>,
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -57,7 +67,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
             let candidate = hub.mutate(|inner| {
                 credit_listen_time(inner, position);
                 inner.state.position = position;
-                prefetch_candidate(inner)
+                prefetch_candidate(inner, deps.crossfade.get(), deps.speed.get())
             });
             if let Some(next_track) = candidate {
                 spawn(
@@ -70,6 +80,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                                 &hub,
                                 &sender,
                                 deps.resolver.as_ref(),
+                                deps.loudness.as_ref(),
                                 deps.preference.get(),
                                 next_track,
                             )
@@ -117,6 +128,15 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 start_new_listen_tracker(inner);
                 recompute_stream_info(inner);
             });
+        }
+        // The engine emits this just before the `TrackEnded` of the track it measured, so
+        // the queue has not moved on yet and `current()` is still that track.
+        EngineEvent::LoudnessMeasured(measured) => {
+            let track = hub.mutate(|inner| inner.queue.current().map(|track| track.id.clone()));
+            if let Some(track) = track {
+                deps.loudness
+                    .store(&track, crate::source_factory::to_core_loudness(measured));
+            }
         }
         EngineEvent::Error(message) => {
             let to_load = hub.mutate(|inner| {
@@ -176,7 +196,11 @@ fn credit_listen_time(inner: &mut Inner, position: TrackDuration) {
     inner.last_credit_position = Some(position);
 }
 
-fn prefetch_candidate(inner: &mut Inner) -> Option<Track> {
+fn prefetch_candidate(
+    inner: &mut Inner,
+    crossfade: CrossfadeSecs,
+    speed: PlaybackSpeed,
+) -> Option<Track> {
     if inner.expecting_gapless_continue {
         return None;
     }
@@ -185,7 +209,12 @@ fn prefetch_candidate(inner: &mut Inner) -> Option<Track> {
         return None;
     }
     let current = inner.queue.current()?;
-    if !prefetch::should_prefetch(inner.state.position.as_std(), current.duration.as_std()) {
+    if !prefetch::should_prefetch(
+        inner.state.position.as_std(),
+        current.duration.as_std(),
+        crossfade,
+        speed,
+    ) {
         return None;
     }
     let next = inner.queue.peek_next()?.clone();
@@ -252,6 +281,7 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
                 &hub,
                 &sender,
                 deps.resolver.as_ref(),
+                deps.loudness.as_ref(),
                 deps.preference.get(),
                 track,
             )

@@ -57,6 +57,15 @@ pub struct Theme {
     /// card read as a form.
     pub field_width: Pixels,
 
+    /// How wide the command palette overlay is, and how tall its list may grow before it
+    /// scrolls: wide enough for a track title and its artist on one line, short enough to
+    /// leave the page it is over visible around it.
+    pub palette_width: Pixels,
+    pub palette_list_height: Pixels,
+    /// How far below the top of the window the palette hangs, so the page behind it is
+    /// still recognisable.
+    pub palette_top_gap: Pixels,
+
     /// Lyrics are read from across a room, so they get their own, much larger type size
     /// and a matching line gap rather than the body size every other page uses.
     pub lyrics_text: Pixels,
@@ -87,6 +96,16 @@ pub struct Theme {
     /// ("-59 dB"), right-aligned, so the number changing never shifts the controls
     /// either side of it.
     pub volume_readout_width: Pixels,
+    /// The equalizer's band-name column ("31.5 Hz", "16 kHz"), right-aligned, so the ten
+    /// rows' −/+ pairs line up in one column instead of stepping with the label's width.
+    pub eq_band_label_width: Pixels,
+    /// The equalizer's per-band dB readout ("+12 dB"), centred, so clicking − or + never
+    /// moves the button under the pointer.
+    pub eq_band_value_width: Pixels,
+    /// The Keyboard section's chord column ("Ctrl+Shift+N", "Press the keys…"): fixed,
+    /// so the Change/Clear/Reset buttons line up down the list instead of stepping with
+    /// each chord's own width.
+    pub shortcut_chord_width: Pixels,
     /// A track row's heart column: fixed so neither the heart nor the quality pill
     /// after it drifts with whichever row happens to render first.
     pub row_favorite_width: Pixels,
@@ -154,6 +173,10 @@ impl Theme {
             small_cover_size: px(28.0),
             field_width: px(360.0),
 
+            palette_width: px(560.0),
+            palette_list_height: px(320.0),
+            palette_top_gap: px(96.0),
+
             lyrics_text: px(24.0),
             lyrics_line_gap: px(14.0),
             lyrics_edge_pad: px(260.0),
@@ -168,6 +191,9 @@ impl Theme {
             volume_slider_width: px(80.0),
             volume_slider_width_narrow: px(40.0),
             volume_readout_width: px(58.0),
+            eq_band_label_width: px(64.0),
+            eq_band_value_width: px(56.0),
+            shortcut_chord_width: px(160.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),
@@ -215,6 +241,10 @@ impl Theme {
             small_cover_size: px(28.0),
             field_width: px(360.0),
 
+            palette_width: px(560.0),
+            palette_list_height: px(320.0),
+            palette_top_gap: px(96.0),
+
             lyrics_text: px(24.0),
             lyrics_line_gap: px(14.0),
             lyrics_edge_pad: px(260.0),
@@ -229,6 +259,9 @@ impl Theme {
             volume_slider_width: px(80.0),
             volume_slider_width_narrow: px(40.0),
             volume_readout_width: px(58.0),
+            eq_band_label_width: px(64.0),
+            eq_band_value_width: px(56.0),
+            shortcut_chord_width: px(160.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
             row_duration_width: px(48.0),

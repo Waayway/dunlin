@@ -7,7 +7,8 @@ use gpui::{
 };
 
 use crate::app::AppShell;
-use crate::components::badges::{ai_badge, explicit_badge, quality_badge};
+use crate::components::badges::quality_badge;
+use crate::components::track_title::track_title_line;
 use crate::menu_state::MenuTarget;
 use crate::nav::Route;
 use crate::theme::Theme;
@@ -209,26 +210,13 @@ impl AppShell {
                     .flex_col()
                     .flex_1()
                     .min_w(px(0.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .min_w(px(0.0))
-                            .gap(theme.gap_small)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .text_color(theme.text)
-                                    .truncate()
-                                    .child(track.title.clone()),
-                            )
-                            .when(track.explicit, |row| row.child(explicit_badge(theme)))
-                            .when(track.ai, |row| {
-                                row.child(ai_badge(theme, format!("track-{key}")))
-                            }),
-                    )
+                    .child(track_title_line(
+                        theme,
+                        track.title.clone().into(),
+                        track.explicit,
+                        track.ai,
+                        &key,
+                    ))
                     .child(
                         div()
                             .flex()

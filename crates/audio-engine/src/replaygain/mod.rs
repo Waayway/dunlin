@@ -37,8 +37,16 @@ impl Default for ReplayGainSettings {
 /// `scale * peak` never exceeds 1.0 (no clipping) when a peak is known.
 /// Returns `1.0` (no-op) when ReplayGain is off or no usable gain is present.
 pub fn linear_scale(info: &ReplayGainInfo, settings: &ReplayGainSettings) -> f32 {
+    tag_scale(info, settings).unwrap_or(1.0)
+}
+
+/// As [`linear_scale`], but telling "no tag applies here" (`None`) apart from "the tag
+/// says leave it alone" (`Some(1.0)`, a 0 dB tag). Only the first of those may fall
+/// through to a measured loudness, which is what
+/// [`crate::loudness::track_scale`] uses this for.
+pub fn tag_scale(info: &ReplayGainInfo, settings: &ReplayGainSettings) -> Option<f32> {
     if !settings.enabled {
-        return 1.0;
+        return None;
     }
     let (gain_db, peak) = if settings.use_album_gain {
         (
@@ -52,7 +60,7 @@ pub fn linear_scale(info: &ReplayGainInfo, settings: &ReplayGainSettings) -> f32
         )
     };
 
-    let Some(gain_db) = gain_db else { return 1.0 };
+    let gain_db = gain_db?;
     let mut scale = 10f32.powf((gain_db + settings.pre_amp_db) / 20.0);
 
     if let Some(peak) = peak
@@ -61,7 +69,7 @@ pub fn linear_scale(info: &ReplayGainInfo, settings: &ReplayGainSettings) -> f32
         scale = scale.min(1.0 / peak);
     }
 
-    scale.max(0.0)
+    Some(scale.max(0.0))
 }
 
 #[cfg(test)]

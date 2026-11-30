@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use app_core::{ImageLoader, ImageSize, Player};
 use app_settings::SettingsHub;
-use integrations::mpris::ArtUrlSource;
+use integrations::ArtUrlSource;
 use integrations::{Integrations, IntegrationsHandle, SecretStore, WindowControl};
 
 use crate::art_urls::CachedArtUrls;

@@ -45,7 +45,7 @@ swapped later at small cost, so the UI choice does not need to be made now.
 
 ## D4. AI-generated tracks: a filter, with honest search
 
-Decided: a setting "Allow AI-generated tracks" (default ON, so nothing changes for the owner unless he turns it off). When OFF:
+Decided: a setting "Allow AI-generated tracks", default OFF (owner answer, 2026-11-29 night: AI tracks do not play out of the box; he turns it on himself). Older settings files get OFF too. When OFF:
 - AI-tagged tracks are not played in playlists, albums, radio, shuffle, autoplay or the queue suggestions, and are removed from
   Dunlin's own recommendations.
 - Search still returns them, with the AI badge and a clear "AI tracks are off: turn on to play" message. Exact-title search always

@@ -3,8 +3,9 @@ use crate::decoder::Decoder;
 use crate::engine::command::{Command, TrackMeta};
 use crate::engine::event::{EngineEvent, PlaybackState};
 use crate::engine::gain::{FadeGoal, GainRamp};
+use crate::engine::track_gain::TrackGain;
 use crate::error::AudioError;
-use crate::replaygain::{self, ReplayGainInfo};
+use crate::loudness;
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
 use crate::source::{AudioSource, TimeSeekSource};
@@ -26,24 +27,76 @@ where
             Command::SetVolume(volume) => self.set_volume(volume),
             Command::SetDevice(name) => self.set_device(name),
             Command::SetReplayGain(settings) => self.replaygain = settings,
+            Command::SetLoudness(settings) => self.leveling = settings,
+            // The stage itself is rebuilt on the next buffer, where the rate and channel
+            // count the samples actually arrive at are known — the same lazy build the
+            // loudness meter uses.
+            Command::SetEqualizer(curve) => {
+                self.eq_curve = curve;
+                self.equalizer = None;
+            }
             Command::SetOutputRatePolicy(policy) => self.policy = policy,
+            Command::SetCrossfade(length) => {
+                self.crossfade = length.min(crate::engine::crossfade::MAX_CROSSFADE)
+            }
+            Command::SetSpeed(speed) => self.set_speed(speed),
         }
     }
 
-    fn load(
-        &mut self,
-        source: Box<dyn AudioSource>,
-        hint: TrackMeta,
-        gain: Option<ReplayGainInfo>,
-    ) {
-        let _ = hint;
+    /// Changes the playback speed of everything in flight: the track being decoded, a
+    /// track pre-opened by `QueueNext` (whose resampler was built at the old speed), and
+    /// the outgoing track of an overlap in progress — otherwise half of a crossfade would
+    /// be left running at yesterday's tempo.
+    ///
+    /// `frames_written` is *not* rescaled: it counts output frames, and the position is
+    /// derived from it at the current speed, so the track's reported position would jump
+    /// if this touched it. The samples already written stay written; everything from here
+    /// on is produced at the new ratio.
+    fn set_speed(&mut self, speed: f32) {
+        let speed = crate::speed::clamp_speed(speed);
+        if speed == self.speed {
+            return;
+        }
+        // Scaled so the position the next tick reports is the one the last tick did:
+        // `frames_written * speed` is the track time played, and only `speed` changed.
+        self.frames_written =
+            (self.frames_written as f64 * self.speed as f64 / speed as f64) as u64;
+        self.speed = speed;
+
+        if let Some(resampler) = self.resampler.as_mut()
+            && let Err(e) = resampler.set_speed(speed)
+        {
+            self.emit(EngineEvent::Error(format!("speed change failed: {e}")));
+        }
+        // Read the format out first: `resampler_for` needs `&self`, and nothing has been
+        // decoded through a pre-opened track's resampler yet, so rebuilding it outright is
+        // the whole job.
+        if let Some(format) = self.next.as_ref().map(|next| next.format) {
+            let resampler = self.resampler_for(format);
+            if let Some(next) = self.next.as_mut() {
+                next.resampler = resampler;
+            }
+        }
+        if let Some(fade) = self.fade.as_mut()
+            && let Err(e) = fade.set_speed(speed)
+        {
+            self.emit(EngineEvent::Error(format!(
+                "speed change failed for the track fading out: {e}"
+            )));
+        }
+    }
+
+    fn load(&mut self, source: Box<dyn AudioSource>, hint: TrackMeta, gain: TrackGain) {
         self.decoder = None;
         self.resampler = None;
         self.next = None;
         self.fade_goal = FadeGoal::None;
+        // Whatever was fading out belonged to the queue this `Load` replaces.
+        self.fade = None;
         self.gain = GainRamp::new();
         self.frames_written = 0;
         self.discard_frames = 0;
+        self.duration_hint = hint.duration_hint;
 
         // Both are read off the source before the decoder takes ownership of
         // it; from then on only symphonia can reach it.
@@ -58,9 +111,11 @@ where
             }
         };
         let format = decoder.format();
-        self.replaygain_scale = gain
-            .map(|g| replaygain::linear_scale(&g, &self.replaygain))
-            .unwrap_or(1.0);
+        self.track_scale = self.scale_for(&gain);
+        // A `Load` replaces whatever was being measured; nothing is reported for the
+        // track it interrupted (see `EngineEvent::LoudnessMeasured`).
+        self.meter = None;
+        self.measure = self.should_measure(&gain);
 
         let output_rate = self.policy.output_rate_for(format.sample_rate);
         self.sink.close();
@@ -83,23 +138,20 @@ where
         self.decoder = Some(decoder);
     }
 
-    /// The resampler for a track decoded at `format` given the output-rate
-    /// policy. Under `Native` the rates match and it is a no-op pass-through;
-    /// under `Fixed` it is the real conversion into the device's rate.
+    /// The resampler for a track decoded at `format` given the output-rate policy and the
+    /// playback speed. Under `Native` at normal speed the rates match and it is a no-op
+    /// pass-through; under `Fixed` it is the real conversion into the device's rate, and
+    /// at any other speed it is the conversion that makes the track play faster or slower
+    /// (see [`Resampler::with_speed`]).
     pub(super) fn resampler_for(&self, format: crate::decoder::TrackFormat) -> Option<Resampler> {
         let output_rate = self.policy.output_rate_for(format.sample_rate);
-        Resampler::new(format.sample_rate, output_rate, format.channels).ok()
+        Resampler::with_speed(format.sample_rate, output_rate, format.channels, self.speed).ok()
     }
 
     /// Pre-opens the next track now (so a bad URL/corrupt file surfaces as
     /// an `Error` immediately, not as a surprise at the track boundary)
     /// without disturbing what is currently playing.
-    fn queue_next(
-        &mut self,
-        source: Box<dyn AudioSource>,
-        hint: TrackMeta,
-        gain: Option<ReplayGainInfo>,
-    ) {
+    fn queue_next(&mut self, source: Box<dyn AudioSource>, hint: TrackMeta, gain: TrackGain) {
         if self.decoder.is_none() {
             self.emit(EngineEvent::Error(
                 "cannot queue without a track already loaded".to_string(),
@@ -118,19 +170,42 @@ where
             }
         };
         let format = decoder.format();
-        let replaygain_scale = gain
-            .map(|g| replaygain::linear_scale(&g, &self.replaygain))
-            .unwrap_or(1.0);
+        let track_scale = self.scale_for(&gain);
+        let measure = self.should_measure(&gain);
         let resampler = self.resampler_for(format);
         self.next = Some(QueuedTrack {
             decoder,
             resampler,
-            replaygain_scale,
+            track_scale,
+            measure,
             format,
             hint,
             time_seek,
             byte_seekable,
         });
+    }
+
+    /// The normalisation multiplier for a track: its tag if one applies, otherwise what
+    /// a previous play of it measured, otherwise none at all. Fixed here, when the track
+    /// is loaded or queued — which is why `SetReplayGain`/`SetLoudness` only take effect
+    /// from the next track on.
+    fn scale_for(&self, gain: &TrackGain) -> f32 {
+        loudness::track_scale(
+            gain.tags.as_ref(),
+            gain.measured.as_ref(),
+            &self.replaygain,
+            &self.leveling,
+        )
+    }
+
+    /// Whether this track has to be measured while it plays.
+    fn should_measure(&self, gain: &TrackGain) -> bool {
+        loudness::needs_measuring(
+            gain.tags.as_ref(),
+            gain.measured.as_ref(),
+            &self.replaygain,
+            &self.leveling,
+        )
     }
 
     fn play(&mut self) {
@@ -158,12 +233,17 @@ where
         self.resampler = None;
         self.next = None;
         self.fade_goal = FadeGoal::None;
+        self.fade = None;
         self.gain = GainRamp::new();
         self.frames_written = 0;
         self.discard_frames = 0;
+        self.duration_hint = None;
         self.time_seek = None;
         self.byte_seekable = false;
         self.source_format = None;
+        // Stopping is not "the track ended": nothing is reported for a track the user
+        // walked away from half way through.
+        self.abandon_measurement();
         self.sink.close();
         if self.state != PlaybackState::Stopped {
             self.state = PlaybackState::Stopped;
@@ -191,6 +271,14 @@ where
     /// reports an error and keeps playing where it was, which is the behaviour
     /// this engine has always had for an unseekable stream.
     pub(super) fn perform_seek(&mut self, position: Duration) {
+        // A seek lands inside the track that is playing; the one fading out under it is
+        // the one the user has just left behind, so it stops rather than fading on over a
+        // position it has nothing to do with.
+        self.fade = None;
+        // A seeked play is not the whole track in order, so what the meter has is no
+        // longer this track's integrated loudness. It will be measured the next time it
+        // is played from the start.
+        self.abandon_measurement();
         if self.decoder.is_some() {
             let result = if self.byte_seekable {
                 self.seek_by_bytes(position)
@@ -218,7 +306,7 @@ where
         let format = decoder.format();
         self.resampler = self.resampler_for(format);
         self.discard_frames = 0;
-        self.frames_written = (position.as_secs_f64() * self.output_rate as f64) as u64;
+        self.frames_written = self.output_frames_at(position);
         Ok(())
     }
 
@@ -237,11 +325,19 @@ where
         let format = decoder.format();
         self.decoder = Some(decoder);
         self.resampler = self.resampler_for(format);
-        // Decoder-rate frames: the discard happens before resampling.
+        // Decoder-rate frames: the discard happens before resampling, so the speed does
+        // not come into it (the resampler is what applies the speed, further down).
         let overshoot = position.saturating_sub(start);
         self.discard_frames = (overshoot.as_secs_f64() * format.sample_rate as f64).round() as u64;
-        self.frames_written = (position.as_secs_f64() * self.output_rate as f64) as u64;
+        self.frames_written = self.output_frames_at(position);
         Ok(())
+    }
+
+    /// The output-frame count a **track** position corresponds to at the current speed —
+    /// the inverse of the position arithmetic in `maybe_emit_position`, so a seek to 1:30
+    /// goes on reporting 1:30 whatever speed the track is being played at.
+    fn output_frames_at(&self, position: Duration) -> u64 {
+        (position.as_secs_f64() / self.speed as f64 * self.output_rate as f64) as u64
     }
 
     fn set_volume(&mut self, volume: f32) {

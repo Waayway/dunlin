@@ -9,9 +9,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+app-actions = { path = "../app-actions" }
 app-catalog = { path = "../app-catalog" }
 app-core = { path = "../app-core" }
+app-keys = { path = "../app-keys" }
 app-queue = { path = "../app-queue" }
+app-radio = { path = "../app-radio" }
 app-settings = { path = "../app-settings" }
 integration-config = { path = "../integration-config" }
 futures-channel = "0.3"

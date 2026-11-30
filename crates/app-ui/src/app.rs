@@ -4,13 +4,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use app_actions::{ActionId, Invocation};
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, ImageId, IntegrationKind,
     IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, PlaylistId, RecordedPlay,
     SearchResults, Services, TrackId,
 };
 use app_queue::SleepTimer;
-use app_settings::SettingsHub;
+use app_settings::{SettingsHub, ThemeChoice};
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
@@ -21,22 +22,21 @@ use gpui::{
 use crate::components::context_menu::OpenMenu;
 use crate::components::favorites::FavoriteIds;
 use crate::components::sleep_menu::OpenSleepMenu;
+use crate::components::speed_menu::OpenSpeedMenu;
 use crate::history_state::{HistoryTab, HistoryTop};
 use crate::inputs::ShellInputs;
 use crate::integration_watch;
+use crate::keyboard_state::KeyboardEditor;
 use crate::loadable::{Loadable, run_through_background};
 use crate::login_action::LoginAction;
 use crate::nav::{NavAction, NavHistory, Route, reduce as reduce_nav};
 use crate::pages::collection::{CollectionData, CollectionTab};
-use crate::player_bar_state::PlayerBarAction;
+use crate::palette_state::PaletteState;
 use crate::player_watch;
 use crate::playlist_edit::NewPlaylistDraft;
 use crate::queue_persist;
 use crate::settings_watch;
 use crate::theme::Theme;
-
-/// How far the Left/Right arrow shortcuts seek.
-const SEEK_STEP_SECS: i64 = 5;
 
 /// The whole shell: one entity owns navigation, the services facade and UI-local state,
 /// and farms out rendering to per-concern methods defined in sibling files (components/,
@@ -93,6 +93,11 @@ pub struct AppShell {
     pub(crate) history_top: Loadable<HistoryTop>,
     /// Whether the "clear the whole history" confirmation is open.
     pub(crate) pending_history_clear: bool,
+    /// The My Activity page (`pages/activity.rs`): which month is shown (`None` until
+    /// the user steps away from the current one, so the shell's constructor reads no
+    /// clock) and that month's loaded top lists.
+    pub(crate) activity_month: Option<app_core::ActivityMonth>,
+    pub(crate) activity_top: Loadable<HistoryTop>,
     /// The persisted settings, shared with the theme and the player. The settings page
     /// edits them through `AppShell::edit_settings`, never directly.
     pub(crate) settings: Arc<SettingsHub>,
@@ -103,6 +108,10 @@ pub struct AppShell {
     /// The system's own light/dark preference, so `ThemeChoice::System` has something
     /// to follow after an override has been set and cleared again.
     pub(crate) system_appearance: WindowAppearance,
+    /// `--theme`'s forced palette, which outranks the saved choice for as long as the
+    /// process runs. Kept here because every settings edit re-applies the theme, and
+    /// without it the first edit of a run would silently undo the flag.
+    pub(crate) theme_override: Option<ThemeChoice>,
     /// The image cache's measured size, kept until something invalidates it (walking
     /// the cache directory on every repaint would be silly).
     pub(crate) cache_usage_bytes: Option<u64>,
@@ -143,15 +152,31 @@ pub struct AppShell {
     pub(crate) sleep_menu: Option<OpenSleepMenu>,
     /// Bumped per arm/cancel so only the newest sleep ticker loop keeps polling.
     pub(crate) sleep_generation: u64,
+    /// The open playback-speed menu, if any (`components/speed_menu.rs`) — the player
+    /// bar's and the Now Playing view's speed buttons both open this one. The speed
+    /// itself is not kept here: it is playback state, read off the player.
+    pub(crate) speed_menu: Option<OpenSpeedMenu>,
+    /// The open command palette (Ctrl+K), if any (`palette_state.rs`).
+    pub(crate) palette: Option<PaletteState>,
+    /// Which commands have been run from the palette, newest first, so it can offer them
+    /// again first. Session-only and never persisted (the brief's own call): it is an
+    /// ordering of a list the registry already owns, not a preference.
+    pub(crate) palette_recent: Vec<Invocation>,
+    /// The Keyboard section's half-finished business: which row is listening for a chord
+    /// and which rebinding is waiting on a "Replace" (`keyboard_state.rs`). What the user
+    /// settles on goes into the settings; none of this does.
+    pub(crate) keyboard: KeyboardEditor,
 }
 
 impl AppShell {
     /// `system_appearance` is the desktop's own light/dark setting, which the window
     /// reports; the shell keeps it so `ThemeChoice::System` stays meaningful.
+    /// `theme_override` is `--theme`'s forced palette, or `None` to follow the setting.
     pub fn new(
         services: Services,
         settings: Arc<SettingsHub>,
         system_appearance: WindowAppearance,
+        theme_override: Option<ThemeChoice>,
         initial_nav: Option<NavAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -197,10 +222,13 @@ impl AppShell {
             history_recent: Loadable::NotRequested,
             history_top: Loadable::NotRequested,
             pending_history_clear: false,
+            activity_month: None,
+            activity_top: Loadable::NotRequested,
             settings,
             settings_error: None,
             settings_save_generation: 0,
             system_appearance,
+            theme_override,
             cache_usage_bytes: None,
             integration_reports: reports,
             integration_notice: None,
@@ -215,6 +243,10 @@ impl AppShell {
             sleep: SleepTimer::new(),
             sleep_menu: None,
             sleep_generation: 0,
+            speed_menu: None,
+            palette: None,
+            palette_recent: Vec::new(),
+            keyboard: KeyboardEditor::default(),
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);
@@ -273,6 +305,10 @@ impl AppShell {
         self.nav = reduce_nav(&self.nav, action);
         let current = self.route().clone();
         if current != previous {
+            // Leaving the settings page must not leave a Keyboard row listening: a row
+            // that is recording swallows every key, and one left armed on the Home page
+            // would look like a dead keyboard.
+            self.keyboard.reset();
             match &current {
                 Route::Album(id) => self.load_album(id.clone(), cx),
                 Route::Artist(id) => self.load_artist(id.clone(), cx),
@@ -283,6 +319,7 @@ impl AppShell {
                 | Route::Queue
                 | Route::Lyrics
                 | Route::History
+                | Route::Activity
                 | Route::Settings
                 | Route::NowPlaying => {}
             }
@@ -419,72 +456,43 @@ impl AppShell {
         self.run_background_steps(steps, cx);
     }
 
+    /// The whole window-wide keyboard, resolved through the action registry
+    /// (`shortcuts.rs` turns the keystroke into an `app_actions::Shortcut`,
+    /// `action_dispatch.rs` runs what it finds). Nothing about which key does what lives
+    /// here any more: that is the registry's list, which the palette shows and 7k's
+    /// editor will rebind.
     fn handle_global_key(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let modifiers = event.keystroke.modifiers;
+        // While the palette is open it owns the keyboard: its query box is a text box,
+        // its arrows/Enter/Escape are the kit's own, and the only window-wide shortcut
+        // that still applies is the one that closes it again.
+        if self.palette.is_some() {
+            let closes = self
+                .action_for_keystroke(&event.keystroke, true)
+                .is_some_and(|invocation| invocation.id == ActionId::OpenCommandPalette);
+            if closes {
+                self.close_palette(window, cx);
+            }
+            return;
+        }
+        // While a row of the Keyboard section is listening, the keyboard belongs to it:
+        // the key the user is choosing must be recorded, not run (`keyboard_action.rs`).
+        if self.take_recorded_keystroke(&event.keystroke, cx) {
+            return;
+        }
         // Plain-letter and arrow shortcuts stay out of the way of typing.
         let typing = self.inputs.typing(window, cx);
-        match event.keystroke.key.as_str() {
-            "f" if modifiers.control => {
-                self.navigate(NavAction::GoSearch, cx);
-                self.inputs
-                    .search
-                    .read(cx)
-                    .focus_handle(cx)
-                    .focus(window, cx);
-            }
-            "q" if modifiers.control => {
-                self.navigate(NavAction::GoQueue, cx);
-            }
-            // Ctrl+, is the settings shortcut on every desktop platform.
-            "," if modifiers.control => {
-                self.navigate(NavAction::GoSettings, cx);
-            }
-            "space" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
-            }
-            "n" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::Next, cx);
-            }
-            "p" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::Previous, cx);
-            }
-            "l" if !modifiers.modified() && !typing => {
-                self.toggle_lyrics(cx);
-            }
-            "f" if crate::pages::now_playing::now_playing_shortcut_should_fire(
-                "f",
-                modifiers.modified(),
-                typing,
-            ) =>
-            {
-                self.toggle_now_playing(cx);
-            }
-            "escape" if matches!(self.route(), Route::NowPlaying) => {
-                self.toggle_now_playing(cx);
-            }
-            // Real OS fullscreen, independent of the Now Playing overlay — a function
-            // key, never part of typed text, so no `typing` guard.
-            "f11" => {
-                window.toggle_fullscreen();
-            }
-            "left" if modifiers.alt => {
-                self.navigate(NavAction::Back, cx);
-            }
-            "right" if modifiers.alt => {
-                self.navigate(NavAction::Forward, cx);
-            }
-            "left" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::SeekBy(-SEEK_STEP_SECS), cx);
-            }
-            "right" if !modifiers.modified() && !typing => {
-                self.dispatch_player_action(PlayerBarAction::SeekBy(SEEK_STEP_SECS), cx);
-            }
-            _ => {}
+        if self.handle_shortcut(&event.keystroke, typing, window, cx) {
+            return;
+        }
+        // Escape is not a binding of its own: it means "leave the Now Playing view" and
+        // nothing anywhere else, so it stays here rather than in the registry.
+        if event.keystroke.key == "escape" && matches!(self.route(), Route::NowPlaying) {
+            self.toggle_now_playing(cx);
         }
     }
 
@@ -514,6 +522,7 @@ impl AppShell {
                 .render_now_playing(theme, window, cx)
                 .into_any_element(),
             Route::History => self.render_history(theme, window, cx).into_any_element(),
+            Route::Activity => self.render_activity(theme, cx).into_any_element(),
             Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, window, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),
@@ -593,6 +602,8 @@ impl Render for AppShell {
             });
         let menu = self.render_context_menu(window, cx);
         let sleep_menu = self.render_sleep_menu(window, cx);
+        let speed_menu = self.render_speed_menu(window, cx);
+        let palette = self.render_palette(&theme, window, cx);
         let dialog = self.render_dialogs(&theme, window, cx);
         // The Now Playing view covers the sidebar and the page area (the player bar
         // stays below either way) — a structural swap of this whole row, not a route
@@ -644,6 +655,8 @@ impl Render for AppShell {
             .child(self.render_player_bar(&theme, window, cx))
             .children(menu)
             .children(sleep_menu)
+            .children(speed_menu)
+            .children(palette)
             .children(dialog)
             .into_any_element()
     }

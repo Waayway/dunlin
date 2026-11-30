@@ -16,6 +16,8 @@ gpui::assets::icon_assets!(
     PlayerBarIcons,
     [
         Shuffle,
+        DiscAlbum,
+        Users,
         SkipBack,
         Play,
         Pause,
@@ -34,6 +36,9 @@ gpui::assets::icon_assets!(
         // the two icons stay visually distinct).
         Maximize2,
         Minimize2,
+        // The playback-speed control's gauge (`components/speed_menu.rs`), beside the
+        // sleep timer's moon — which is curated-default already, unlike this one.
+        Gauge,
     ]
 );
 
@@ -81,6 +86,8 @@ mod tests {
     fn app_assets_loads_every_player_bar_icon() {
         for name in [
             IconName::Shuffle,
+            IconName::DiscAlbum,
+            IconName::Users,
             IconName::SkipBack,
             IconName::Play,
             IconName::Pause,
@@ -96,6 +103,7 @@ mod tests {
             IconName::VolumeX,
             IconName::Maximize2,
             IconName::Minimize2,
+            IconName::Gauge,
         ] {
             let path = name.path();
             let bytes = AppAssets

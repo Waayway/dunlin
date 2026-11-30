@@ -32,13 +32,21 @@
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   player-paused   as playing, then clicks the play/pause button again (the paused icon).
-#   player-shuffle  as playing, then clicks the shuffle button (its accent-on state).
+#   player-shuffle  as playing, then clicks the shuffle button once (plain shuffle, the
+#                 crossing arrows accent-coloured).
+#   player-shuffle-album  two clicks: "keep album runs" (the disc icon).
+#   player-shuffle-artist  three clicks: "keep artist runs" (the two-people icon), with
+#                 the pointer left on the button so its tooltip names the mode.
 #   player-repeat-one  as playing, then clicks the repeat button twice (Off -> All -> One,
 #                 the repeat-1 icon).
 #   player-muted  as playing, then clicks the left edge of the volume slider (0%, the
 #                 volume-x icon).
 #   collection    clicks "My Collection" in the sidebar.
 #   queue         plays a track, then opens the queue page (Ctrl+Q).
+#   queue-shuffled  as queue, then turns shuffle on: the context heading names the mode
+#                 and the "Reshuffle" button appears next to it.
+#   queue-radio   as queue, then clicks "Start radio" in the page header: the station
+#                 ranked from the whole queue lands in "Next in queue" (phase 7d).
 #   queue-long-title  opens the queue page with --fake-player-long-title's pre-seeded
 #                 long title/artist "Now playing" row and no clicks — proves a long
 #                 title/artist never pushes a row's fixed-width columns off the window.
@@ -64,11 +72,25 @@
 #   lyrics        plays a track with a synced fixture lyric, seeks into it, opens the
 #                 lyrics panel with L (so a middle line is highlighted and centred).
 #   lyrics-plain  the same for the fixture track whose lyric has no timestamps.
+#   palette       Ctrl+K: the command palette over the Home page, every registry action
+#                 grouped, with each one's current shortcut. Turns on
+#                 --fake-player-playing itself, so the transport rows are available.
+#   palette-search  the palette with "grav" typed: the matching actions, then the
+#                 catalog's tracks, albums and artists and the matching playlists.
+#   palette-theme  the palette with "theme" typed: an action with an argument as one row
+#                 per choice, ticked on the one in force.
 #   sleep-menu    the player bar's sleep (moon) button clicked open: the preset menu,
 #                 flipped up off the bottom edge. Turns on --fake-player-playing itself.
 #   now-playing-sleep  the fullscreen Now Playing view's own sleep button, then "30
 #                 minutes" picked from its menu: the armed state (accent moon plus the
 #                 countdown readout, in the header and in the player bar).
+#                 Turns on --fake-player-playing and --fake-open-now-playing itself.
+#   speed-menu    the player bar's playback-speed (gauge) button clicked open: the preset
+#                 menu plus the slower/faster pair, flipped up off the bottom edge.
+#                 Turns on --fake-player-playing itself.
+#   now-playing-speed  the fullscreen Now Playing view's own speed button, then "1.5x"
+#                 picked from its menu: the changed state (accent gauge plus the "1.5x"
+#                 readout, in the header and in the player bar).
 #                 Turns on --fake-player-playing and --fake-open-now-playing itself.
 #   now-playing   --fake-open-now-playing with a track that has synced lyrics (the
 #                 default Lyrics tab, highlighted/auto-scrolled).
@@ -79,7 +101,27 @@
 #                 long title/artist.
 #   history       clicks "History" in the sidebar ("Recently played").
 #   history-top   as history, then switches to the "Most played" tab.
+#   activity      clicks "My activity" in the sidebar: the current month's top tracks and
+#                 artists, with the month stepper.
+#   blocked       the settings page scrolled to the "Hidden music" section (prefer-clean
+#                 toggle plus the block list).
 #   settings      opens the settings page with Ctrl+, (which also proves the shortcut).
+#   settings-crossfade  the settings page scrolled to the Playback section's Crossfade row
+#                 (the minus/value/plus triple), with the pointer parked off the rows so
+#                 no hover state leaks into the shot.
+#   settings-crossfade-on  the same row after six clicks of "+": a 6 s crossfade, with
+#                 the description the overlap wording rather than the gapless one.
+#   settings-loudness  the settings page scrolled to the Playback section's loudness rows
+#                 with leveling off: the toggle, and a target row reading "Available once
+#                 leveling is on.".
+#   settings-loudness-on  the same two rows after turning leveling on and clicking the
+#                 target's "+" twice: -12 LUFS, with the description naming the target.
+#   settings-equalizer  the settings page scrolled to the Equalizer section with the
+#                 preset row on Flat and all ten bands at 0 dB: the bypassed state a
+#                 fresh install plays.
+#   settings-equalizer-rock  the same section after clicking the "Rock" preset: the ten
+#                 band readouts show that curve, with the preset description changing
+#                 from the bypass wording to the headroom one.
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
 #                 integration reports chosen by --fake-integration-state.
@@ -142,21 +184,27 @@ display=":${display_num}"
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
     playlist-ai | album-ai | playlist-sort-menu | playlist-sorted | \
-    playing | seeking | player-paused | player-shuffle | player-repeat-one | \
-    player-muted | collection | queue | queue-long-title | \
+    playing | seeking | player-paused | player-shuffle | player-shuffle-album | \
+    player-shuffle-artist | player-repeat-one | \
+    player-muted | collection | queue | queue-shuffled | queue-radio | queue-long-title | \
     track-menu | toast | playlist-submenu | context-menu-bottom | context-menu-right | \
     playlist-submenu-bottom | player-menu | player-menu-idle | now-playing-menu | \
-    sleep-menu | now-playing-sleep | \
+    sleep-menu | now-playing-sleep | speed-menu | now-playing-speed | \
+    palette | palette-search | palette-theme | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
-    history | \
-    history-top | settings | settings-bottom | integrations | text-input)
+    history | activity | blocked | \
+    history-top | settings | settings-bottom | settings-crossfade | settings-crossfade-on | \
+    settings-loudness | settings-loudness-on | \
+    settings-equalizer | settings-equalizer-rock | \
+    settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict | \
+    integrations | text-input)
     fake_login_state="logged-in"
     ;;
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playing, seeking, player-paused, player-shuffle, player-repeat-one, player-muted, collection, queue, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, history-top, settings, settings-bottom, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -266,8 +314,10 @@ done
 # two pages are run at several widths. Set here rather than left to the caller so the
 # page name alone is enough (passing the flags again as well is harmless).
 case "$page" in
-  player-menu | sleep-menu) fake_player_playing="1" ;;
-  now-playing-menu | now-playing-sleep)
+  player-menu | sleep-menu | speed-menu | palette | palette-search | palette-theme)
+    fake_player_playing="1"
+    ;;
+  now-playing-menu | now-playing-sleep | now-playing-speed)
     fake_player_playing="1"
     fake_open_now_playing="1"
     ;;
@@ -358,14 +408,18 @@ case "$page" in
     sleep 1
     ;;
   playlist)
-    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    # The first playlist in the sidebar. Every sidebar y here is a row position, so a
+    # nav row added above the "Playlists" heading (as "My activity" was) moves all of
+    # them down one row height (44 px) — this one, playlist-sort-menu, playlist-sorted,
+    # playlist-mosaic, playlist-numbers, queue and new-playlist.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     ;;
   playlist-sort-menu)
     # The first sidebar playlist, then its sort pill ("Playlist order", to the right of
     # the name/favorite/menu row): the sort menu open, with every field this list has
     # data for and a tick on the order it is in now.
-    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
     sleep 1
@@ -373,7 +427,7 @@ case "$page" in
   playlist-sorted)
     # As playlist-sort-menu, then picks "Title" (the menu's second row): the rows come
     # back A to Z and the pill reads "Title ↑".
-    DISPLAY="$display" xdotool mousemove --sync 113 300 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 646 73 click 1
     sleep 1
@@ -382,7 +436,7 @@ case "$page" in
     ;;
   playlist-mosaic)
     # "Commute Static": third sidebar playlist, no playlist-level cover.
-    DISPLAY="$display" xdotool mousemove --sync 113 392 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 436 click 1
     sleep 1
     ;;
   playlist-numbers)
@@ -449,6 +503,39 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 200 500
     sleep 1
     ;;
+  player-shuffle-album)
+    # The shuffle button cycles Off -> Shuffle -> album runs -> artist runs: two
+    # clicks lands on album runs (the disc icon, accent-coloured).
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
+    ;;
+  player-shuffle-artist)
+    # Three clicks: artist runs (the two-people icon). The pointer stays on the button
+    # so its tooltip ("Shuffle: artist runs") is in the shot, which is what names the
+    # mode a bare icon cannot.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    for _ in 1 2 3; do
+      DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+      sleep 1
+    done
+    # Off the button and back on: a tooltip already on screen keeps the label it was
+    # built with, so hovering afresh is what shows the mode just clicked to.
+    DISPLAY="$display" xdotool mousemove --sync 200 500
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 548 768
+    sleep 2
+    ;;
   player-repeat-one)
     DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
     sleep 1
@@ -484,15 +571,48 @@ case "$page" in
     # open the queue page with Ctrl+Q — so it shows both "Next in queue" (the user
     # queue) and "Next from <playlist>" (the rest of the context), not just an empty
     # user queue.
-    DISPLAY="$display" xdotool mousemove --sync 113 288 click 1
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
     sleep 2
     DISPLAY="$display" xdotool mousemove --sync 500 346 click 3
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 578 448 click 1
+    # "Add to queue" is the menu's second row: the menu is drawn from the right-click
+    # point down, heading first, so the row sits 79 px below the click above.
+    DISPLAY="$display" xdotool mousemove --sync 578 425 click 1
     sleep 1
     DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    ;;
+  queue-shuffled)
+    # As `queue`, then one click on the player bar's shuffle button: the context
+    # section's heading says which shuffle is on and grows its "Reshuffle" button.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 548 768 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 200 400
+    sleep 1
+    ;;
+  queue-radio)
+    # As `queue`, then "Start radio" in the page header's right-hand corner (next to the
+    # track count): the station ranked from the whole queue is appended to the user
+    # queue, so "Next in queue" fills up with it. The fake radio source answers
+    # immediately (ImmediateRuntime), so one second is enough.
+    DISPLAY="$display" xdotool mousemove --sync 113 344 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 600 250 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key ctrl+q
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 61 )) 32 click 1
+    sleep 2
+    # Off the button, so no hover state is left in the shot.
+    DISPLAY="$display" xdotool mousemove --sync 600 400
     sleep 1
     ;;
   queue-long-title)
@@ -592,6 +712,38 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync $(( window_width - 60 )) 100
     sleep 2
     ;;
+  palette)
+    # Ctrl+K opens the palette with an empty query: the whole registry, grouped, with
+    # each action's current shortcut at the end of the row. --fake-player-playing (set
+    # above) is what makes the transport rows available rather than greyed out.
+    DISPLAY="$display" xdotool key ctrl+k
+    sleep 1
+    # Park the pointer off the rows, so no row is left hovered on top of the keyboard
+    # selection (the first row, highlighted by the palette itself).
+    DISPLAY="$display" xdotool mousemove --sync 100 $(( window_height - 120 ))
+    sleep 2
+    ;;
+  palette-search)
+    # The same palette with "grav" typed: the actions that match, then the fake
+    # catalog's tracks, albums, artists and the sidebar playlists whose names match —
+    # the same query the `search` page shot uses, so the two can be compared.
+    DISPLAY="$display" xdotool key ctrl+k
+    sleep 1
+    DISPLAY="$display" xdotool type --delay 50 "grav"
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 100 $(( window_height - 120 ))
+    sleep 2
+    ;;
+  palette-theme)
+    # "theme" typed: an action that takes an argument, as one row per choice, with a
+    # tick on the one in force — and the keyword rows ("dark", "light") that found it.
+    DISPLAY="$display" xdotool key ctrl+k
+    sleep 1
+    DISPLAY="$display" xdotool type --delay 50 "theme"
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 100 $(( window_height - 120 ))
+    sleep 2
+    ;;
   sleep-menu)
     # The player bar's sleep (moon) button, in the bar's right zone between the quality
     # pill and the lyrics button: 353px in from the right edge (the zone is
@@ -620,9 +772,32 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync $(( window_width / 2 )) 400
     sleep 2
     ;;
+  speed-menu)
+    # The player bar's speed (gauge) button, one 32px button plus one 12px gap to the
+    # left of the sleep moon above: 397px in from the right edge, same 32px up from the
+    # bottom. Sitting on the window's bottom edge, its menu flips upward too.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 397 )) \
+      $(( window_height - 32 )) click 1
+    sleep 1
+    # Park the pointer off the menu, so no row is left hovered and the button's own
+    # tooltip is not drawn over the rows.
+    DISPLAY="$display" xdotool mousemove --sync 200 400
+    sleep 2
+    ;;
+  now-playing-speed)
+    # The Now Playing header's speed button (one 32px button plus the header's 6px gap
+    # to the left of the sleep moon, so 180px in from the right edge), then "1.5x" in
+    # the menu it opens: the fifth preset row below the heading, 28px apart.
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 180 )) 28 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width - 120 )) 189 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync $(( window_width / 2 )) 400
+    sleep 2
+    ;;
   new-playlist)
     # The "+" next to the sidebar's Playlists heading opens the new-playlist dialog.
-    DISPLAY="$display" xdotool mousemove --sync 191 250 click 1
+    DISPLAY="$display" xdotool mousemove --sync 191 305 click 1
     sleep 1
     DISPLAY="$display" xdotool type --delay 50 "Night Drive"
     sleep 1
@@ -666,10 +841,155 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 900 660
     sleep 1
     ;;
+  activity)
+    # "My activity", the sidebar row under "History".
+    DISPLAY="$display" xdotool mousemove --sync 100 252 click 1
+    sleep 2
+    # Off the row, so the shot shows the selected state rather than hover.
+    DISPLAY="$display" xdotool mousemove --sync 900 660
+    sleep 1
+    ;;
+  blocked)
+    # The "Hidden music" section: the settings page scrolled past Playback/Appearance/
+    # Storage/Library. One block is made first (right-click the first album track, then
+    # the "Block this track" row) so the list has a row to show rather than its empty
+    # hint.
+    DISPLAY="$display" xdotool mousemove --sync 318 130 click 1
+    sleep 3
+    DISPLAY="$display" xdotool mousemove --sync 500 250 click 3
+    sleep 2
+    # The block rows are the last two of the track menu; "Block this track" is the
+    # second from the bottom.
+    DISPLAY="$display" xdotool mousemove --sync 540 497 click 1
+    sleep 2
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 2
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    # 20 notches since phase 7d added the "Allow AI-generated tracks" row to this
+    # section: fewer and the block list below it is off the bottom of the window.
+    for _ in $(seq 1 20); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
   settings)
     # Ctrl+, opens the settings page (which also proves the shortcut).
     DISPLAY="$display" xdotool key ctrl+comma
     sleep 1
+    ;;
+  settings-crossfade)
+    # The Playback section's last rows: Pre-amp, Crossfade and keep-awake. The pointer
+    # parks in the right-hand margin so no row shows a hover state.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  settings-crossfade-on)
+    # As settings-crossfade, then six clicks of the Crossfade row's "+": the value reads
+    # "6 s" and the description changes from the gapless wording to the overlap one.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool mousemove --sync 377 335 click 1
+      sleep 1
+    done
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-loudness)
+    # The Playback section's loudness rows with leveling off: the toggle and the target
+    # row reading "Available once leveling is on.". The pointer parks in the right-hand
+    # margin so no row shows a hover state.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  settings-loudness-on)
+    # As settings-loudness, then the leveling toggle clicked on and the target's "+"
+    # clicked twice: the value reads "-12 LUFS" and the description changes from
+    # "Available once leveling is on." to the one naming the target and its range.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 6); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 280 361 click 1
+    sleep 1
+    for _ in 1 2; do
+      DISPLAY="$display" xdotool mousemove --sync 423 483 click 1
+      sleep 1
+    done
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer)
+    # The Equalizer section as a fresh install has it: the preset row on Flat and all ten
+    # bands reading 0 dB. The pointer parks in the right-hand margin so no row shows a
+    # hover state. Pair with --height 900: the card is eleven rows tall and the last band
+    # sits under the player bar in an 800px window.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    ;;
+  settings-equalizer-rock)
+    # As settings-equalizer, then the "Rock" preset clicked: the ten readouts show that
+    # curve and the description changes from the bypass wording to the headroom one.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 595 141 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict)
+    # The Keyboard section (phase 7k): every action with the key that runs it, and the
+    # Change/Clear/Reset buttons. The pointer parks in the right-hand margin between
+    # steps so no row shows a hover state in the shot.
+    #
+    # -recording clicks "Change" on the first row (Play or pause), leaving it reading
+    # "Press the keys…"; -conflict then presses N, which Next already runs, so the
+    # "This shortcut is taken" dialog with its explicit Replace is what the shot shows.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1250 700
+    for _ in $(seq 1 26); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    if [ "$page" != "settings-keyboard" ]; then
+      DISPLAY="$display" xdotool mousemove --sync 1133 437 click 1
+      sleep 1
+      DISPLAY="$display" xdotool mousemove --sync 1250 700
+      sleep 1
+    fi
+    if [ "$page" = "settings-keyboard-conflict" ]; then
+      DISPLAY="$display" xdotool key n
+      sleep 1
+    fi
     ;;
   settings-bottom)
     # The same page scrolled to the sections below the fold (Storage onwards).

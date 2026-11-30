@@ -13,7 +13,7 @@ fn seek_lands_within_one_packet() {
         Command::Load {
             source: Box::new(source),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -77,7 +77,7 @@ fn volume_half_halves_settled_amplitude() {
         Command::Load {
             source: Box::new(source),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -117,7 +117,7 @@ fn pause_stops_sample_flow_before_track_end() {
         Command::Load {
             source: Box::new(source),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(

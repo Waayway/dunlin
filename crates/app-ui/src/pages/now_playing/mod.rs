@@ -110,9 +110,12 @@ impl AppShell {
             .justify_end()
             .gap(theme.gap_small)
             .p(theme.gap)
-            // The sleep timer, ahead of the view's own three buttons: the same control
-            // the player bar carries, with the countdown spelled out beside it (there is
-            // room here, and this is the view a listener falling asleep is looking at).
+            // The playback speed and the sleep timer, ahead of the view's own three
+            // buttons: the same two controls the player bar carries, with their readouts
+            // spelled out beside them (there is room here, and this is the view a
+            // listener who has changed either of them is looking at).
+            .children(self.speed_readout(theme))
+            .child(self.speed_button(theme, "now-playing-speed", false, cx))
             .children(self.sleep_readout(theme))
             .child(self.sleep_button(theme, "now-playing-sleep", false, cx))
             .child(self.now_playing_header_button(
@@ -229,40 +232,5 @@ impl AppShell {
         } else {
             self.navigate(NavAction::GoNowPlaying, cx);
         }
-    }
-}
-
-/// Whether the plain `F` key should toggle the Now Playing view: not while a text box
-/// has the focus (typing an "f" must stay an "f"), and not with a modifier held (that is
-/// some other shortcut, e.g. a future Cmd+F / Ctrl+F — the search box already claims
-/// Ctrl+F, checked by its own, separate match arm before this one is reached).
-pub(crate) fn now_playing_shortcut_should_fire(key: &str, modified: bool, typing: bool) -> bool {
-    key == "f" && !modified && !typing
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fires_on_a_plain_f_with_nothing_focused() {
-        assert!(now_playing_shortcut_should_fire("f", false, false));
-    }
-
-    #[test]
-    fn does_not_fire_while_a_text_box_is_focused() {
-        assert!(!now_playing_shortcut_should_fire("f", false, true));
-    }
-
-    #[test]
-    fn does_not_fire_with_a_modifier_held() {
-        assert!(!now_playing_shortcut_should_fire("f", true, false));
-        assert!(!now_playing_shortcut_should_fire("f", true, true));
-    }
-
-    #[test]
-    fn does_not_fire_for_another_key() {
-        assert!(!now_playing_shortcut_should_fire("g", false, false));
-        assert!(!now_playing_shortcut_should_fire("escape", false, false));
     }
 }

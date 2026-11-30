@@ -2,7 +2,20 @@ use std::fmt;
 
 macro_rules! id_newtype {
     ($name:ident) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        #[derive(
+            Debug,
+            Clone,
+            PartialEq,
+            Eq,
+            Hash,
+            PartialOrd,
+            Ord,
+            serde::Serialize,
+            serde::Deserialize,
+        )]
+        /// `serde(transparent)` so an id is a plain string in every file the app writes
+        /// (the block list today), not a one-field object.
+        #[serde(transparent)]
         pub struct $name(String);
 
         impl $name {

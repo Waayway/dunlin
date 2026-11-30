@@ -1,0 +1,32 @@
+[package]
+name = "dunlin-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# cdylib: the `libdunlin_ffi.so` Android loads and the `libdunlin_ffi.dylib` an
+# XCFramework wraps. staticlib: the `.a` an iOS device build links. lib: so the crate's
+# own tests (and `uniffi-bindgen`) can use it as an ordinary Rust library.
+crate-type = ["cdylib", "staticlib", "lib"]
+
+# The bindings generator, built from this crate so its version can never drift from the
+# `uniffi` the library was compiled against — that mismatch is the classic UniFFI bug.
+# `scripts/gen-bindings.sh` runs it.
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+app-core = { path = "../app-core" }
+dunlin-core = { path = "../dunlin-core" }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+uniffi = { version = "=0.33.0", features = ["cli"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

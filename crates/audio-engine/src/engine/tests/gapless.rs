@@ -20,7 +20,7 @@ fn gapless_queue_concatenates_with_no_inserted_frames_for_equal_rates() {
         Command::Load {
             source: Box::new(FileSource::open(&path_a).unwrap()),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -35,7 +35,7 @@ fn gapless_queue_concatenates_with_no_inserted_frames_for_equal_rates() {
                 title: Some("b".to_string()),
                 duration_hint: None,
             },
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);
@@ -85,7 +85,7 @@ fn gapless_queue_reopens_the_sink_on_a_rate_change() {
         Command::Load {
             source: Box::new(FileSource::open(&path_a).unwrap()),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
@@ -97,7 +97,7 @@ fn gapless_queue_reopens_the_sink_on_a_rate_change() {
         Command::QueueNext {
             source: Box::new(FileSource::open(&path_b).unwrap()),
             hint: TrackMeta::default(),
-            gain: None,
+            gain: TrackGain::default(),
         },
     );
     send(&engine, Command::Play);

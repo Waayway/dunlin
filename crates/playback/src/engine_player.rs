@@ -5,18 +5,23 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CoreError, OutputRatePolicy, PlayContext, PlayReporter,
-    PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference, RepeatMode,
-    ReplayGainMode, StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessCache,
+    LoudnessTarget, OutputRatePolicy, PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus,
+    Player, PlayerSettings, PlayerState, QualityPreference, RepeatMode, ReplayGainMode,
+    ShuffleMode, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
+use audio_engine::loudness::LevelingSettings;
 use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 
+use crate::crossfade_cell::CrossfadeCell;
+use crate::equalizer_curve::to_engine_curve;
 use crate::events;
 use crate::load::resolve_and_load;
 use crate::quality_cell::QualityCell;
 use crate::queue_ops::{self, Ops};
+use crate::speed_cell::SpeedCell;
 use crate::state_hub::StateHub;
 
 /// A seek past this many seconds into the current track makes `previous()` restart it
@@ -42,6 +47,15 @@ pub struct EnginePlayer {
     resolver: Arc<dyn StreamResolver>,
     reporter: Arc<dyn PlayReporter>,
     preference: Arc<QualityCell>,
+    /// Measured loudness, remembered between plays. Shared with the event thread, which
+    /// is what fills it; this struct's own `Player` methods read it on every resolve.
+    loudness: Arc<dyn LoudnessCache>,
+    /// Shared with the event thread, which has to prefetch early enough for the engine to
+    /// have something to fade into.
+    crossfade: Arc<CrossfadeCell>,
+    /// Shared with the event thread for the same reason: a sped-up track reaches its end
+    /// in less wall-clock time, so the prefetch has to start earlier in track time.
+    speed: Arc<SpeedCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -53,6 +67,7 @@ impl EnginePlayer {
         reporter: Arc<dyn PlayReporter>,
         background: Arc<dyn BackgroundRuntime>,
         preference: QualityPreference,
+        loudness: Arc<dyn LoudnessCache>,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -63,6 +78,7 @@ impl EnginePlayer {
             reporter,
             background,
             preference,
+            loudness,
             OutputRatePolicy::default(),
         )
     }
@@ -78,6 +94,7 @@ impl EnginePlayer {
         reporter: Arc<dyn PlayReporter>,
         background: Arc<dyn BackgroundRuntime>,
         preference: QualityPreference,
+        loudness: Arc<dyn LoudnessCache>,
         policy: OutputRatePolicy,
     ) -> Self
     where
@@ -94,11 +111,19 @@ impl EnginePlayer {
         let hub = Arc::new(StateHub::default());
         let shutdown = Arc::new(AtomicBool::new(false));
         let preference = Arc::new(QualityCell::new(preference));
+        // Off until the settings are applied (`PlayerSettings::set_crossfade`), which is
+        // also what the engine itself starts at: a fresh install is gapless.
+        let crossfade = Arc::new(CrossfadeCell::default());
+        // Normal speed at every launch, deliberately: see `app_core::PlayerState::speed`.
+        let speed = Arc::new(SpeedCell::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
             background,
             preference: preference.clone(),
+            crossfade: crossfade.clone(),
+            speed: speed.clone(),
+            loudness: loudness.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -115,6 +140,9 @@ impl EnginePlayer {
             resolver,
             reporter,
             preference,
+            loudness,
+            crossfade,
+            speed,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -132,6 +160,7 @@ impl EnginePlayer {
             hub: &self.hub,
             sender: &self.command_sender,
             resolver: self.resolver.as_ref(),
+            loudness: self.loudness.as_ref(),
             reporter: self.reporter.as_ref(),
             preference: self.preference.get(),
         }
@@ -175,6 +204,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
+                        self.loudness.as_ref(),
                         self.preference.get(),
                         track,
                     )
@@ -207,6 +237,7 @@ impl Player for EnginePlayer {
                     &self.hub,
                     &self.command_sender,
                     self.resolver.as_ref(),
+                    self.loudness.as_ref(),
                     self.preference.get(),
                     track,
                 )
@@ -269,6 +300,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
+                        self.loudness.as_ref(),
                         self.preference.get(),
                         track,
                     )
@@ -305,6 +337,7 @@ impl Player for EnginePlayer {
                         &self.hub,
                         &self.command_sender,
                         self.resolver.as_ref(),
+                        self.loudness.as_ref(),
                         self.preference.get(),
                         track,
                     )
@@ -332,6 +365,17 @@ impl Player for EnginePlayer {
         })
     }
 
+    fn set_speed(&self, speed: PlaybackSpeed) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            // Three readers, all needed: the state (which is what the player bar's
+            // readout and the MPRIS `Rate` property come from), the event thread's
+            // prefetch cell, and the engine itself.
+            self.hub.mutate(|inner| inner.state.speed = speed);
+            self.speed.set(speed);
+            self.send(Command::SetSpeed(speed.as_f32()))
+        })
+    }
+
     fn enqueue_next(&self, tracks: Vec<Track>) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move { self.ops().enqueue_next(tracks).await })
     }
@@ -356,8 +400,12 @@ impl Player for EnginePlayer {
         Box::pin(async move { self.ops().jump_to(index).await })
     }
 
-    fn set_shuffle(&self, shuffle: bool) -> BoxFuture<'_, Result<(), CoreError>> {
-        Box::pin(async move { self.ops().set_shuffle(shuffle).await })
+    fn set_shuffle(&self, mode: ShuffleMode) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().set_shuffle(mode).await })
+    }
+
+    fn reshuffle(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move { self.ops().reshuffle().await })
     }
 
     fn set_repeat(&self, repeat: RepeatMode) -> BoxFuture<'_, Result<(), CoreError>> {
@@ -414,6 +462,32 @@ impl PlayerSettings for EnginePlayer {
             use_album_gain: mode == ReplayGainMode::Album,
         }))
     }
+
+    fn set_loudness_leveling(
+        &self,
+        enabled: bool,
+        target: LoudnessTarget,
+    ) -> Result<(), CoreError> {
+        self.send(Command::SetLoudness(LevelingSettings {
+            enabled,
+            target_lufs: target.lufs(),
+        }))
+    }
+
+    fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError> {
+        // Resolved to ten gains here rather than on the playback thread: the preset is a
+        // settings-page concept, and the engine only ever needs to know which filters to
+        // run. No cell to keep in step — nothing but the engine reads the curve.
+        self.send(Command::SetEqualizer(to_engine_curve(&equalizer)))
+    }
+
+    fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError> {
+        // Two readers, both needed: the engine (which does the overlap) and the event
+        // thread's prefetch (which has to hand the engine the next track before the
+        // overlap is due to start).
+        self.crossfade.set(crossfade);
+        self.send(Command::SetCrossfade(crossfade.as_duration()))
+    }
 }
 
 /// `app_core`'s persisted output-rate policy -> the engine's own. The two enums are
@@ -445,7 +519,7 @@ mod tests {
         AlbumId, ArtistId, PlaybackStatus, Quality, ResolvedStream, StreamSource, TrackId,
     };
     use audio_engine::error::SinkError;
-    use audio_engine::sink::WavSink;
+    use audio_engine::sink::{NullSink, WavSink};
 
     use super::*;
 
@@ -665,6 +739,24 @@ mod tests {
             Arc::new(app_fakes::NoopPlayReporter),
             Arc::new(app_fakes::ImmediateRuntime),
             QualityPreference::Max,
+            Arc::new(app_core::NoLoudnessCache),
+        )
+    }
+
+    /// As `player_with`, but with a loudness cache the test can look into — the only
+    /// place in the app that ever writes one is the event thread this player starts.
+    fn player_with_cache(
+        sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+        resolver: FixtureResolver,
+        loudness: Arc<dyn app_core::LoudnessCache>,
+    ) -> EnginePlayer {
+        EnginePlayer::new(
+            sink_factory,
+            Arc::new(resolver),
+            Arc::new(app_fakes::NoopPlayReporter),
+            Arc::new(app_fakes::ImmediateRuntime),
+            QualityPreference::Max,
+            loudness,
         )
     }
 
@@ -679,6 +771,7 @@ mod tests {
             Arc::new(app_fakes::NoopPlayReporter),
             Arc::new(app_fakes::ImmediateRuntime),
             QualityPreference::Max,
+            Arc::new(app_core::NoLoudnessCache),
             policy,
         )
     }
@@ -711,6 +804,119 @@ mod tests {
             .with_fixture_at("t3", &c, 48_000)
     }
 
+    /// Both readers of the setting have to see it: the engine (through the command
+    /// channel, which is what performs the overlap) and the event thread's prefetch cell
+    /// (which is what gets the engine a track to overlap *with* in time).
+    #[test]
+    fn setting_the_crossfade_reaches_the_engine_and_the_prefetch() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        assert_eq!(player.crossfade.get(), CrossfadeSecs::OFF);
+
+        player.set_crossfade(CrossfadeSecs::new(8)).unwrap();
+        assert_eq!(player.crossfade.get(), CrossfadeSecs::new(8));
+
+        player.set_crossfade(CrossfadeSecs::OFF).unwrap();
+        assert_eq!(player.crossfade.get(), CrossfadeSecs::OFF);
+    }
+
+    /// The equalizer has no cell to keep in step — the engine is its only reader — so what
+    /// there is to prove here is that the setter reaches a live engine without erroring,
+    /// at every shape of curve the settings page can hand it. What the engine then *does*
+    /// with the curve is `audio_engine::engine::tests::equalizer`'s business.
+    #[test]
+    fn setting_the_equalizer_reaches_a_running_engine() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        for equalizer in [
+            app_core::EqualizerSettings::FLAT,
+            app_core::EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Rock),
+            app_core::EqualizerSettings::FLAT.stepped(0, 6),
+            app_core::EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Flat),
+        ] {
+            assert!(player.set_equalizer(equalizer).is_ok(), "{equalizer:?}");
+        }
+    }
+
+    /// Both readers of the speed, plus the state the UI and MPRIS see: the cell the
+    /// prefetch reads and the `PlayerState` the player bar renders from.
+    #[test]
+    fn setting_the_speed_reaches_the_prefetch_cell_and_the_player_state() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        assert_eq!(
+            player.speed.get(),
+            app_core::PlaybackSpeed::NORMAL,
+            "every launch starts at normal speed"
+        );
+        assert_eq!(player.state().speed, app_core::PlaybackSpeed::NORMAL);
+
+        for speed in app_core::PlaybackSpeed::PRESETS {
+            pollster::block_on(player.set_speed(speed)).unwrap();
+            assert_eq!(player.speed.get(), speed, "{}", speed.label());
+            assert_eq!(player.state().speed, speed, "{}", speed.label());
+        }
+    }
+
+    /// The whole path, through a real engine: a track played at 2x reaches the end of the
+    /// queue in roughly half the wall-clock time, while the position it reports on the way
+    /// is the track's own.
+    #[test]
+    fn a_track_played_at_double_speed_finishes_in_half_the_time() {
+        let dir = fixture_dir("speed-double");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 4.0, 440.0);
+
+        let mut elapsed = Vec::new();
+        for speed in [
+            app_core::PlaybackSpeed::NORMAL,
+            app_core::PlaybackSpeed::MAX,
+        ] {
+            let sink = PacedSink::default();
+            let player = player_with(
+                move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+                FixtureResolver::default().with_fixture("t1", &path),
+            );
+            pollster::block_on(player.set_speed(speed)).unwrap();
+            let started = Instant::now();
+            pollster::block_on(player.load_queue(
+                vec![track("t1", 4)],
+                0,
+                PlayContext::None,
+                String::new(),
+            ))
+            .unwrap();
+            let state = wait_until(&player, Duration::from_secs(15), |s| {
+                s.status == PlaybackStatus::Stopped && s.position.as_secs() > 0
+            });
+            elapsed.push(started.elapsed());
+            assert_eq!(
+                state.speed, speed,
+                "the speed stays visible in the state while it plays"
+            );
+            assert!(
+                state.position.as_secs() >= 3,
+                "at {} the position should have reached the track's own 4 s, got {:?}",
+                speed.label(),
+                state.position
+            );
+        }
+
+        let (normal, double) = (elapsed[0], elapsed[1]);
+        assert!(
+            double < normal.mul_f32(0.75),
+            "2x should take appreciably less wall-clock time: {double:?} vs {normal:?}"
+        );
+
+        cleanup(&dir);
+    }
+
     #[test]
     fn load_queue_then_play_starts_the_first_track() {
         let dir = fixture_dir("load-play");
@@ -734,6 +940,85 @@ mod tests {
         });
         assert_eq!(state.status, PlaybackStatus::Playing);
         assert_eq!(state.queue_index, Some(0));
+
+        cleanup(&dir);
+    }
+
+    /// The whole loudness round trip through the real player: leveling on, an untagged
+    /// track plays to its end, and what the engine measured lands in the cache under
+    /// that track's id — which is what makes the *next* play of it a levelled one.
+    #[test]
+    fn a_track_played_to_its_end_is_measured_into_the_loudness_cache() {
+        let dir = fixture_dir("loudness-measured");
+        let path = dir.join("a.wav");
+        // The fixture is a mono 440 Hz sine at 0.3 peak. Mean square 0.045, so
+        // -0.691 + 10·log10(0.045) = -14.16 LUFS, plus the K-weighting's gain at 440 Hz
+        // (about +0.01 dB — the curve's +0.69 dB only applies at 1 kHz, which is what
+        // the -0.691 offset is calibrated against).
+        write_fixture(&path, 2.0, 440.0);
+
+        let cache = Arc::new(app_loudness::MemoryCache::new());
+        let player = player_with_cache(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+            cache.clone(),
+        );
+        player
+            .set_loudness_leveling(true, app_core::LoudnessTarget::DEFAULT)
+            .unwrap();
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+
+        let track_id = TrackId::new("t1");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while cache.get(&track_id).is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let measured = cache
+            .get(&track_id)
+            .expect("the track should have been measured as it played");
+        assert!(
+            (measured.integrated_lufs + 14.15).abs() < 0.2,
+            "measured {} LUFS",
+            measured.integrated_lufs
+        );
+        assert!((measured.peak - 0.3).abs() < 0.01, "peak {}", measured.peak);
+
+        cleanup(&dir);
+    }
+
+    /// Nothing is measured while leveling is off, so the cache of someone who never turns
+    /// the feature on stays empty.
+    #[test]
+    fn nothing_is_measured_while_leveling_is_off() {
+        let dir = fixture_dir("loudness-off");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 1.0, 440.0);
+
+        let cache = Arc::new(app_loudness::MemoryCache::new());
+        let player = player_with_cache(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+            cache.clone(),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 1)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(5), |state| {
+            state.status == PlaybackStatus::Stopped && state.position.as_secs() > 0
+        });
+        assert!(cache.is_empty(), "nothing should have been measured");
 
         cleanup(&dir);
     }
@@ -1211,16 +1496,27 @@ mod tests {
             String::new(),
         ))
         .unwrap();
-        pollster::block_on(player.set_shuffle(true)).unwrap();
+        pollster::block_on(player.set_shuffle(ShuffleMode::Tracks)).unwrap();
         pollster::block_on(player.set_repeat(RepeatMode::All)).unwrap();
 
         let state = player.state();
-        assert!(state.shuffle);
+        assert_eq!(state.shuffle, ShuffleMode::Tracks);
         assert_eq!(state.repeat, RepeatMode::All);
         assert_eq!(
             state.current_track().map(|t| t.id.as_str().to_string()),
             Some("t1".to_string()),
             "shuffling must leave the playing track in place"
+        );
+
+        // A reshuffle re-orders what is still to come and nothing else: the track
+        // playing keeps playing (the queue's own tests cover the order itself).
+        pollster::block_on(player.reshuffle()).unwrap();
+        let state = player.state();
+        assert_eq!(state.shuffle, ShuffleMode::Tracks);
+        assert_eq!(
+            state.current_track().map(|t| t.id.as_str().to_string()),
+            Some("t1".to_string()),
+            "a reshuffle must not restart the queue on another track"
         );
 
         pollster::block_on(player.load_queue(
@@ -1231,11 +1527,14 @@ mod tests {
         ))
         .unwrap();
         let state = player.state();
-        assert!(state.shuffle, "shuffle must survive loading a new queue");
+        assert!(
+            state.shuffle.is_on(),
+            "shuffle must survive loading a new queue"
+        );
         assert_eq!(state.repeat, RepeatMode::All);
 
-        pollster::block_on(player.set_shuffle(false)).unwrap();
-        assert!(!player.state().shuffle);
+        pollster::block_on(player.set_shuffle(ShuffleMode::Off)).unwrap();
+        assert_eq!(player.state().shuffle, ShuffleMode::Off);
 
         cleanup(&dir);
     }

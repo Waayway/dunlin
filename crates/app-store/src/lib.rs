@@ -4,12 +4,18 @@ mod file_store;
 mod keyring_backend;
 mod keyring_store;
 mod memory_store;
+#[cfg(not(target_os = "android"))]
+mod secret_service_backend;
 mod session_store;
 
-pub use chooser::{choose_store, open_default_store};
+pub use chooser::choose_store;
+#[cfg(not(target_os = "android"))]
+pub use chooser::open_default_store;
 pub use error::StoreError;
 pub use file_store::FileStore;
-pub use keyring_backend::{KeyringBackend, SecretServiceBackend};
+pub use keyring_backend::KeyringBackend;
 pub use keyring_store::KeyringStore;
 pub use memory_store::MemoryStore;
+#[cfg(not(target_os = "android"))]
+pub use secret_service_backend::SecretServiceBackend;
 pub use session_store::SessionStore;

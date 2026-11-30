@@ -1,7 +1,7 @@
 use app_core::volume::{gain_to_position, nudge_position, position_to_gain};
 use app_core::{
-    AlbumId, ArtistId, ImageId, PlaybackStatus, PlayerState, RepeatMode, TrackDuration, TrackId,
-    volume_label,
+    AlbumId, ArtistId, ImageId, PlaybackSpeed, PlaybackStatus, PlayerState, RepeatMode,
+    ShuffleMode, TrackDuration, TrackId, volume_label,
 };
 
 use gpui::assets::IconName;
@@ -37,7 +37,7 @@ pub struct PlayerBarViewModel {
     pub quality_label: String,
     pub buffering: bool,
     pub error: Option<String>,
-    pub shuffle: bool,
+    pub shuffle: ShuffleMode,
     pub repeat: RepeatMode,
     /// How many tracks are still to play — the user queue plus the rest of the
     /// context — for the queue button's count.
@@ -51,6 +51,18 @@ impl PlayerBarViewModel {
         match self.repeat {
             RepeatMode::One => IconName::Repeat1,
             RepeatMode::Off | RepeatMode::All => IconName::Repeat,
+        }
+    }
+
+    /// One icon per shuffle mode, so the button says *which* shuffle is on and not only
+    /// that one is: the crossing arrows for a track shuffle (and for off, where the
+    /// muted colour carries the state), a disc for album runs, a pair of people for
+    /// artist runs. Same idea as `repeat_icon`'s `repeat-1`.
+    pub fn shuffle_icon(&self) -> IconName {
+        match self.shuffle {
+            ShuffleMode::Off | ShuffleMode::Tracks => IconName::Shuffle,
+            ShuffleMode::AlbumRuns => IconName::DiscAlbum,
+            ShuffleMode::ArtistRuns => IconName::Users,
         }
     }
 
@@ -170,11 +182,22 @@ pub enum PlayerBarAction {
     SetVolume(f32),
     /// The slider's Up/Down arrows (and Shift+arrow): move the position by this much.
     NudgeVolume(f32),
-    ToggleShuffle,
+    /// One press of the single shuffle button, cycling off -> shuffle -> album runs ->
+    /// artist runs -> off.
+    CycleShuffle,
+    /// Exactly this mode, from a menu row that names it (the command palette's
+    /// "Shuffle: Album runs") rather than from the cycling button.
+    SetShuffle(ShuffleMode),
+    /// A new order for the tracks still to come, without restarting the one playing.
+    Reshuffle,
     /// One press of the single repeat button, cycling off -> all -> one -> off.
     CycleRepeat,
+    /// Exactly this mode, same reason as [`PlayerBarAction::SetShuffle`].
+    SetRepeat(RepeatMode),
     /// A relative seek, in seconds — the Left/Right arrow shortcuts.
     SeekBy(i64),
+    /// A row of the speed menu (`components/speed_menu.rs`): play at this speed.
+    SetSpeed(PlaybackSpeed),
 }
 
 /// What transport call that intent should trigger.
@@ -187,10 +210,12 @@ pub enum PlayerIntent {
     /// A **linear gain** (`0.0..=1.0`), already off the dB curve — `Player::set_volume`
     /// takes nothing else. This is the one place the conversion happens.
     SetVolume(f32),
-    SetShuffle(bool),
+    SetShuffle(ShuffleMode),
+    Reshuffle,
     SetRepeat(RepeatMode),
     /// Already resolved to an absolute position, clamped into the current track.
     Seek(TrackDuration),
+    SetSpeed(PlaybackSpeed),
 }
 
 /// Pure player-state reducer: the current state + a UI action -> the transport intent to
@@ -212,9 +237,17 @@ pub fn reduce(state: &PlayerState, action: PlayerBarAction) -> PlayerIntent {
         PlayerBarAction::NudgeVolume(delta) => PlayerIntent::SetVolume(position_to_gain(
             nudge_position(gain_to_position(state.volume), delta),
         )),
-        PlayerBarAction::ToggleShuffle => PlayerIntent::SetShuffle(!state.shuffle),
+        PlayerBarAction::CycleShuffle => PlayerIntent::SetShuffle(state.shuffle.next()),
+        // A row that names its mode has nothing to reduce against, the same as a speed
+        // row below: what it says is what it sets.
+        PlayerBarAction::SetShuffle(mode) => PlayerIntent::SetShuffle(mode),
+        PlayerBarAction::Reshuffle => PlayerIntent::Reshuffle,
         PlayerBarAction::CycleRepeat => PlayerIntent::SetRepeat(state.repeat.next()),
+        PlayerBarAction::SetRepeat(mode) => PlayerIntent::SetRepeat(mode),
         PlayerBarAction::SeekBy(offset) => PlayerIntent::Seek(seek_target(state, offset)),
+        // The menu row already carries a `PlaybackSpeed`, which cannot be out of range or
+        // off the 0.05 grid — there is nothing about the current state to reduce against.
+        PlayerBarAction::SetSpeed(speed) => PlayerIntent::SetSpeed(speed),
     }
 }
 
@@ -524,19 +557,77 @@ mod tests {
     }
 
     #[test]
-    fn the_shuffle_button_toggles_whatever_the_player_reports() {
-        let off = PlayerState::default();
+    fn the_shuffle_button_cycles_off_tracks_album_runs_artist_runs_off() {
+        let mut mode = ShuffleMode::Off;
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let state = PlayerState {
+                shuffle: mode,
+                ..PlayerState::default()
+            };
+            let PlayerIntent::SetShuffle(next) = reduce(&state, PlayerBarAction::CycleShuffle)
+            else {
+                panic!("the shuffle button must produce a shuffle intent");
+            };
+            seen.push(next);
+            mode = next;
+        }
         assert_eq!(
-            reduce(&off, PlayerBarAction::ToggleShuffle),
-            PlayerIntent::SetShuffle(true)
+            seen,
+            vec![
+                ShuffleMode::Tracks,
+                ShuffleMode::AlbumRuns,
+                ShuffleMode::ArtistRuns,
+                ShuffleMode::Off,
+            ]
         );
-        let on = PlayerState {
-            shuffle: true,
-            ..PlayerState::default()
-        };
+    }
+
+    #[test]
+    fn a_reshuffle_does_not_depend_on_the_state_it_is_asked_from() {
+        for mode in [
+            ShuffleMode::Off,
+            ShuffleMode::Tracks,
+            ShuffleMode::AlbumRuns,
+        ] {
+            let state = PlayerState {
+                shuffle: mode,
+                ..PlayerState::default()
+            };
+            assert_eq!(
+                reduce(&state, PlayerBarAction::Reshuffle),
+                PlayerIntent::Reshuffle,
+                "the player decides what a reshuffle means with shuffle {mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_shuffle_mode_has_its_own_button_icon_and_only_off_is_inactive() {
+        let mut state = PlayerState::default();
+        let mut icons = Vec::new();
+        for mode in [
+            ShuffleMode::Off,
+            ShuffleMode::Tracks,
+            ShuffleMode::AlbumRuns,
+            ShuffleMode::ArtistRuns,
+        ] {
+            state.shuffle = mode;
+            let vm = view_model(&state);
+            assert_eq!(vm.shuffle, mode);
+            assert_eq!(vm.shuffle.is_on(), mode != ShuffleMode::Off);
+            icons.push(vm.shuffle_icon());
+        }
         assert_eq!(
-            reduce(&on, PlayerBarAction::ToggleShuffle),
-            PlayerIntent::SetShuffle(false)
+            icons,
+            vec![
+                IconName::Shuffle,
+                IconName::Shuffle,
+                IconName::DiscAlbum,
+                IconName::Users,
+            ],
+            "off and a plain track shuffle share the icon and differ by colour; the run \
+             modes get their own"
         );
     }
 
@@ -599,6 +690,58 @@ mod tests {
         );
     }
 
+    /// A mode row names its mode, whatever mode the player is in: unlike the cycling
+    /// button, picking "Album runs" twice lands on album runs both times.
+    #[test]
+    fn a_mode_row_sets_exactly_the_mode_it_names() {
+        for from in ShuffleMode::ALL {
+            let state = PlayerState {
+                shuffle: from,
+                ..PlayerState::default()
+            };
+            for to in ShuffleMode::ALL {
+                assert_eq!(
+                    reduce(&state, PlayerBarAction::SetShuffle(to)),
+                    PlayerIntent::SetShuffle(to)
+                );
+            }
+        }
+        for from in RepeatMode::ALL {
+            let state = PlayerState {
+                repeat: from,
+                ..PlayerState::default()
+            };
+            for to in RepeatMode::ALL {
+                assert_eq!(
+                    reduce(&state, PlayerBarAction::SetRepeat(to)),
+                    PlayerIntent::SetRepeat(to)
+                );
+            }
+        }
+    }
+
+    /// A speed row maps straight through, from whatever speed the player is already at —
+    /// the menu's own `stepped` rows are what make a relative change, not the reducer.
+    #[test]
+    fn a_speed_row_sets_exactly_the_speed_it_names() {
+        for from in [
+            PlaybackSpeed::MIN,
+            PlaybackSpeed::NORMAL,
+            PlaybackSpeed::MAX,
+        ] {
+            let state = PlayerState {
+                speed: from,
+                ..PlayerState::default()
+            };
+            for to in PlaybackSpeed::PRESETS {
+                assert_eq!(
+                    reduce(&state, PlayerBarAction::SetSpeed(to)),
+                    PlayerIntent::SetSpeed(to)
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_relative_seek_with_nothing_playing_stays_at_zero() {
         assert_eq!(
@@ -613,7 +756,7 @@ mod tests {
             queue: vec![track(), track(), track()],
             queue_index: Some(0),
             user_queue: vec![track()],
-            shuffle: true,
+            shuffle: ShuffleMode::Tracks,
             repeat: RepeatMode::One,
             ..PlayerState::default()
         };
@@ -622,12 +765,12 @@ mod tests {
             vm.queue_length, 3,
             "1 user-queue track plus 2 remaining context tracks"
         );
-        assert!(vm.shuffle);
+        assert_eq!(vm.shuffle, ShuffleMode::Tracks);
         assert_eq!(vm.repeat, RepeatMode::One);
 
         let empty = view_model(&PlayerState::default());
         assert_eq!(empty.queue_length, 0);
-        assert!(!empty.shuffle);
+        assert_eq!(empty.shuffle, ShuffleMode::Off);
         assert_eq!(empty.repeat, RepeatMode::Off);
     }
 }

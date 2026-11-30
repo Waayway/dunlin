@@ -25,7 +25,42 @@ impl AppShell {
         if self.pending_history_clear {
             return Some(self.render_clear_history_dialog(theme, cx));
         }
+        if self.keyboard.pending.is_some() {
+            return Some(self.render_rebind_dialog(theme, cx));
+        }
         None
+    }
+
+    /// The fourth dialog: a shortcut the user pressed that another action already runs.
+    ///
+    /// A question rather than a silent swap, because the cost is not obvious from the row
+    /// they are looking at: the other action ends up with no shortcut at all, and this is
+    /// where it says so by name.
+    fn render_rebind_dialog(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let Some(pending) = self.keyboard.pending else {
+            return div().into_any_element();
+        };
+        let rebound = app_actions::find(pending.id).map(|action| action.label);
+        let holder = app_actions::find(pending.holder).map(|action| action.label);
+        let body = vec![
+            div()
+                .text_color(theme.text_muted)
+                .child(format!(
+                    "{} already uses {}. Giving it to {} leaves {} with no shortcut.",
+                    holder.unwrap_or("Another action"),
+                    pending.chord,
+                    rebound.unwrap_or("this action"),
+                    holder.unwrap_or("it"),
+                ))
+                .into_any_element(),
+        ];
+        let buttons = vec![
+            self.dialog_button(theme, "rebind-cancel", "Cancel", false, cx)
+                .into_any_element(),
+            self.dialog_button(theme, "rebind-replace", "Replace", true, cx)
+                .into_any_element(),
+        ];
+        dialog_frame(theme, "This shortcut is taken", body, buttons)
     }
 
     /// The third dialog, on the same shared frame: clearing the local play history.
@@ -153,6 +188,8 @@ impl AppShell {
                 "delete-confirm" => this.confirm_delete_playlist(cx),
                 "clear-history-confirm" => this.confirm_clear_history(cx),
                 "clear-history-cancel" => this.cancel_clear_history(cx),
+                "rebind-replace" => this.confirm_pending_rebind(cx),
+                "rebind-cancel" => this.dismiss_pending_rebind(cx),
                 _ => this.cancel_delete_playlist(cx),
             }))
             .child(label)

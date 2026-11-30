@@ -30,8 +30,11 @@ pub fn loading_line(theme: &Theme) -> impl IntoElement + use<> {
 }
 
 /// The line shown for a `Loadable::Ready` with nothing in it.
-pub fn empty_line(theme: &Theme, text: &'static str) -> impl IntoElement + use<> {
-    div().text_color(theme.text_muted).child(text)
+/// Takes anything string-like rather than a `&'static str`: the My Activity page's
+/// "Nothing played in November 2026." is built per month, and every existing caller's
+/// literal still converts for free.
+pub fn empty_line(theme: &Theme, text: impl Into<SharedString>) -> impl IntoElement {
+    div().text_color(theme.text_muted).child(text.into())
 }
 
 fn error_line(theme: &Theme, message: &str) -> impl IntoElement + use<> {
