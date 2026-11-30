@@ -6,6 +6,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Library
@@ -189,6 +190,17 @@ class RustBackend(
 
     override suspend fun pollDeviceLogin(): BackendResult<Unit> =
         RustCalls.result { core.pollDeviceLogin() }
+
+    /**
+     * The protocol defaults, because the core does not expose the server's numbers yet:
+     * `tidal-api` stores the device link's `interval` and `expires_in` in its pending
+     * login (`crates/tidal-api/src/session.rs`) but `dunlin_core::dto::LoginStatus` carries
+     * neither, and this phase changes no Rust. The defaults are the conservative direction
+     * — polling every 5 s is never faster than a server-sent interval, so this cannot get
+     * the client rate-limited; a code that TIDAL kept alive for longer than five minutes
+     * would be declared expired early, and the retry asks for a new one.
+     */
+    override fun deviceLoginTiming(): DeviceLoginTiming = DeviceLoginTiming()
 
     override suspend fun startLogin(): BackendResult<Unit> = RustCalls.result { core.startLogin() }
 

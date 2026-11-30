@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.backend.fake
 
 import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendResult
+import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.domain.AiContext
 import com.vanwaaij.dunlin.domain.AiFilter
 import com.vanwaaij.dunlin.domain.Album
@@ -9,6 +10,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.HomeItem
@@ -45,6 +47,8 @@ import kotlinx.coroutines.sync.withLock
 class FakeBackend(
     seed: Long = DEFAULT_SEED,
     allowAiTracks: Boolean = false,
+    /** Which scripted sign-in to play; [LoginScenario.AlreadySignedIn] skips the screen. */
+    loginScenario: LoginScenario = LoginScenario.DEFAULT,
     /** Set to make a chosen call fail, so the error state can be exercised by hand. */
     private val failing: Set<Call> = emptySet(),
 ) : Backend {
@@ -267,24 +271,36 @@ class FakeBackend(
 
     // ---- session ----
     //
-    // The fake is always signed in: it has no tokens and nothing to sign in to, and the
-    // owner must be able to walk the whole app with `-Pdunlin.backend=fake`. The login
-    // screen is reachable through the Rust backends, which do have a real session.
+    // Signed in by default: the fake has no tokens and nothing to sign in to, and the owner
+    // must be able to walk the whole app with `-Pdunlin.backend=fake`. Settings > Developer
+    // can switch it to one of the scripted [LoginScenario]s instead, which is the only way
+    // to look at the login screen's states without a TIDAL account. See [FakeLogin].
 
-    override fun loginStatus(): LoginStatus = LoginStatus.LoggedIn(FAKE_USER)
+    private val login = FakeLogin(loginScenario)
 
-    override suspend fun restoreSession(): BackendResult<Unit> = BackendResult.Ok(Unit)
+    override fun loginStatus(): LoginStatus = login.status
 
-    override suspend fun startDeviceLogin(): BackendResult<Unit> = BackendResult.Ok(Unit)
+    override suspend fun restoreSession(): BackendResult<Unit> = mutex.withLock { login.restoreSession() }
 
-    override suspend fun pollDeviceLogin(): BackendResult<Unit> = BackendResult.Ok(Unit)
+    override suspend fun startDeviceLogin(): BackendResult<Unit> = mutex.withLock { login.startDeviceLogin() }
 
-    override suspend fun startLogin(): BackendResult<Unit> = BackendResult.Ok(Unit)
+    override suspend fun pollDeviceLogin(): BackendResult<Unit> = mutex.withLock { login.pollDeviceLogin() }
 
-    override suspend fun finishLogin(redirectUrl: String): BackendResult<Unit> = BackendResult.Ok(Unit)
+    override fun deviceLoginTiming(): DeviceLoginTiming = login.timing()
 
-    override suspend fun logout(): BackendResult<Unit> =
-        BackendResult.Failed("The fake backend has no session to sign out of")
+    override suspend fun startLogin(): BackendResult<Unit> = mutex.withLock { login.startLogin() }
+
+    override suspend fun finishLogin(redirectUrl: String): BackendResult<Unit> =
+        mutex.withLock { login.finishLogin(redirectUrl) }
+
+    override suspend fun logout(): BackendResult<Unit> = mutex.withLock { login.logout() }
+
+    /**
+     * Settings > Developer picked another scripted sign-in. Applied immediately rather than
+     * on the next start, because the point of the switch is to *see* the screen: the
+     * session resets, the login route takes over and the script runs from its first state.
+     */
+    suspend fun applyLoginScenario(scenario: LoginScenario) = mutex.withLock { login.apply(scenario) }
 
     // ---- the simulated clock ----
 
@@ -321,7 +337,6 @@ class FakeBackend(
         private const val SEARCH_LIMIT = 25
         private const val LIBRARY_ALBUMS = 8
         private const val NO_LYRICS_EVERY = 4
-        private const val FAKE_USER = "Fake User"
 
         private val LYRIC_LINES = listOf(
             "The tide goes out past the breakwater",

@@ -4,6 +4,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Library
@@ -108,6 +109,13 @@ interface Backend {
 
     /** One poll of the device-code flow. Still awaiting is not a failure. */
     suspend fun pollDeviceLogin(): BackendResult<Unit>
+
+    /**
+     * How fast [pollDeviceLogin] may be called and how long the shown code lives. Read
+     * after [startDeviceLogin], because that is when the server's numbers arrive; the
+     * login screen must never invent them.
+     */
+    fun deviceLoginTiming(): DeviceLoginTiming
 
     /** PKCE sign-in (hi-res): moves to [LoginStatus.AwaitingBrowser]. */
     suspend fun startLogin(): BackendResult<Unit>
