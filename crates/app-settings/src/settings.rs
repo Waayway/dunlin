@@ -1,6 +1,6 @@
 use app_core::{
-    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, OutputRatePolicy,
-    QualityPreference, ReplayGainMode, clamp_pre_amp_db,
+    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, LoudnessTarget,
+    OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
 };
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,14 @@ pub struct Settings {
     pub output_rate_policy: OutputRatePolicy,
     pub replay_gain: ReplayGainMode,
     pub replay_gain_pre_amp_db: f32,
+    /// Measure tracks the catalog has no ReplayGain tag for and pull them towards
+    /// [`Settings::loudness_target`]. Off out of the box: ReplayGain stays first choice
+    /// and a fresh install levels exactly what it levelled before this existed, so
+    /// nobody's library changes loudness because they upgraded.
+    pub loudness_leveling: bool,
+    /// Where leveling aims, in whole LUFS. Read even while `loudness_leveling` is off, so
+    /// the choice survives switching the feature off and on again.
+    pub loudness_target: LoudnessTarget,
     /// How long one track overlaps the next. `0` keeps every boundary gapless, which is
     /// what a fresh install does.
     pub crossfade_secs: CrossfadeSecs,
@@ -100,6 +108,8 @@ impl Default for Settings {
             output_rate_policy: OutputRatePolicy::default(),
             replay_gain: ReplayGainMode::default(),
             replay_gain_pre_amp_db: 0.0,
+            loudness_leveling: false,
+            loudness_target: LoudnessTarget::DEFAULT,
             crossfade_secs: CrossfadeSecs::OFF,
             volume: app_core::volume::DEFAULT_POSITION,
             theme: ThemeChoice::default(),
@@ -127,6 +137,9 @@ impl Settings {
         // Deserialising reads the bare number, so the type's own range is re-applied here
         // rather than only in `CrossfadeSecs::new`.
         self.crossfade_secs = self.crossfade_secs.clamped();
+        // Same story: the file holds the bare number, so the type's range is re-applied
+        // here as well as in `LoudnessTarget::new`.
+        self.loudness_target = self.loudness_target.clamped();
         // A NaN volume is the one field where "clamp to the safe end" is wrong: silence
         // on startup reads as "the app is broken". A hand-edited 400 % is still clamped
         // down to unity, though — nothing may amplify.
@@ -248,6 +261,12 @@ mod tests {
             settings.keep_awake,
             "a playing album should not be interrupted by the screen locker"
         );
+        assert!(
+            !settings.loudness_leveling,
+            "leveling is off out of the box: ReplayGain tags stay first choice"
+        );
+        assert_eq!(settings.loudness_target, LoudnessTarget::DEFAULT);
+        assert_eq!(settings.loudness_target.lufs(), -14.0);
         // Position 0.7 on the dB curve: -18 dB, the fresh-install volume.
         assert_eq!(settings.volume, 0.7);
         assert_eq!(app_core::volume_label(settings.volume), "-18 dB");
@@ -347,6 +366,25 @@ mod tests {
         assert_eq!(
             hand_edited.sanitized().crossfade_secs,
             CrossfadeSecs::new(CrossfadeSecs::MAX_SECS)
+        );
+    }
+
+    #[test]
+    fn a_loudness_target_round_trips_and_a_hand_edited_one_is_clamped() {
+        let settings = Settings {
+            loudness_leveling: true,
+            loudness_target: LoudnessTarget::new(-18),
+            ..Settings::default()
+        };
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert!(text.contains("\"loudness_target\": -18"), "{text}");
+        assert!(text.contains("\"loudness_leveling\": true"), "{text}");
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+
+        let hand_edited: Settings = serde_json::from_str(r#"{"loudness_target": -99}"#).unwrap();
+        assert_eq!(
+            hand_edited.sanitized().loudness_target,
+            LoudnessTarget::new(LoudnessTarget::MIN_LUFS)
         );
     }
 

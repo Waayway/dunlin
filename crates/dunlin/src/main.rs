@@ -203,6 +203,8 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         let _ = engine_player.set_output_device(Some(device));
     }
     let _ = engine_player.set_replay_gain(settings.replay_gain, settings.effective_pre_amp_db());
+    let _ =
+        engine_player.set_loudness_leveling(settings.loudness_leveling, settings.loudness_target);
     let _ = engine_player.set_crossfade(settings.crossfade_secs);
 
     let images: Arc<dyn app_core::ImageLoader> = match app_images::real_loader_with_limit(

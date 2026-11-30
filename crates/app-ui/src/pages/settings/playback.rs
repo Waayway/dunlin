@@ -1,6 +1,6 @@
 use app_core::{
-    CrossfadeSecs, OutputRatePolicy, PRE_AMP_MAX_DB, PRE_AMP_MIN_DB, QualityPreference,
-    ReplayGainMode,
+    CrossfadeSecs, LoudnessTarget, OutputRatePolicy, PRE_AMP_MAX_DB, PRE_AMP_MIN_DB,
+    QualityPreference, ReplayGainMode,
 };
 use gpui::{AnyElement, Context, IntoElement, SharedString};
 
@@ -101,6 +101,8 @@ impl AppShell {
                 radio_group(theme, gain_modes),
             ),
             self.pre_amp_row(theme, &settings, cx),
+            self.loudness_leveling_row(theme, settings.loudness_leveling, cx),
+            self.loudness_target_row(theme, &settings, cx),
             self.crossfade_row(theme, settings.crossfade_secs, cx),
             self.keep_awake_row(theme, settings.keep_awake, cx),
         ];
@@ -159,6 +161,94 @@ impl AppShell {
                      Takes effect at the next track.",
                     crossfade.label(),
                     CrossfadeSecs::MAX_SECS
+                )
+                .into()
+            }),
+            radio_group(theme, controls),
+        )
+    }
+
+    /// Loudness leveling: the toggle that turns measuring on. Sits straight after the
+    /// ReplayGain rows because that is the order the two are consulted in — a tag first,
+    /// a measurement only when there is no tag.
+    fn loudness_leveling_row(
+        &mut self,
+        theme: &Theme,
+        leveling: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        setting_row(
+            theme,
+            "Level tracks without a ReplayGain tag",
+            Some(
+                "Measures each such track (EBU R128) the first time it plays through and \
+                 evens it out from the next play on. Tagged tracks are left to their tag."
+                    .into(),
+            ),
+            toggle_row(
+                theme,
+                "loudness-leveling",
+                leveling,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.loudness_leveling = !leveling, cx);
+                }),
+            ),
+        )
+    }
+
+    /// The leveling target: the same −/value/+ triple as the pre-amp and the crossfade,
+    /// in whole LUFS, inert-looking while leveling is off.
+    fn loudness_target_row(
+        &mut self,
+        theme: &Theme,
+        settings: &app_settings::Settings,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let target = settings.loudness_target;
+        let off = !settings.loudness_leveling;
+        let controls = vec![
+            radio_row(
+                theme,
+                "loudness-target-down",
+                "−",
+                false,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(
+                        |settings| settings.loudness_target = target.stepped(-1),
+                        cx,
+                    );
+                }),
+            ),
+            radio_row(
+                theme,
+                "loudness-target-value",
+                target.label(),
+                false,
+                |_, _, _| {},
+            ),
+            radio_row(
+                theme,
+                "loudness-target-up",
+                "+",
+                false,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell
+                        .edit_settings(|settings| settings.loudness_target = target.stepped(1), cx);
+                }),
+            ),
+        ];
+        setting_row(
+            theme,
+            "Loudness target",
+            Some(if off {
+                "Available once leveling is on.".into()
+            } else {
+                format!(
+                    "Levelled tracks aim at {}, between {} and {} LUFS. A track with no \
+                     headroom left is turned up only as far as it fits.",
+                    target.label(),
+                    LoudnessTarget::MIN_LUFS,
+                    LoudnessTarget::MAX_LUFS
                 )
                 .into()
             }),

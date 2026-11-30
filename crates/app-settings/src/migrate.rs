@@ -39,10 +39,17 @@ use crate::settings::Settings;
 /// - **8** — `crossfade_secs` exists, the overlap between two tracks in whole
 ///   seconds ([`app_core::CrossfadeSecs`]). Additive again: an older file gets `0`, i.e.
 ///   the gapless boundary it already had, so there is no `upgrade_7_to_8`.
-/// - **9** — today: `allow_ai_tracks` exists (D4's AI filter). Additive as well, and the
+/// - **9** — `allow_ai_tracks` exists (D4's AI filter). Additive as well, and the
 ///   default an older file gets from `Default` (`false`, AI tracks kept out of playback)
 ///   is the behaviour the owner asked for, so there is no `upgrade_8_to_9` either.
-pub const CURRENT_VERSION: u32 = 9;
+/// - **10** — today: `loudness_leveling` and `loudness_target` exist (EBU R128 leveling
+///   of tracks TIDAL has no ReplayGain tag for, [`app_core::LoudnessTarget`]). Additive
+///   once more: an older file gets `false` and -14 LUFS from `Default`, i.e. leveling
+///   off, which is the only safe upgrade — the measurements it needs do not exist yet on
+///   an older install, and switching it on behind the user's back would change how a
+///   library already tuned with ReplayGain and a pre-amp sounds. So there is no
+///   `upgrade_9_to_10`, only the version bump.
+pub const CURRENT_VERSION: u32 = 10;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -405,12 +412,44 @@ mod tests {
         assert!(settings.catalog_filter().allow_ai);
     }
 
-    /// The last two steps walked together, because they were written on two branches and
-    /// met here: a v7 file has to pick up *both* new defaults, a v8 file only the AI one
-    /// (keeping the crossfade it chose), and a v9 file neither — and none of the three
-    /// may lose a field the file did store.
+    /// v10 added `loudness_leveling` and `loudness_target`. Every older file has to land
+    /// on "off, aiming at -14": nothing on an older install has been measured yet, and
+    /// turning leveling on behind the user's back would change how their library sounds.
     #[test]
-    fn the_v7_v8_v9_ladder_fills_in_each_new_field_and_loses_nothing() {
+    fn a_file_from_before_loudness_leveling_has_it_switched_off() {
+        for text in [
+            r#"{"version": 9, "allow_ai_tracks": true}"#,
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            r#"{"version": 1, "replay_gain": true}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(!settings.loudness_leveling, "{text}");
+            assert_eq!(
+                settings.loudness_target,
+                app_core::LoudnessTarget::DEFAULT,
+                "{text}"
+            );
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v10_file_keeps_the_leveling_choice_it_stored() {
+        let settings =
+            parse(r#"{"version": 10, "loudness_leveling": true, "loudness_target": -18}"#).unwrap();
+        assert!(settings.loudness_leveling);
+        assert_eq!(settings.loudness_target, app_core::LoudnessTarget::new(-18));
+        // ReplayGain is untouched by it: tags still come first.
+        assert_eq!(settings.replay_gain, ReplayGainMode::Track);
+    }
+
+    /// The last three steps walked together, because they were written on separate
+    /// branches and met here: a v7 file has to pick up *every* new default, a v8 file all
+    /// but the crossfade it chose, a v9 file only the loudness pair, and a v10 file
+    /// nothing — and none of the four may lose a field the file did store.
+    #[test]
+    fn the_v7_to_v10_ladder_fills_in_each_new_field_and_loses_nothing() {
         // Everything older than v8 knows about, so "nothing lost" is a real claim.
         let kept = r#"
             "quality": "lossless",
@@ -439,17 +478,34 @@ mod tests {
         let v7 = at(7, "");
         let v8 = at(8, r#", "crossfade_secs": 6"#);
         let v9 = at(9, r#", "crossfade_secs": 6, "allow_ai_tracks": true"#);
+        let v10 = at(
+            10,
+            r#", "crossfade_secs": 6, "allow_ai_tracks": true,
+               "loudness_leveling": true, "loudness_target": -18"#,
+        );
 
         // The new field of each step, defaulted for the versions that predate it.
         assert_eq!(v7.crossfade_secs, app_core::CrossfadeSecs::OFF);
         assert!(!v7.allow_ai_tracks);
+        assert!(!v7.loudness_leveling);
         assert_eq!(v8.crossfade_secs, app_core::CrossfadeSecs::new(6));
         assert!(!v8.allow_ai_tracks);
+        assert!(!v8.loudness_leveling);
         assert_eq!(v9.crossfade_secs, app_core::CrossfadeSecs::new(6));
         assert!(v9.allow_ai_tracks);
+        assert!(!v9.loudness_leveling);
+        assert_eq!(
+            v9.loudness_target,
+            app_core::LoudnessTarget::DEFAULT,
+            "a file from before the target existed aims at -14"
+        );
+        assert_eq!(v10.crossfade_secs, app_core::CrossfadeSecs::new(6));
+        assert!(v10.allow_ai_tracks);
+        assert!(v10.loudness_leveling);
+        assert_eq!(v10.loudness_target, app_core::LoudnessTarget::new(-18));
 
-        // …and every older field survives all three steps unchanged.
-        for (version, settings) in [(7, &v7), (8, &v8), (9, &v9)] {
+        // …and every older field survives all four steps unchanged.
+        for (version, settings) in [(7, &v7), (8, &v8), (9, &v9), (10, &v10)] {
             let at = |what: &str| format!("v{version} lost {what}");
             assert_eq!(settings.version, CURRENT_VERSION, "{}", at("its version"));
             assert_eq!(
