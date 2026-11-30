@@ -10,6 +10,8 @@ pub enum Route {
     Queue,
     Lyrics,
     History,
+    /// Monthly top artists and tracks from the local play history.
+    Activity,
     Settings,
     /// The fullscreen Now Playing view: covers the sidebar and the page area, with the
     /// player bar still visible below it (see `app::content_area` and `AppShell::render`).
@@ -27,6 +29,7 @@ pub enum NavAction {
     GoQueue,
     GoLyrics,
     GoHistory,
+    GoActivity,
     GoSettings,
     GoNowPlaying,
     OpenAlbum(AlbumId),
@@ -47,6 +50,7 @@ fn route_for(action: &NavAction) -> Option<Route> {
         NavAction::GoQueue => Some(Route::Queue),
         NavAction::GoLyrics => Some(Route::Lyrics),
         NavAction::GoHistory => Some(Route::History),
+        NavAction::GoActivity => Some(Route::Activity),
         NavAction::GoSettings => Some(Route::Settings),
         NavAction::GoNowPlaying => Some(Route::NowPlaying),
         NavAction::OpenAlbum(id) => Some(Route::Album(id.clone())),

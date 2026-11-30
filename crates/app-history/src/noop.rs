@@ -1,5 +1,6 @@
 use app_core::{
-    BoxFuture, CoreError, Play, PlayHistory, RecentPlays, RecordedPlay, TopArtist, TopTrack,
+    BoxFuture, CoreError, Play, PlayHistory, RecentPlays, RecordedPlay, TopArtist, TopPeriod,
+    TopTrack,
 };
 
 /// A play history that remembers nothing and has nothing to show — the counterpart of
@@ -19,7 +20,7 @@ impl PlayHistory for NoopPlayHistory {
 
     fn top_tracks(
         &self,
-        _since_unix: u64,
+        _period: TopPeriod,
         _limit: u32,
     ) -> BoxFuture<'_, Result<Vec<TopTrack>, CoreError>> {
         Box::pin(async { Ok(Vec::new()) })
@@ -27,7 +28,7 @@ impl PlayHistory for NoopPlayHistory {
 
     fn top_artists(
         &self,
-        _since_unix: u64,
+        _period: TopPeriod,
         _limit: u32,
     ) -> BoxFuture<'_, Result<Vec<TopArtist>, CoreError>> {
         Box::pin(async { Ok(Vec::new()) })

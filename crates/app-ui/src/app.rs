@@ -91,6 +91,11 @@ pub struct AppShell {
     pub(crate) history_top: Loadable<HistoryTop>,
     /// Whether the "clear the whole history" confirmation is open.
     pub(crate) pending_history_clear: bool,
+    /// The My Activity page (`pages/activity.rs`): which month is shown (`None` until
+    /// the user steps away from the current one, so the shell's constructor reads no
+    /// clock) and that month's loaded top lists.
+    pub(crate) activity_month: Option<app_core::ActivityMonth>,
+    pub(crate) activity_top: Loadable<HistoryTop>,
     /// The persisted settings, shared with the theme and the player. The settings page
     /// edits them through `AppShell::edit_settings`, never directly.
     pub(crate) settings: Arc<SettingsHub>,
@@ -186,6 +191,8 @@ impl AppShell {
             history_recent: Loadable::NotRequested,
             history_top: Loadable::NotRequested,
             pending_history_clear: false,
+            activity_month: None,
+            activity_top: Loadable::NotRequested,
             settings,
             settings_error: None,
             settings_save_generation: 0,
@@ -269,6 +276,7 @@ impl AppShell {
                 | Route::Queue
                 | Route::Lyrics
                 | Route::History
+                | Route::Activity
                 | Route::Settings
                 | Route::NowPlaying => {}
             }
@@ -500,6 +508,7 @@ impl AppShell {
                 .render_now_playing(theme, window, cx)
                 .into_any_element(),
             Route::History => self.render_history(theme, window, cx).into_any_element(),
+            Route::Activity => self.render_activity(theme, cx).into_any_element(),
             Route::Settings => self.render_settings(theme, cx).into_any_element(),
             Route::Album(_) => self.render_album(theme, window, cx).into_any_element(),
             Route::Artist(_) => self.render_artist(theme, cx).into_any_element(),

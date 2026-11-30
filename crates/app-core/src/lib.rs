@@ -1,3 +1,4 @@
+mod activity_month;
 mod album;
 mod artist;
 mod background;
@@ -45,10 +46,12 @@ mod stream;
 mod stream_resolver;
 #[cfg(test)]
 mod test_fixtures;
+mod top_period;
 mod track;
 pub mod volume;
 mod volume_label;
 
+pub use activity_month::ActivityMonth;
 pub use album::Album;
 pub use artist::Artist;
 pub use background::BackgroundRuntime;
@@ -94,5 +97,6 @@ pub use services::Services;
 pub use session::Session;
 pub use stream::{ReplayGainTags, ResolvedStream, StreamInfo, StreamSource};
 pub use stream_resolver::StreamResolver;
+pub use top_period::TopPeriod;
 pub use track::Track;
 pub use volume_label::volume_label;

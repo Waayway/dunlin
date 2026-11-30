@@ -230,12 +230,18 @@ impl AppShell {
             Loadable::Ready(top) => div()
                 .size_full()
                 .overflow_y_scrollbar()
-                .child(self.top_lists(theme, &top, cx))
+                .child(self.top_lists(theme, &top, "last 30 days", cx))
                 .into_any_element(),
         }
     }
 
-    fn top_lists(&mut self, theme: &Theme, top: &HistoryTop, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn top_lists(
+        &mut self,
+        theme: &Theme,
+        top: &HistoryTop,
+        period_label: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let tracks: Vec<AnyElement> = top
             .tracks
             .iter()
@@ -260,7 +266,7 @@ impl AppShell {
                     .child(
                         div()
                             .text_color(theme.text_muted)
-                            .child("Top tracks · last 30 days"),
+                            .child(format!("Top tracks · {period_label}")),
                     )
                     .children(tracks),
             )
@@ -272,14 +278,14 @@ impl AppShell {
                     .child(
                         div()
                             .text_color(theme.text_muted)
-                            .child("Top artists · last 30 days"),
+                            .child(format!("Top artists · {period_label}")),
                     )
                     .children(artists),
             )
             .into_any_element()
     }
 
-    fn top_track_row(
+    pub(crate) fn top_track_row(
         &mut self,
         theme: &Theme,
         rank: usize,
@@ -343,7 +349,7 @@ impl AppShell {
             .into_any_element()
     }
 
-    fn top_artist_row(
+    pub(crate) fn top_artist_row(
         &mut self,
         theme: &Theme,
         rank: usize,

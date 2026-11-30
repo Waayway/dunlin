@@ -44,6 +44,7 @@ impl AppShell {
             | Route::Queue
             | Route::Lyrics
             | Route::History
+            | Route::Activity
             | Route::Settings
             | Route::NowPlaying => {}
         }
