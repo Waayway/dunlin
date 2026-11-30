@@ -20,13 +20,21 @@ mod callbacks;
 mod core_object;
 mod enums;
 mod error;
+mod foreign_sink;
+mod real_config;
+mod real_core;
 mod records;
 mod runtime;
 mod secrets;
+mod sink_callback;
+mod sink_stats;
 
 pub use callbacks::{PlayerListener, SubscriptionHandle};
 pub use core_object::DunlinCore;
 pub use error::DunlinError;
+pub use real_config::{CoreConfig, CoreInfo};
 pub use secrets::SecretStoreCallback;
+pub use sink_callback::{PcmSinkCallback, SinkError};
+pub use sink_stats::SinkStats;
 
 uniffi::setup_scaffolding!();

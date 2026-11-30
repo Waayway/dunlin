@@ -12,11 +12,16 @@ workspace = true
 app-core = { path = "../app-core" }
 app-fakes = { path = "../app-fakes" }
 app-history = { path = "../app-history" }
+app-images = { path = "../app-images" }
+app-loudness = { path = "../app-loudness" }
 app-queue = { path = "../app-queue" }
 app-settings = { path = "../app-settings" }
+audio-engine = { path = "../audio-engine" }
+playback = { path = "../playback" }
 pollster = "0.4"
 thiserror = "2"
 tracing = "0.1"
 
 [dev-dependencies]
 pollster = "0.4"
+tempfile = "3"

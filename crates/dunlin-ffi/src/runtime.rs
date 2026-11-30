@@ -106,6 +106,15 @@ impl CoreRuntime {
         }
     }
 
+    /// Fire-and-forget on this runtime, for the one caller with nothing to await: the
+    /// country-code refresh after a session is restored, exactly as the desktop's
+    /// `TokioRuntimeBridge::spawn_detached` does it.
+    pub fn spawn_detached(&self, future: BoxFuture<'static, ()>) {
+        if let Some(runtime) = self.runtime.as_ref() {
+            runtime.spawn(future);
+        }
+    }
+
     /// The runtime handle, for a component that submits its own work (
     /// `tidal_api::TidalPlayReporter` fires a report with `Handle::spawn`, because nothing
     /// would poll a [`BackgroundRuntime::run`] future for a report triggered from the

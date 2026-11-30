@@ -412,6 +412,7 @@ dependencies = [
 name = "app-store"
 version = "0.0.0"
 dependencies = [
+ "app-core",
  "directories",
  "keyring",
  "tempfile",
@@ -2095,9 +2096,14 @@ dependencies = [
  "app-core",
  "app-fakes",
  "app-history",
+ "app-images",
+ "app-loudness",
  "app-queue",
  "app-settings",
+ "audio-engine",
+ "playback",
  "pollster 0.4.0",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -2107,9 +2113,15 @@ name = "dunlin-ffi"
 version = "0.0.0"
 dependencies = [
  "app-core",
+ "app-fakes",
+ "app-http",
+ "app-store",
+ "audio-engine",
  "dunlin-core",
  "pollster 0.4.0",
+ "tempfile",
  "thiserror 2.0.21",
+ "tidal-api",
  "tokio",
  "uniffi",
 ]

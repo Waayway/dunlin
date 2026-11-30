@@ -23,11 +23,18 @@ path = "uniffi-bindgen.rs"
 
 [dependencies]
 app-core = { path = "../app-core" }
+app-http = { path = "../app-http" }
+app-store = { path = "../app-store" }
+audio-engine = { path = "../audio-engine" }
 dunlin-core = { path = "../dunlin-core" }
+pollster = "0.4"
+tidal-api = { path = "../tidal-api" }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 uniffi = { version = "=0.33.0", features = ["cli"] }
 
 [dev-dependencies]
-pollster = "0.4"
+app-fakes = { path = "../app-fakes" }
+audio-engine = { path = "../audio-engine" }
+tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
