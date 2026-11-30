@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.di.Diagnostics
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.domain.AiFilter
 import com.vanwaaij.dunlin.domain.Quality
@@ -38,6 +40,9 @@ fun SettingsScreen(
     contentPadding: PaddingValues = PaddingValues(),
     /** True only in a debug or staging build; see `perf/PerfTools.kt`. */
     showFrameStatsSwitch: Boolean = false,
+    onBackendChange: (BackendChoice) -> Unit = {},
+    diagnostics: Diagnostics = Diagnostics.of(BackendChoice.DEFAULT, BackendChoice.DEFAULT),
+    onCopyDiagnostics: () -> Unit = {},
     onShowFrameStatsChange: (Boolean) -> Unit = {},
 ) {
     Column(
@@ -124,8 +129,49 @@ fun SettingsScreen(
                 checked = settings.showFrameStats,
                 onCheckedChange = onShowFrameStatsChange,
             )
+
+            Text("Backend", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Which engine the app runs on. Takes effect the next time Dunlin " +
+                    "starts (force-stop it, or swipe it away and reopen).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BackendChoice.entries.forEach { choice ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = settings.backend == choice,
+                        onClick = { onBackendChange(choice) },
+                        label = { Text(choice.label) },
+                    )
+                    Text(
+                        text = choice.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Dimens.gapSmall),
+                    )
+                }
+            }
+
+            DiagnosticsCard(diagnostics = diagnostics, onCopy = onCopyDiagnostics)
         }
     }
+}
+
+/**
+ * Everything someone debugging this build on a phone needs, and a button that puts it on
+ * the clipboard so it can be pasted into a message. There is no other way to get a fact
+ * off the owner's phone.
+ */
+@Composable
+private fun DiagnosticsCard(diagnostics: Diagnostics, onCopy: () -> Unit) {
+    Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
+    Text(
+        text = diagnostics.asText().trimEnd(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(onClick = onCopy) { Text("Copy diagnostics") }
 }
 
 @Composable

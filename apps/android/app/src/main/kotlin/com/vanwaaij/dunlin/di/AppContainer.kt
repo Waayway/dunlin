@@ -5,10 +5,13 @@ import android.content.Context
 import androidx.compose.runtime.Stable
 import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.backend.Backend
+import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.backend.fake.FakeBackend
 import com.vanwaaij.dunlin.backend.rust.RustBackend
+import com.vanwaaij.dunlin.backend.rust.RustCore
 import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.car.LogcatCarLog
+import com.vanwaaij.dunlin.perf.PerfTools
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -62,8 +65,49 @@ class AppContainer private constructor(
     companion object {
         private const val TICK_MS = 500L
 
+        /** The seed `rustfake` builds `Core::fake` with; the same world every run. */
+        private const val RUST_FAKE_SEED: ULong = 20_261_130uL
+
         @Volatile
         private var instance: AppContainer? = null
+
+        /**
+         * How the live backend was chosen and how the native library loaded. Set when the
+         * container is built, read by Settings > Developer. A property of the companion and
+         * not of the container, because the Diagnostics card has to be able to say "the
+         * Rust core was asked for and the library did not load, so the fake is running" —
+         * which is a fact about the choosing, not about the backend that won.
+         */
+        @Volatile
+        var diagnostics: Diagnostics = Diagnostics.of(BackendChoice.DEFAULT, BackendChoice.DEFAULT)
+            private set
+
+        /**
+         * The requested backend, or the Kotlin fake when the Rust one cannot be built.
+         *
+         * Falling back rather than crashing is deliberate: a phone where the library does
+         * not load must still show a working app with a Diagnostics card that says why,
+         * because that message is the whole of what can be sent back from a phone this
+         * host cannot reach.
+         */
+        private fun backendFor(
+            choice: BackendChoice,
+            settings: SettingsStore,
+            scope: CoroutineScope,
+        ): Pair<Backend, BackendChoice> {
+            val core = when (choice) {
+                BackendChoice.Fake -> null
+                BackendChoice.RustFake -> RustCore.fake(RUST_FAKE_SEED)
+                // The real wiring constructor is not exported yet (see the phase 9e
+                // report, step 6). `rustfake` is the one that proves the FFI today.
+                BackendChoice.Rust -> null
+            }
+            return if (core == null) {
+                FakeBackend(allowAiTracks = settings.current.allowAiTracks) to BackendChoice.Fake
+            } else {
+                RustBackend(core, scope) to choice
+            }
+        }
 
         fun from(application: Application): AppContainer =
             instance ?: synchronized(this) {
@@ -74,11 +118,13 @@ class AppContainer private constructor(
             val settings = SettingsStore(
                 application.getSharedPreferences("dunlin-settings", Context.MODE_PRIVATE),
             )
-            val backend: Backend = when (BuildConfig.BACKEND) {
-                "rust" -> RustBackend()
-                else -> FakeBackend(allowAiTracks = settings.current.allowAiTracks)
-            }
             val scope = CoroutineScope(SupervisorJob())
+            // The developer switch only exists in a debug or staging build; a release
+            // build always runs what it was assembled with.
+            val requested =
+                if (PerfTools.available) settings.current.backend else BackendChoice.of(BuildConfig.BACKEND)
+            val (backend, active) = backendFor(requested, settings, scope)
+            diagnostics = Diagnostics.of(requested = requested, active = active)
             return AppContainer(
                 backend = backend,
                 settings = settings,

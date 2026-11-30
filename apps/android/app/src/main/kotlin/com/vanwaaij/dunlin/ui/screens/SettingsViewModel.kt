@@ -1,6 +1,7 @@
 package com.vanwaaij.dunlin.ui.screens
 
 import androidx.lifecycle.ViewModel
+import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.di.SettingsStore
 import com.vanwaaij.dunlin.domain.Quality
@@ -23,4 +24,6 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setTheme(theme: ThemeChoice) = store.setTheme(theme)
 
     fun setShowFrameStats(show: Boolean) = store.setShowFrameStats(show)
+
+    fun setBackend(choice: BackendChoice) = store.setBackendChoice(choice)
 }

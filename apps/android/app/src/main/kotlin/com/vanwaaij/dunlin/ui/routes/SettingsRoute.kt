@@ -1,8 +1,12 @@
 package com.vanwaaij.dunlin.ui.routes
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -23,6 +27,7 @@ fun SettingsRoute(
         factory = ContainerViewModelFactory(container) { SettingsViewModel(it.settings) },
     )
     val settings by viewModel.state.collectAsStateWithLifecycle()
+    val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     SettingsScreen(
         settings = settings,
         contentPadding = contentPadding,
@@ -32,5 +37,11 @@ fun SettingsRoute(
         onOpenCarSettings = { navController.navigate(Routes.CAR_SETTINGS) },
         showFrameStatsSwitch = PerfTools.available,
         onShowFrameStatsChange = viewModel::setShowFrameStats,
+        onBackendChange = viewModel::setBackend,
+        diagnostics = AppContainer.diagnostics,
+        onCopyDiagnostics = {
+            val text = AppContainer.diagnostics.asText()
+            clipboard.setPrimaryClip(ClipData.newPlainText("Dunlin diagnostics", text))
+        },
     )
 }

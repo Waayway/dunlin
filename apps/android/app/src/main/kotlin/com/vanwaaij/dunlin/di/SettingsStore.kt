@@ -1,6 +1,7 @@
 package com.vanwaaij.dunlin.di
 
 import android.content.SharedPreferences
+import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeChoice
 import com.vanwaaij.dunlin.resume.ResumeSettings
@@ -30,6 +31,13 @@ class SettingsStore(private val prefs: SharedPreferences) {
 
     fun setShowFrameStats(show: Boolean) = write(current.copy(showFrameStats = show))
 
+    /**
+     * Debug and staging only (see [com.vanwaaij.dunlin.perf.PerfTools]). Takes effect on
+     * the next app start: the backend is built once per process and swapping it under a
+     * running player would leave the media session pointing at a dead transport.
+     */
+    fun setBackendChoice(choice: BackendChoice) = write(current.copy(backend = choice))
+
     fun setResumeChoice(choice: ResumeChoice) = write(current.copy(resume = current.resume.copy(choice = choice)))
 
     fun setResumePlaylistId(id: String) = write(current.copy(resume = current.resume.copy(playlistId = id)))
@@ -44,6 +52,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putString(KEY_QUALITY, settings.quality.name)
             .putString(KEY_THEME, settings.theme.name)
             .putBoolean(KEY_FRAME_STATS, settings.showFrameStats)
+            .putString(KEY_BACKEND, settings.backend.id)
             .putString(KEY_RESUME_CHOICE, settings.resume.choice.name)
             .putString(KEY_RESUME_PLAYLIST, settings.resume.playlistId)
             .putInt(KEY_RESUME_WINDOW, settings.resume.withinHours)
@@ -52,17 +61,22 @@ class SettingsStore(private val prefs: SharedPreferences) {
         _state.value = settings
     }
 
+    private fun legacyQuality(name: String): Quality? = if (name == "Low") Quality.Normal else null
+
     private fun read(): Settings {
         val defaults = Settings()
         return Settings(
             allowAiTracks = prefs.getBoolean(KEY_ALLOW_AI, defaults.allowAiTracks),
+            // "Low" is the pre-9e name of Quality.Normal. It is read, never written: an
+            // install that already stored it must not silently fall back to the default.
             quality = prefs.getString(KEY_QUALITY, null)
-                ?.let { name -> Quality.entries.firstOrNull { it.name == name } }
+                ?.let { name -> Quality.entries.firstOrNull { it.name == name } ?: legacyQuality(name) }
                 ?: defaults.quality,
             theme = prefs.getString(KEY_THEME, null)
                 ?.let { name -> ThemeChoice.entries.firstOrNull { it.name == name } }
                 ?: defaults.theme,
             showFrameStats = prefs.getBoolean(KEY_FRAME_STATS, defaults.showFrameStats),
+            backend = BackendChoice.of(prefs.getString(KEY_BACKEND, null) ?: defaults.backend.id),
             resume = ResumeSettings(
                 choice = prefs.getString(KEY_RESUME_CHOICE, null)
                     ?.let { name -> ResumeChoice.entries.firstOrNull { it.name == name } }
@@ -79,6 +93,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_QUALITY = "quality"
         const val KEY_THEME = "theme"
         const val KEY_FRAME_STATS = "show_frame_stats"
+        const val KEY_BACKEND = "backend_choice"
         const val KEY_RESUME_CHOICE = "resume_choice"
         const val KEY_RESUME_PLAYLIST = "resume_playlist_id"
         const val KEY_RESUME_WINDOW = "resume_within_hours"

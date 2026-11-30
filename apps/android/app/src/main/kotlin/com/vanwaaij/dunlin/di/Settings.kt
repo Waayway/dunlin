@@ -1,5 +1,7 @@
 package com.vanwaaij.dunlin.di
 
+import com.vanwaaij.dunlin.BuildConfig
+import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeSettings
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
@@ -23,6 +25,11 @@ data class Settings(
      * (`com.vanwaaij.dunlin.perf.PerfTools`): measuring costs a per-frame listener.
      */
     val showFrameStats: Boolean = false,
+    /**
+     * Which backend the next app start builds. Defaults to `BuildConfig.BACKEND`; only a
+     * debug or staging build offers the switch (Settings > Developer).
+     */
+    val backend: BackendChoice = BackendChoice.of(BuildConfig.BACKEND),
     /**
      * "What to resume" — Settings > Android Auto and car. Applies when Android Auto, a
      * Bluetooth button or the system asks this app to resume; see
