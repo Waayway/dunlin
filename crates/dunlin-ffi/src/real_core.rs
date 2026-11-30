@@ -197,11 +197,13 @@ mod tests {
             )))
         }
 
-        fn latency_ms(&self) -> u32 {
-            0
+        fn latency_ms(&self) -> Result<u32, SinkError> {
+            Ok(0)
         }
 
-        fn release(&self) {}
+        fn release(&self) -> Result<(), SinkError> {
+            Ok(())
+        }
     }
 
     fn core_with_sink(
@@ -301,11 +303,13 @@ mod tests {
                 Ok(samples.len() as u32)
             }
 
-            fn latency_ms(&self) -> u32 {
-                5
+            fn latency_ms(&self) -> Result<u32, SinkError> {
+                Ok(5)
             }
 
-            fn release(&self) {}
+            fn release(&self) -> Result<(), SinkError> {
+                Ok(())
+            }
         }
 
         let dir = tempfile::tempdir().expect("a temp dir");

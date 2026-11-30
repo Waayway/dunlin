@@ -106,12 +106,13 @@ mod tests {
             Ok(accepted as u32)
         }
 
-        fn latency_ms(&self) -> u32 {
-            3
+        fn latency_ms(&self) -> Result<u32, SinkError> {
+            Ok(3)
         }
 
-        fn release(&self) {
+        fn release(&self) -> Result<(), SinkError> {
             *self.closed.lock().expect("the test lock") = true;
+            Ok(())
         }
     }
 
@@ -159,11 +160,13 @@ mod tests {
                 unreachable!("nothing may be written to a sink that did not open")
             }
 
-            fn latency_ms(&self) -> u32 {
-                0
+            fn latency_ms(&self) -> Result<u32, SinkError> {
+                Ok(0)
             }
 
-            fn release(&self) {}
+            fn release(&self) -> Result<(), SinkError> {
+                Ok(())
+            }
         }
 
         let stats = check_pcm_sink(Arc::new(Refusing), 44_100, 2, 100);
@@ -193,11 +196,13 @@ mod tests {
                 Ok(samples.len() as u32)
             }
 
-            fn latency_ms(&self) -> u32 {
-                0
+            fn latency_ms(&self) -> Result<u32, SinkError> {
+                Ok(0)
             }
 
-            fn release(&self) {}
+            fn release(&self) -> Result<(), SinkError> {
+                Ok(())
+            }
         }
 
         let stats = check_pcm_sink(Arc::new(Accepting), 0, 0, u32::MAX);

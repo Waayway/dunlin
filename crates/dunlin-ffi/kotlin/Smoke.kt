@@ -137,7 +137,7 @@ class RecordingSink(private val chunk: Int) : PcmSinkCallback {
 }
 
 /// A sink that throws, which is the case the Rust side must survive: UniFFI turns this
-/// into `SinkError::Callback` rather than letting it reach the engine's thread as a panic.
+/// into `SinkError::Callback` rather than letting it reach the engine thread as a panic.
 class ThrowingSink : PcmSinkCallback {
     override fun open(sampleRate: UInt, channels: UShort) {}
 
@@ -147,6 +147,19 @@ class ThrowingSink : PcmSinkCallback {
     override fun latencyMs(): UInt = 0u
 
     override fun release() {}
+}
+
+/// The same for the two methods that look infallible. They are `Result` on the Rust side
+/// precisely so that this is survivable: an exception out of an infallible UniFFI callback
+/// method has nowhere to go but a panic on the audio thread.
+class ThrowingTeardownSink : PcmSinkCallback {
+    override fun open(sampleRate: UInt, channels: UShort) {}
+
+    override fun write(samples: List<Float>): UInt = samples.size.toUInt()
+
+    override fun latencyMs(): UInt = throw IllegalStateException("getTimestamp on a released track")
+
+    override fun release() = throw IllegalStateException("release of a released track")
 }
 
 fun phase9g() {
@@ -167,6 +180,12 @@ fun phase9g() {
     check(
         "and its message survives: \"${thrown.lastError}\"",
         thrown.lastError?.contains("AudioTrack is uninitialized") == true,
+    )
+
+    val teardown = checkPcmSink(ThrowingTeardownSink(), 44_100u, 2u, 500u)
+    check(
+        "latencyMs() and release() may throw too: ${teardown.errors} counted, ${teardown.samplesAccepted} samples still played",
+        teardown.errors == 2UL && teardown.samplesAccepted == 1_000UL,
     )
 
     // --- DunlinCore.real, against Kotlin's own secret store and sink ---

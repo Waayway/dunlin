@@ -1,4 +1,4 @@
-//! | `close(&mut self)` | `release()` | infallible and idempotent on both sides. Renamed because UniFFI generates a `close()` of its own on every foreign-trait implementation and the Kotlin would not compile; `release()` is `AudioTrack`-s own word for it. |A foreign [`PcmSinkCallback`] as the engine's own [`AudioSink`].
+//! | `close(&mut self)` | `release() -> Result<(), SinkError>` || `latency(&self) -> Duration` | `latency_ms() -> Result<u32, SinkError>` || `close(&mut self)` | `release()` | infallible and idempotent on both sides. Renamed because UniFFI generates a `close()` of its own on every foreign-trait implementation and the Kotlin would not compile; `release()` is `AudioTrack`-s own word for it. |A foreign [`PcmSinkCallback`] as the engine's own [`AudioSink`].
 //!
 //! The mapping, method by method. `audio_engine::AudioSink` is the left column and it is
 //! the one that cannot change: the engine's writer loop, its position reporting and its
@@ -124,11 +124,22 @@ impl AudioSink for ForeignPcmSink {
     }
 
     fn latency(&self) -> Duration {
-        Duration::from_millis(u64::from(self.callback.latency_ms()))
+        match self.callback.latency_ms() {
+            Ok(ms) => Duration::from_millis(u64::from(ms)),
+            Err(error) => {
+                // `AudioSink::latency` cannot fail, and there is nothing useful to do with
+                // a failure here in any case: zero means "the position is the frames I
+                // have written", which is the honest answer when the sink will not say.
+                self.counters.record_error(&error);
+                Duration::ZERO
+            }
+        }
     }
 
     fn close(&mut self) {
-        self.callback.release();
+        if let Err(error) = self.callback.release() {
+            self.counters.record_error(&error);
+        }
     }
 }
 
@@ -198,12 +209,13 @@ mod tests {
             Ok(accepted as u32)
         }
 
-        fn latency_ms(&self) -> u32 {
-            17
+        fn latency_ms(&self) -> Result<u32, SinkError> {
+            Ok(17)
         }
 
-        fn release(&self) {
+        fn release(&self) -> Result<(), SinkError> {
             self.closes.fetch_add(1, Ordering::Relaxed);
+            Ok(())
         }
     }
 

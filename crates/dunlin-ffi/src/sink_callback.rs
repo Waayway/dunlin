@@ -46,10 +46,19 @@ pub trait PcmSinkCallback: Send + Sync {
 
     /// Samples already accepted by `write` but not yet audible, in milliseconds. The
     /// engine subtracts it from the position it reports, so a wrong answer here shows up
-    /// as a seek bar that leads or lags the sound. Must not fail: a sink that cannot tell
-    /// should answer the size of its own buffer, and `0` is better than a guess that is
-    /// too large (the position would stall at zero for the first second of every track).
-    fn latency_ms(&self) -> u32;
+    /// as a seek bar that leads or lags the sound. A sink that cannot tell should answer
+    /// the size of its own buffer; `0` is better than a guess that is too large (the
+    /// position would stall at zero for the first second of every track).
+    ///
+    /// Fallible even though `AudioSink::latency` is not, and that is deliberate. UniFFI
+    /// only routes an exception back as a value for a method that returns `Result`; for
+    /// an infallible one the generated Rust has nothing to put the error in and
+    /// **panics** — on the engine playback thread, which is the one thing this whole
+    /// design is trying to prevent. `AudioTrack.getTimestamp` throwing
+    /// `IllegalStateException` on a released track is exactly how that would happen. The
+    /// adapter absorbs a failure here as "0 ms, counted", because absorbing it is all the
+    /// engine could do with it anyway.
+    fn latency_ms(&self) -> Result<u32, SinkError>;
 
     /// Stops the output and releases the device. Called at the end of a track with
     /// nothing queued behind it, and before a reopen at a different format. Must be
@@ -62,7 +71,11 @@ pub trait PcmSinkCallback: Send + Sync {
     /// `scripts/check-kotlin-bindings.sh` caught exactly that. It happens to be the
     /// better name anyway: `AudioTrack`'s own teardown call is `release()`. It maps to
     /// `AudioSink::close`.
-    fn release(&self);
+    ///
+    /// Fallible for the same reason as [`PcmSinkCallback::latency_ms`]: an exception from
+    /// an infallible callback method panics the engine thread. A failure is counted and
+    /// otherwise ignored — there is nothing to retry about a teardown.
+    fn release(&self) -> Result<(), SinkError>;
 }
 
 /// Why a [`PcmSinkCallback`] call failed.

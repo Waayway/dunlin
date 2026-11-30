@@ -51,12 +51,13 @@ impl PcmSinkCallback for CountingSink {
         Ok(0)
     }
 
-    fn latency_ms(&self) -> u32 {
-        0
+    fn latency_ms(&self) -> Result<u32, SinkError> {
+        Ok(0)
     }
 
-    fn release(&self) {
+    fn release(&self) -> Result<(), SinkError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
 }
 
