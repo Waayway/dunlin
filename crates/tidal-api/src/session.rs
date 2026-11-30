@@ -80,7 +80,7 @@ impl TidalSession {
         client
             .refresh_user_info()
             .await
-            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+            .map_err(|err| TidalApiError::Client(crate::error::error_chain(&err)))?;
         self.handle.replace(client);
         Ok(())
     }
@@ -105,7 +105,7 @@ impl TidalSession {
         let mut client = tidlers::TidalClient::new(&tidlers::auth::TidalAuth::with_pkce());
         let url = client
             .initiate_pkce_login()
-            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+            .map_err(|err| TidalApiError::Client(crate::error::error_chain(&err)))?;
         self.handle.replace(client);
         self.browser.open(&url)?;
         self.apply(LoginEvent::BrowserLoginStarted { url });
@@ -117,7 +117,7 @@ impl TidalSession {
         let link = client
             .get_oauth_link()
             .await
-            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+            .map_err(|err| TidalApiError::Client(crate::error::error_chain(&err)))?;
         let link_url = with_scheme(&link.verification_uri_complete);
         // Best effort: the link is also shown on screen, so a failed launch is not fatal.
         let _ = self.browser.open(&link_url);
@@ -213,7 +213,7 @@ impl TidalSession {
         let json = String::from_utf8(blob)
             .map_err(|_| TidalApiError::Client("saved session was not valid UTF-8".to_string()))?;
         let restored = tidlers::TidalClient::from_json(&json)
-            .map_err(|err| TidalApiError::Client(err.to_string()))?;
+            .map_err(|err| TidalApiError::Client(crate::error::error_chain(&err)))?;
         let has_token = restored.session.auth.access_token.is_some();
         let user = restored.user_info.clone();
         self.handle.replace(restored);
