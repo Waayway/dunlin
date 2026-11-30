@@ -7,6 +7,9 @@ import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.fake.FakeBackend
 import com.vanwaaij.dunlin.backend.rust.RustBackend
+import com.vanwaaij.dunlin.car.CarLog
+import com.vanwaaij.dunlin.car.LogcatCarLog
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -29,10 +32,16 @@ import kotlinx.coroutines.launch
 class AppContainer private constructor(
     val backend: Backend,
     val settings: SettingsStore,
+    /** The resume store, recorder, policy and browse tree; see [CarDeps]. */
+    val car: CarDeps,
     private val scope: CoroutineScope,
 ) {
 
     init {
+        // Start writing the resume state down immediately: the owner's complaint is that
+        // his player forgets what was playing, and the fix is only as good as the moment
+        // recording starts.
+        car.recorder.start()
         // The fake player needs something to drive its position. A real backend ticks
         // itself, so this is the one place that knows the backend is simulated.
         val fake = backend as? FakeBackend
@@ -69,15 +78,32 @@ class AppContainer private constructor(
                 "rust" -> RustBackend()
                 else -> FakeBackend(allowAiTracks = settings.current.allowAiTracks)
             }
+            val scope = CoroutineScope(SupervisorJob())
             return AppContainer(
                 backend = backend,
                 settings = settings,
-                scope = CoroutineScope(SupervisorJob()),
+                car = CarDeps.build(
+                    backend = backend,
+                    settings = settings,
+                    filesDir = application.filesDir,
+                    scope = scope,
+                    log = LogcatCarLog(),
+                ),
+                scope = scope,
             )
         }
 
         /** For tests and `@Preview`: a container over an explicit backend. */
-        fun forTesting(backend: Backend, settings: SettingsStore, scope: CoroutineScope): AppContainer =
-            AppContainer(backend, settings, scope)
+        fun forTesting(
+            backend: Backend,
+            settings: SettingsStore,
+            scope: CoroutineScope,
+            filesDir: File,
+        ): AppContainer = AppContainer(
+            backend = backend,
+            settings = settings,
+            car = CarDeps.build(backend, settings, filesDir, scope, CarLog.None),
+            scope = scope,
+        )
     }
 }

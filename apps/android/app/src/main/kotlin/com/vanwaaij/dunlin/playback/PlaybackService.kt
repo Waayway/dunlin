@@ -1,27 +1,185 @@
 package com.vanwaaij.dunlin.playback
 
-import android.app.Service
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
-import android.os.IBinder
+import android.content.IntentFilter
+import android.media.AudioManager
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import com.vanwaaij.dunlin.MainActivity
+import com.vanwaaij.dunlin.car.CarLog
+import com.vanwaaij.dunlin.di.AppContainer
+import com.vanwaaij.dunlin.resume.ResumeLogEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
- * Placeholder media service. It exists so the manifest entry, the foreground service type
- * `mediaPlayback` and the lock-screen/Bluetooth hooks are already in place; it plays NO
- * audio in phase 9a.
+ * The media session. It is a `MediaLibraryService` and not a plain `MediaSessionService`
+ * because two of the things the owner wants need a browsable library: Android Auto's
+ * browse tree, and the system's media-resumption notification (which Media3 only offers
+ * for a `MediaLibraryService`).
  *
- * Phase 8/9b replaces this with a real `androidx.media3.session.MediaSessionService`:
- * `onCreate` builds a `MediaSession` over a `Player` implementation that forwards to the
- * shared Rust engine (`dunlin-ffi`), so the notification, Bluetooth transport and Android
- * Auto metadata come from the same player state the Compose UI shows. It is written as a
- * plain [Service] here on purpose: subclassing `MediaSessionService` without a player
- * crashes on first bind, and a crashing service is worse than an empty one.
+ * What happens when a drive starts, in order:
+ *
+ * 1. Android Auto asks the last-used media app to resume. If this process is gone, the
+ *    request arrives as a media button through `androidx.media3.session.MediaButtonReceiver`
+ *    (declared in the manifest) or as a controller connection, and the service is started.
+ * 2. [onCreate] builds [DunlinPlayer] over the existing `Backend` and immediately restores
+ *    the stored session **paused**, so the car shows the last track with a play button and
+ *    never an empty session.
+ * 3. Android Auto sends `play`. With nothing loaded in the backend, that is "resume the
+ *    last content": [DunlinPlayer] routes it to the resume path, which asks
+ *    `ResumePolicy` and then loads the stored queue at the stored position.
+ * 4. Media3's resumption path (`onPlaybackResumption` in [DunlinSessionCallback]) covers
+ *    the system UI and Bluetooth button variants of the same request.
+ *
+ * The app never starts playback on its own: there is no `CarConnection` watcher and no
+ * connection broadcast receiver here, on purpose
+ * (developer.android.com/training/cars/media/enable-playback).
  */
-class PlaybackService : Service() {
-    override fun onBind(intent: Intent?): IBinder? = null
+@UnstableApi
+class PlaybackService : MediaLibraryService() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var session: MediaLibrarySession? = null
+    private var player: DunlinPlayer? = null
+    private var environment: AndroidPlaybackEnvironment? = null
+    private var androidAutoConnected = false
+    private var volumeBeforeDuck: Float? = null
+    private lateinit var log: CarLog
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            val pause = NoisyPolicy.shouldPause(
+                androidAutoConnected = androidAutoConnected,
+                outputIsAutomotiveBus = environment?.outputIsAutomotiveBus() == true,
+            )
+            log.log("becoming noisy: ${if (pause) "pausing" else "car output, keeping playing"}")
+            if (pause) player?.pause()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val container = AppContainer.from(application)
+        val car = container.car
+        log = car.log
+
+        val dunlinPlayer = DunlinPlayer(
+            backend = container.backend,
+            scope = scope,
+            onResumeRequest = {
+                car.controller.resume(requestedBy = session?.controllerForCurrentRequest?.packageName ?: SELF)
+            },
+            onRelease = { car.recorder.flush("player released") },
+            log = log,
+        )
+        player = dunlinPlayer
+        dunlinPlayer.start()
+
+        environment = AndroidPlaybackEnvironment(
+            context = this,
+            log = log,
+            isPlaying = { dunlinPlayer.isPlaying },
+            onPause = { dunlinPlayer.pause() },
+            onResume = { dunlinPlayer.play() },
+            onDuck = { ducking -> duck(dunlinPlayer, ducking) },
+        ).also { car.environment.current = it }
+
+        val callback = DunlinSessionCallback(
+            browseTree = car.browseTree,
+            resume = car.controller,
+            scope = scope,
+            onRestorePaused = { stored -> dunlinPlayer.restore(stored) },
+            onNothingToResume = { ResumeNotification.showNothingToResume(this, log) },
+            onAndroidAutoConnected = { connected -> androidAutoConnected = connected },
+            log = log,
+        )
+
+        session = MediaLibrarySession.Builder(this, dunlinPlayer, callback)
+            .setSessionActivity(sessionActivity())
+            .build()
+
+        // The session starts out showing the stored queue, paused. Reading the store is a
+        // file read on the IO dispatcher; the player shows IDLE for those few milliseconds.
+        scope.launch {
+            car.resumeLog.load()
+            dunlinPlayer.restore(car.store.read())
+        }
+
+        registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Nothing to do until there is a player. Do not promote to foreground: Android
-        // kills a foreground service that posts no media notification.
-        return START_NOT_STICKY
+        val result = super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_TEST_RESUME) {
+            // Settings > Android Auto and car > "Test resume now": the same code path a
+            // real resume request takes, minus Android Auto.
+            val car = AppContainer.from(application).car
+            scope.launch { car.controller.resume(requestedBy = ResumeLogEntry.SELF) }
+        }
+        return result
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        AppContainer.from(application).car.recorder.flush("app swiped away")
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        val car = AppContainer.from(application).car
+        car.recorder.flush("service destroyed")
+        car.environment.current = PlaybackEnvironment.Permissive
+        unregisterReceiver(noisyReceiver)
+        environment?.abandonAudioFocus()
+        session?.release()
+        session = null
+        player?.release()
+        player = null
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun duck(player: DunlinPlayer, ducking: Boolean) {
+        if (ducking) {
+            if (volumeBeforeDuck == null) volumeBeforeDuck = player.volume
+            player.volume = (volumeBeforeDuck ?: player.volume) * FocusPolicy.DUCK_FACTOR
+        } else {
+            volumeBeforeDuck?.let { player.volume = it }
+            volumeBeforeDuck = null
+        }
+    }
+
+    private fun sessionActivity(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    companion object {
+        private const val SELF = ResumeLogEntry.SELF
+        private const val ACTION_TEST_RESUME = "com.vanwaaij.dunlin.action.TEST_RESUME"
+
+        /**
+         * Runs the resume path from the app. It goes through the service on purpose: that
+         * is what makes the button test the real thing — the service starting, the session
+         * restoring, the notification appearing — and not just the policy.
+         */
+        fun testResume(context: Context) {
+            context.startService(
+                Intent(context, PlaybackService::class.java).setAction(ACTION_TEST_RESUME),
+            )
+        }
     }
 }
