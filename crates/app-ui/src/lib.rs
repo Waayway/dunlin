@@ -22,6 +22,7 @@ pub mod queue_action;
 mod queue_persist;
 mod settings_action;
 mod settings_watch;
+mod sleep_state;
 pub mod theme;
 mod volume_action;
 mod window_title;

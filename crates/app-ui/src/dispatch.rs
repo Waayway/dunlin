@@ -21,6 +21,12 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let intent = player_bar_state::reduce(&self.services.player.state(), action);
+        // A play the user asked for themselves rescues a sleep timer that is already
+        // fading out (`sleep_state.rs`). Checked on the *intent*, so the fade's own
+        // `SetVolume` dispatches below cannot cancel the fade that produced them.
+        if intent == PlayerIntent::Play {
+            self.sleep_timer_manual_play(cx);
+        }
         let player = self.services.player.clone();
         let step: BoxFuture<'static, ()> = Box::pin(async move {
             let _ = match intent {

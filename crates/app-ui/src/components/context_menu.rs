@@ -4,12 +4,12 @@ use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::component::notification::Notification;
 use gpui::{
     AnyElement, ClipboardItem, Context, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels,
-    Point, SharedString, Styled, Window, anchored, deferred, div, prelude::*, px,
+    Point, SharedString, Styled, Window, div, prelude::*, px,
 };
 
 use crate::app::AppShell;
 use crate::components::badges::ai_badge;
-use crate::components::menu_placement;
+use crate::components::popup_layer::popup_layer;
 use crate::components::tooltip::simple_tooltip;
 use crate::loadable::Loadable;
 use crate::menu_state::{self, MenuAction, MenuTarget};
@@ -18,9 +18,6 @@ use crate::theme::Theme;
 
 /// Width of the popup, wide enough for "Remove favorite" and a playlist name.
 const MENU_WIDTH: Pixels = px(240.0);
-
-/// Kept clear between the menu and every window edge — the brief's 8px.
-const MENU_MARGIN: Pixels = px(8.0);
 
 /// An open context menu: the kit's own `PopupMenu` (built once, by `open_menu`, so its
 /// submenu stays open across a re-render) and where it was clicked open.
@@ -118,12 +115,9 @@ impl AppShell {
             .child("⋯")
     }
 
-    /// Positions the open menu's `PopupMenu` (its own content, rows and submenu are the
-    /// kit's) and renders it last in the shell, above the page, with a transparent
-    /// full-window backdrop that closes it on any outside click. Which corner of the
-    /// menu lands on the cursor is `menu_placement::menu_corner`'s call, so a menu
-    /// opened near the bottom edge (every one the player bar opens) grows upwards
-    /// instead of being slid back over the cursor.
+    /// Renders the open menu's `PopupMenu` (its own content, rows and submenu are the
+    /// kit's) last in the shell through the shared `popup_layer`, which does the
+    /// positioning and the close-on-outside-click backdrop.
     pub(crate) fn render_context_menu(
         &mut self,
         window: &Window,
@@ -131,35 +125,15 @@ impl AppShell {
     ) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let (popup, anchor) = (menu.popup.clone(), menu.position);
-        let corner = menu_placement::menu_corner(anchor, window.viewport_size());
-
-        Some(
-            div()
-                .id("context-menu-backdrop")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _event, _window, cx| this.close_menu(cx)),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _event, _window, cx| this.close_menu(cx)),
-                )
-                .child(
-                    deferred(
-                        anchored()
-                            .position(anchor)
-                            .anchor(corner)
-                            .snap_to_window_with_margin(MENU_MARGIN)
-                            .child(div().w(MENU_WIDTH).child(popup)),
-                    )
-                    .with_priority(1),
-                )
-                .into_any_element(),
-        )
+        Some(popup_layer(
+            "context-menu-backdrop",
+            MENU_WIDTH,
+            anchor,
+            popup,
+            |shell, cx| shell.close_menu(cx),
+            window,
+            cx,
+        ))
     }
 
     /// Shows "Added to queue" as a transient toast — the kit's own `Notification`
