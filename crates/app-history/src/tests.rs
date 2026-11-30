@@ -525,3 +525,45 @@ fn wait_for_rows(history: &SqliteHistory, wanted: usize, within: Duration) -> bo
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+/// The dir-taking constructor: Android hands over `filesDir` and gets the same database
+/// name the desktop uses, in the directory it asked for and nowhere else. A fresh
+/// `TempDir` per test, so a parallel run cannot open the same file twice.
+#[test]
+fn in_dir_puts_the_database_in_the_directory_it_was_given() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let history = SqliteHistory::in_dir(dir.path()).expect("the history opens");
+    history
+        .record_now(&play("track-1", "a1", 1_700_000_000))
+        .expect("a row is written");
+    let file = dir.path().join("history.sqlite3");
+    assert!(file.is_file(), "no history.sqlite3 in the given directory");
+    // Reopened from the same path: the row survived, so this really is one file on disk
+    // and not an in-memory database with a tidy name.
+    drop(history);
+    let reopened = SqliteHistory::in_dir(dir.path()).expect("the history reopens");
+    assert_eq!(recent(&reopened, "", 10, 0).len(), 1);
+}
+
+#[test]
+fn two_directories_hold_two_independent_histories() {
+    let one = tempfile::tempdir().expect("a temp dir");
+    let two = tempfile::tempdir().expect("a temp dir");
+    let first = SqliteHistory::in_dir(one.path()).expect("the first opens");
+    let second = SqliteHistory::in_dir(two.path()).expect("the second opens");
+    first
+        .record_now(&play("track-1", "a1", 1_700_000_000))
+        .expect("a row is written");
+    assert_eq!(recent(&first, "", 10, 0).len(), 1);
+    assert_eq!(recent(&second, "", 10, 0).len(), 0);
+}
+
+/// A missing parent is created (`open` does the `create_dir_all`), because on a phone the
+/// directory handed over is real but a sub-directory of it may not be yet.
+#[test]
+fn in_dir_creates_a_directory_that_does_not_exist_yet() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let nested = dir.path().join("data").join("dunlin");
+    SqliteHistory::in_dir(&nested).expect("the history opens");
+    assert!(nested.join("history.sqlite3").is_file());
+}
