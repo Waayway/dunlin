@@ -11,6 +11,10 @@ pub(crate) struct EqEditorState {
     /// move event's Shift key, so letting go of Shift mid-drag switches back
     /// immediately instead of waiting for a new drag to start.
     pub(crate) drag: Option<usize>,
+    /// Whether the pointer is currently over a handle or close enough to the curve to
+    /// grab it, updated on every mouse move over the graph — purely for the cursor
+    /// (grab vs. the graph's own crosshair); dragging itself reads `drag`, not this.
+    pub(crate) hover_grabbable: bool,
 }
 
 impl EqEditorState {
@@ -36,13 +40,14 @@ mod tests {
         let editor = EqEditorState::default();
         assert_eq!(editor.selected, 0);
         assert_eq!(editor.drag, None);
+        assert!(!editor.hover_grabbable);
     }
 
     #[test]
     fn clamping_pulls_a_stale_selection_back_to_the_last_point() {
         let mut editor = EqEditorState {
             selected: 5,
-            drag: None,
+            ..Default::default()
         };
         editor.clamp_selection(3);
         assert_eq!(editor.selected, 2);
@@ -54,7 +59,7 @@ mod tests {
     fn clamping_leaves_an_in_range_selection_alone() {
         let mut editor = EqEditorState {
             selected: 1,
-            drag: None,
+            ..Default::default()
         };
         editor.clamp_selection(3);
         assert_eq!(editor.selected, 1);

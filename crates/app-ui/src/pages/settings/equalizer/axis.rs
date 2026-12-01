@@ -2,7 +2,7 @@
 //! fractions of the canvas, independent of gpui so they are trivial to unit test.
 //! `graph.rs` is the only module that turns a fraction into a pixel.
 
-use app_core::EqPoint;
+use app_core::{EqPoint, GRAPH_SAMPLE_RATE, ParametricEq, response_db};
 
 /// Where `hz` falls on the x axis, as a fraction of the canvas width: 0.0 at
 /// [`EqPoint::MIN_FREQUENCY_HZ`], 1.0 at [`EqPoint::MAX_FREQUENCY_HZ`], logarithmic in
@@ -72,6 +72,35 @@ pub(super) fn fraction_to_gain_slider(fraction: f32) -> f32 {
         return 0.0;
     }
     EqPoint::MIN_GAIN_DB + fraction * (EqPoint::MAX_GAIN_DB - EqPoint::MIN_GAIN_DB)
+}
+
+/// Where the drawn curve sits on the y axis at x fraction `x` — the same sampling
+/// `graph.rs`'s own `paint_curve` draws from, reused here so curve-grab's "is the
+/// pointer near the curve" tests against exactly the curve that is visibly on screen.
+pub(super) fn curve_y_fraction(points: &ParametricEq, preamp_db: f32, x: f32) -> f32 {
+    let hz = fraction_to_hz(x);
+    let db = response_db(points, preamp_db, hz, GRAPH_SAMPLE_RATE) as f32;
+    db_to_fraction(db)
+}
+
+/// Whether a point at y fraction `at_y` counts as "on" a curve whose own y there is
+/// `curve_y`, within `max_distance` — curve-grab's vertical tolerance, and the same
+/// test a hover cursor asks to decide whether to show as grabbable.
+pub(super) fn near_curve(at_y: f32, curve_y: f32, max_distance: f32) -> bool {
+    (at_y - curve_y).abs() <= max_distance
+}
+
+/// The index of the point in `x_fractions` whose x is nearest `at_x` — curve-grab's
+/// "which point does this x belong to". Always `Some` for a non-empty list: unlike
+/// [`nearest`], an x already known to be on the curve is never "too far" from every
+/// point, since the curve exists everywhere.
+pub(super) fn nearest_by_x(x_fractions: &[f32], at_x: f32) -> Option<usize> {
+    x_fractions
+        .iter()
+        .enumerate()
+        .map(|(index, &x)| (index, (x - at_x).abs()))
+        .min_by(|a, b| a.1.partial_cmp(&b.1).expect("a distance is never NaN"))
+        .map(|(index, _)| index)
 }
 
 /// A peaking band's -3 dB bandwidth in octaves, for a given Q — the standard
@@ -199,6 +228,33 @@ mod tests {
         let positions = [(0.1, 0.5)];
         assert_eq!(nearest(&positions, (0.9, 0.5), 0.2), None);
         assert_eq!(nearest(&[], (0.5, 0.5), 10.0), None);
+    }
+
+    #[test]
+    fn curve_y_fraction_matches_a_peaks_own_centre_gain() {
+        use app_core::BandKind;
+        let eq = ParametricEq::new([EqPoint::new(BandKind::Peak, 1_000.0, 6.0, 1.41, true)]);
+        let x = hz_to_fraction(1_000.0);
+        let y = curve_y_fraction(&eq, 0.0, x);
+        // +6 dB is above the 0 dB centre, so its y fraction is less than one half.
+        assert!(y < db_to_fraction(0.0), "y={y}");
+        assert!((y - db_to_fraction(6.0)).abs() < 0.01, "y={y}");
+    }
+
+    #[test]
+    fn near_curve_is_true_only_within_the_given_distance() {
+        assert!(near_curve(0.5, 0.5, 0.05));
+        assert!(near_curve(0.52, 0.5, 0.05));
+        assert!(!near_curve(0.6, 0.5, 0.05));
+    }
+
+    #[test]
+    fn nearest_by_x_picks_the_closest_point_and_is_never_none_when_non_empty() {
+        let xs = [0.1, 0.5, 0.9];
+        assert_eq!(nearest_by_x(&xs, 0.45), Some(1));
+        assert_eq!(nearest_by_x(&xs, 0.0), Some(0));
+        assert_eq!(nearest_by_x(&xs, 1.0), Some(2));
+        assert_eq!(nearest_by_x(&[], 0.5), None);
     }
 
     #[test]

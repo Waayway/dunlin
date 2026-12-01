@@ -108,6 +108,10 @@ pub struct Theme {
     pub eq_field_value_width: Pixels,
     /// The width of each of the point panel's frequency/gain/Q sliders.
     pub eq_field_slider_width: Pixels,
+    /// A handle's point number, one or two digits ("1", "11"). The two-digit font is
+    /// smaller so 11/12 still fit inside the same circle a single digit does.
+    pub eq_handle_font_size: Pixels,
+    pub eq_handle_font_size_small: Pixels,
     /// A colour per point, cycled by index — enough distinct hues that two adjacent
     /// points are never confused, cycling back round past 8.
     pub eq_point_colors: [Rgba; 8],
@@ -205,6 +209,8 @@ impl Theme {
             eq_handle_size_selected: px(18.0),
             eq_field_value_width: px(72.0),
             eq_field_slider_width: px(200.0),
+            eq_handle_font_size: px(11.0),
+            eq_handle_font_size_small: px(9.0),
             eq_point_colors: [
                 rgb(0x3ba7e0),
                 rgb(0xe0953b),
@@ -286,6 +292,8 @@ impl Theme {
             eq_handle_size_selected: px(18.0),
             eq_field_value_width: px(72.0),
             eq_field_slider_width: px(200.0),
+            eq_handle_font_size: px(11.0),
+            eq_handle_font_size_small: px(9.0),
             eq_point_colors: [
                 rgb(0x0f6fa3),
                 rgb(0xb5650a),
