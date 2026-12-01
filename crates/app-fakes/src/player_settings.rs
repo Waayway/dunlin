@@ -159,7 +159,7 @@ mod tests {
             .set_loudness_leveling(true, LoudnessTarget::new(-18))
             .unwrap();
         let equalizer = EqualizerSettings::flat().with_preset(app_core::EqPreset::Rock);
-        settings.set_equalizer(equalizer).unwrap();
+        settings.set_equalizer(equalizer.clone()).unwrap();
 
         assert_eq!(
             settings.applied(),
