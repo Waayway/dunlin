@@ -31,7 +31,7 @@ impl Default for AppliedSettings {
             replay_gain: (ReplayGainMode::default(), 0.0),
             crossfade: CrossfadeSecs::OFF,
             loudness_leveling: (false, LoudnessTarget::DEFAULT),
-            equalizer: EqualizerSettings::FLAT,
+            equalizer: EqualizerSettings::flat(),
         }
     }
 }
@@ -158,7 +158,7 @@ mod tests {
         settings
             .set_loudness_leveling(true, LoudnessTarget::new(-18))
             .unwrap();
-        let equalizer = EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Rock);
+        let equalizer = EqualizerSettings::flat().with_preset(app_core::EqPreset::Rock);
         settings.set_equalizer(equalizer).unwrap();
 
         assert_eq!(

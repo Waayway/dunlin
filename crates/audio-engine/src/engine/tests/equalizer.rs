@@ -77,12 +77,31 @@ fn play_to_sink(
     gain: TrackGain,
     curve: Option<EqCurve>,
 ) -> Vec<f32> {
+    play_to_sink_with_preamp(fixture, volume, gain, curve, 0.0)
+}
+
+/// As [`play_to_sink`], with an explicit pre-amp. `None` for the curve still means no
+/// `SetEqualizer` at all — a 0 dB pre-amp with no curve is the same no-op, so the two
+/// only diverge once `preamp_db` is not 0.
+fn play_to_sink_with_preamp(
+    fixture: &Fixture,
+    volume: f32,
+    gain: TrackGain,
+    curve: Option<EqCurve>,
+    preamp_db: f32,
+) -> Vec<f32> {
     let sink = CapturingSink::default();
     let shared = sink.shared();
     let (engine, events) = Engine::new(move |_| Box::new(sink.clone()));
     send(&engine, Command::SetVolume(volume));
-    if let Some(curve) = curve {
-        send(&engine, Command::SetEqualizer(curve));
+    if curve.is_some() || preamp_db != 0.0 {
+        send(
+            &engine,
+            Command::SetEqualizer {
+                curve: curve.unwrap_or_else(EqCurve::flat),
+                preamp_db,
+            },
+        );
     }
     send(
         &engine,
@@ -146,6 +165,31 @@ fn a_flat_curve_writes_the_same_bits_as_no_equalizer_at_all() {
     );
 }
 
+/// The pre-amp has to reach the sink even with a flat curve — it is not one of the
+/// bands, so "no band moved" must not also mean "the pre-amp was ignored".
+#[test]
+fn a_preamp_reaches_the_sink_even_with_a_flat_curve() {
+    let fixture = Fixture::new("preamp-with-flat-curve", 0.5);
+    let flat = rms(settled(&play_to_sink(
+        &fixture,
+        0.8,
+        TrackGain::default(),
+        None,
+    )));
+    let turned_down = rms(settled(&play_to_sink_with_preamp(
+        &fixture,
+        0.8,
+        TrackGain::default(),
+        Some(EqCurve::flat()),
+        -6.0,
+    )));
+    assert!(
+        (db(turned_down / flat) + 6.0).abs() < 0.3,
+        "a -6 dB pre-amp with no bands should turn the signal down 6 dB, measured {} dB",
+        db(turned_down / flat)
+    );
+}
+
 /// The gain staging: decoded -> ReplayGain/leveling -> equalizer -> volume.
 ///
 /// Each stage has to apply exactly once. The risk the equalizer introduces is that the
@@ -186,7 +230,7 @@ fn normalisation_the_equalizer_and_the_volume_each_apply_exactly_once() {
         gain,
         Some(curve.clone()),
     )));
-    let stage = crate::equalizer::Equalizer::new(&curve, RATE, 1);
+    let stage = crate::equalizer::Equalizer::new(&curve, RATE, 1, 0.0);
     let expected = input * tag * volume * 10f64.powf((12.0 + stage.headroom_db()) / 20.0);
     let off = db(boosted / expected);
     assert!(
@@ -228,7 +272,13 @@ fn a_gapless_boundary_keeps_the_same_equalizer() {
     let shared = sink.shared();
     let (engine, events) = Engine::new(move |_| Box::new(sink.clone()));
     send(&engine, Command::SetVolume(1.0));
-    send(&engine, Command::SetEqualizer(one_band(5, 12.0)));
+    send(
+        &engine,
+        Command::SetEqualizer {
+            curve: one_band(5, 12.0),
+            preamp_db: 0.0,
+        },
+    );
     send(
         &engine,
         Command::Load {

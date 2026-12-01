@@ -45,12 +45,16 @@ pub enum Command {
     /// (see [`EngineEvent::LoudnessMeasured`](super::EngineEvent)), since there is no
     /// point measuring for a feature that is switched off.
     SetLoudness(LevelingSettings),
-    /// The ten-band equalizer's curve. Unlike the two above it applies **immediately**,
-    /// in the middle of a track: it is a stage on the output rather than a per-track
-    /// multiplier, so dragging a band is audible while it is dragged. A flat curve
-    /// (`EqCurve::is_flat`) switches the stage off entirely, which is what makes Flat
-    /// bit-identical to the engine before the equalizer existed.
-    SetEqualizer(EqCurve),
+    /// The parametric equalizer's curve, plus the pre-amp applied before it. Unlike the
+    /// two above it applies **immediately**, in the middle of a track: it is a stage on
+    /// the output rather than a per-track multiplier, so dragging a point is audible
+    /// while it is dragged. A flat curve (`EqCurve::is_flat`) and a zero pre-amp switch
+    /// the stage off entirely, which is what makes Flat bit-identical to the engine
+    /// before the equalizer existed.
+    SetEqualizer {
+        curve: EqCurve,
+        preamp_db: f32,
+    },
     /// Applies at the next `Load`, which is where the sink is opened.
     SetOutputRatePolicy(OutputRatePolicy),
     /// How long a `QueueNext`-ed track should overlap the one playing, clamped to 12

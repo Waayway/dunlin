@@ -34,10 +34,11 @@ where
             // to the lazy build on the next buffer, where the rate and channel count the
             // samples actually arrive at are known — the same lazy build the loudness
             // meter uses.
-            Command::SetEqualizer(curve) => {
+            Command::SetEqualizer { curve, preamp_db } => {
                 self.eq_curve = curve;
+                self.eq_preamp_db = preamp_db;
                 if let Some(stage) = self.equalizer.as_mut() {
-                    stage.retune(&self.eq_curve);
+                    stage.retune(&self.eq_curve, self.eq_preamp_db);
                 }
             }
             Command::SetOutputRatePolicy(policy) => self.policy = policy,

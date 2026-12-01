@@ -63,11 +63,15 @@ struct Worker<F> {
     /// The live loudness-leveling tuning, changed by `Command::SetLoudness`.
     leveling: LevelingSettings,
     /// The live equalizer curve, changed by `Command::SetEqualizer`. Flat by default,
-    /// which is a bypass rather than a stage applying ten 0 dB bands.
+    /// which is a bypass rather than a stage applying 0 dB bands.
     eq_curve: EqCurve,
+    /// The pre-amp applied before the curve's bands, changed alongside `eq_curve` by
+    /// the same command. 0 dB by default.
+    eq_preamp_db: f32,
     /// The filters that curve was turned into, built on the first buffer that reaches the
     /// sink (which is where the output rate and channel count are known) and rebuilt when
-    /// the curve or the format changes. `None` while the curve is flat.
+    /// the curve or the format changes. `None` while the curve is flat and the pre-amp
+    /// is 0 dB.
     equalizer: Option<Equalizer>,
     /// Whether the track being decoded is being measured as it plays.
     measure: bool,
@@ -129,6 +133,7 @@ pub(super) fn run<F>(
         replaygain: crate::replaygain::ReplayGainSettings::default(),
         leveling: LevelingSettings::default(),
         eq_curve: EqCurve::flat(),
+        eq_preamp_db: 0.0,
         equalizer: None,
         measure: false,
         meter: None,
@@ -452,12 +457,12 @@ where
             }
             extra_scale = 1.0;
         }
-        if !self.eq_curve.is_flat() {
+        if !self.eq_curve.is_flat() || self.eq_preamp_db != 0.0 {
             // The ramp below folds `extra_scale` in for free, but only *after* the
             // equalizer would have run — so with a curve to apply, normalisation is
             // applied here instead and the ramp is left with the volume alone. With a
-            // flat curve none of this happens and the samples take exactly the path they
-            // took before the equalizer existed, bit for bit.
+            // flat curve and no pre-amp none of this happens and the samples take
+            // exactly the path they took before the equalizer existed, bit for bit.
             if extra_scale != 1.0 {
                 for sample in buffer.samples.iter_mut() {
                     *sample *= extra_scale;
@@ -481,8 +486,8 @@ where
     /// needs them and rebuilding them when the rate or the channel count changes (the
     /// coefficients are derived from the rate, and there is one filter chain per channel).
     ///
-    /// Only called with a curve that is not flat; a flat curve never gets this far, which
-    /// is what keeps the bypass free.
+    /// Only called with a curve that is not flat or a pre-amp that is not 0 dB; a flat,
+    /// preamp-less curve never gets this far, which is what keeps the bypass free.
     fn equalize(&mut self, buffer: &mut crate::decoder::AudioBuffer) {
         let fits = self
             .equalizer
@@ -493,6 +498,7 @@ where
                 &self.eq_curve,
                 buffer.sample_rate,
                 buffer.channels,
+                self.eq_preamp_db,
             ));
         }
         if let Some(stage) = self.equalizer.as_mut() {
