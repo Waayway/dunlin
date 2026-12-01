@@ -429,6 +429,64 @@ you have:
 next to the desktop shot. Anything that reads as too big, too small or the wrong colour is
 a number in `ui/theme/`, not a rewrite — say which screen and what looked wrong.
 
+## When a like is refused (phase 9k)
+
+Liking a song on the phone used to fail **silently**: `Backend.setFavorite` answers with a
+`BackendResult`, and every caller threw it away, so a refusal showed nothing and the heart
+reverted on the next page load. The desktop had the same bug and phase 6k fixed it there;
+this is the same fix, one layer up.
+
+**What you now see when TIDAL refuses a like.** The heart fills the instant you tap it, and
+if the write is refused it goes back to what it was and a snackbar says so, at the bottom
+of the screen, with a **Retry** button:
+
+```
+Couldn't like "Low Tide": HTTP 403 Forbidden: {"status":403,"userMessage":"Not allowed"}
+```
+
+The sentence is always `Couldn't <like|unlike> "<title>": <reason>`, where the reason is the
+core's own message — the HTTP status and the first 120 characters of TIDAL's answer, with
+the URL deliberately left out of it (it carries your user id and a query string). The same
+message twice within three seconds shows one card, so a flaky connection and a sweep down a
+list cannot bury the screen.
+
+**What you see when the favourites themselves will not load.** The hearts are drawn from
+one list that is fetched once per session. If that fetch fails it is retried twice (0.4 s,
+then 1.2 s) and then says so once, with a Retry:
+
+```
+Couldn't load your favourites: HTTP 503 Service Unavailable: busy
+```
+
+Until it succeeds **every heart is a dim outline**, not a hollow one — the app does not know
+whether you have liked those tracks and no longer pretends it does. A dim heart is still
+tappable, and a tap during the load is sent, not dropped.
+
+**Exactly what to send back**, for a like that does not work:
+
+1. The **snackbar text**, in full. It names the track, the HTTP status and TIDAL's own words.
+2. The log, which carries the untruncated cause:
+
+   ```sh
+   adb logcat -s DunlinAction DunlinCore
+   ```
+
+   `DunlinAction` has one `… refused (track <id>): <cause>` line per attempt — including the
+   attempts whose card was de-duplicated away — and `DunlinCore` has what the core saw.
+   Neither contains a token, a URL query string or any id but the track id, so both can be
+   pasted as they are.
+3. Whether the heart **flipped and flipped back** (TIDAL refused the write), **never filled
+   at all** (the tap did not reach the app) or **stayed filled with no snackbar** (TIDAL
+   accepted it — then the heart is right and it is the favourites *list* to look at next).
+
+A dim outline on every heart plus `Couldn't load your favourites: …` means the list fetch is
+what is failing, not the like; the message carries the status.
+
+The same handler covers every other action that can be refused — play, pause, skip, seek,
+shuffle, repeat, volume, the sleep timer, add to queue, remove from queue, and the
+"Allow AI-generated tracks" switch. Add-to-queue and remove-from-queue get **no** Retry
+button on purpose: a second add would append the tracks twice.
+
 ## Owner test stages
 
 Seven stages, in this order. Each one says what to look at and what to send back; a stage that fails makes
