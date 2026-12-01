@@ -18,8 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
@@ -33,6 +31,8 @@ import com.vanwaaij.dunlin.images.CoverSize
 import com.vanwaaij.dunlin.images.ImageCounters
 import com.vanwaaij.dunlin.ui.LocalCoverLoader
 import com.vanwaaij.dunlin.ui.theme.Dimens
+import com.vanwaaij.dunlin.ui.theme.coverGradient
+import com.vanwaaij.dunlin.ui.theme.coverInitial
 
 /**
  * Cover art: the real image when there is one, the gradient-and-initial placeholder
@@ -44,10 +44,11 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
  * (`Motion.CROSSFADE_MS`). A failure, an empty URL and a URL the allow-list refuses all
  * leave the placeholder exactly where it was, so a list never reflows.
  *
- * The tint is derived from [id], so the same album always looks the same and a list stays
- * readable while the art is still arriving. Both the hash and the gradient are remembered:
- * this appears in every row and every card, and walking the id and allocating a `Brush` on
- * every composition of every one of them was measurable.
+ * The placeholder gradient is the desktop's own, hashed from [id]
+ * (`ui/theme/CoverGradient.kt`), so the same album looks the same here as it does there and
+ * a list stays readable while the art is still arriving. It is remembered: this appears in
+ * every row and every card, and walking the id and allocating a `Brush` on every
+ * composition of every one of them was measurable.
  *
  * [url] is a `String?`, which is what keeps the rows that take it skippable; [size] says
  * which CDN variant to ask for and [kind] which set of variants exists
@@ -65,11 +66,7 @@ fun CoverArt(
     size: CoverSize = CoverSize.Row,
     kind: CoverKind = CoverKind.Standard,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val base = scheme.surfaceContainerHighest
-    val brush = remember(id, base, scheme.primary) {
-        Brush.linearGradient(listOf(tintFor(id, base, scheme.primary), base))
-    }
+    val brush = remember(id) { coverGradient(id) }
     val initial = remember(title) { CoverModels.initialOf(title) }
     val loader = LocalCoverLoader.current
     val model = remember(url, initial, size, kind) { CoverModels.of(url, initial, size, kind) }
@@ -90,7 +87,7 @@ fun CoverArt(
             Text(
                 text = initial,
                 style = MaterialTheme.typography.titleMedium,
-                color = scheme.onSurfaceVariant,
+                color = coverInitial,
             )
         }
         if (loader != null && model is CoverModel.Load) {
@@ -174,16 +171,5 @@ private fun RowScope.MosaicTile(
         showInitial = false,
         size = CoverSize.Card,
         kind = kind,
-    )
-}
-
-private fun tintFor(id: String, base: Color, accent: Color): Color {
-    val hash = id.fold(7) { acc, c -> acc * 31 + c.code }
-    val mix = ((hash and 0x7fffffff) % 60) / 100f + 0.15f
-    return Color(
-        red = base.red + (accent.red - base.red) * mix,
-        green = base.green + (accent.green - base.green) * mix,
-        blue = base.blue + (accent.blue - base.blue) * mix,
-        alpha = 1f,
     )
 }

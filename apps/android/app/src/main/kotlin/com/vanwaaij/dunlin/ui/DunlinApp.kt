@@ -16,7 +16,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -40,6 +39,7 @@ import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.perf.FrameStatsOverlay
 import com.vanwaaij.dunlin.perf.JankMonitor
 import com.vanwaaij.dunlin.perf.rememberFrameStats
+import com.vanwaaij.dunlin.ui.components.DunlinSnackbarHost
 import com.vanwaaij.dunlin.ui.components.MiniPlayer
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerBar
@@ -173,7 +173,7 @@ private fun SignedInShell(
                 }
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    snackbarHost = { SnackbarHost(snackbar) },
+                    snackbarHost = { DunlinSnackbarHost(snackbar) },
                     topBar = {
                         if (!fullscreen) {
                             TopAppBar(
