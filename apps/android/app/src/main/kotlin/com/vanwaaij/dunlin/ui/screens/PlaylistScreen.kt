@@ -44,7 +44,6 @@ fun PlaylistScreen(
             allowAi = allowAi,
             onPlay = events.onPlayTrack,
             onBlocked = events.onBlockedTrack,
-            onToggleFavorite = events.onToggleFavorite,
             contentPadding = contentPadding,
             header = {
                 DetailHeader(

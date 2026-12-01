@@ -41,7 +41,6 @@ fun SearchRoute(
             onQueryChange = viewModel::onQueryChange,
             onPlayTrack = { player.play(PlaySource.SingleTrack(it.id)) },
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
-            onToggleFavorite = { player.toggleFavorite(it.id, !it.isFavorite) },
             onAlbumClick = { navController.navigate(Routes.album(it)) },
             onArtistClick = { navController.navigate(Routes.artist(it)) },
             onPlaylistClick = { navController.navigate(Routes.playlist(it)) },

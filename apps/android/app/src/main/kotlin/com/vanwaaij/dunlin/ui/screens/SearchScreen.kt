@@ -29,7 +29,6 @@ data class SearchEvents(
     val onQueryChange: (String) -> Unit,
     val onPlayTrack: (Track) -> Unit,
     val onBlockedTrack: (Track) -> Unit,
-    val onToggleFavorite: (Track) -> Unit,
     val onAlbumClick: (String) -> Unit,
     val onArtistClick: (String) -> Unit,
     val onPlaylistClick: (String) -> Unit,
@@ -102,7 +101,6 @@ fun SearchScreen(
                             onClick = {
                                 if (blocked) events.onBlockedTrack(track) else events.onPlayTrack(track)
                             },
-                            onToggleFavorite = { events.onToggleFavorite(track) },
                         )
                     }
                 }

@@ -131,6 +131,11 @@ private fun SignedInShell(
     // de-duplicated and logged under `DunlinAction` (phase 9k).
     ActionFeedbackHost(container.feedback, snackbar)
 
+    // The favourite ids, once per session, as early as there is a session to load them
+    // for: until this lands every heart in the app is drawn as unknown rather than empty.
+    // Idempotent and shared with the container's library probe, so it is one request.
+    LaunchedEffect(container.favorites) { container.favorites.ensureLoaded() }
+
     LaunchedEffect(message) {
         val text = message ?: return@LaunchedEffect
         snackbar.showSnackbar(text)
@@ -164,7 +169,10 @@ private fun SignedInShell(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthClass = WidthClass.of(maxWidth)
-        CompositionLocalProvider(LocalSnackbar provides snackbar) {
+        CompositionLocalProvider(
+            LocalSnackbar provides snackbar,
+            LocalFavorites provides container.favorites,
+        ) {
             // The first play is where the notification permission is asked for, and this is
             // where the app already knows playback started.
             NotificationPermissionGate(settings = container.settings, isPlaying = transport.isPlaying)

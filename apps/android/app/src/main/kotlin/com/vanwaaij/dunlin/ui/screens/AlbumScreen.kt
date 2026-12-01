@@ -20,7 +20,6 @@ data class TrackListEvents(
     val onShuffleAll: () -> Unit,
     val onPlayTrack: (Track) -> Unit,
     val onBlockedTrack: (Track) -> Unit,
-    val onToggleFavorite: (Track) -> Unit,
     val onOpenSort: () -> Unit,
     val onRetry: () -> Unit,
 )
@@ -58,7 +57,6 @@ fun AlbumScreen(
             allowAi = allowAi,
             onPlay = events.onPlayTrack,
             onBlocked = events.onBlockedTrack,
-            onToggleFavorite = events.onToggleFavorite,
             contentPadding = contentPadding,
             header = {
                 DetailHeader(

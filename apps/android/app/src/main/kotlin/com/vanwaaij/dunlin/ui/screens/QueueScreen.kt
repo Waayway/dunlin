@@ -35,7 +35,6 @@ fun QueueScreen(
     queue: QueueState,
     onPlayNow: (QueueItem) -> Unit,
     onRemove: (QueueItem) -> Unit,
-    onToggleFavorite: (QueueItem) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -66,19 +65,18 @@ fun QueueScreen(
                     track = current,
                     isCurrent = true,
                     onClick = {},
-                    onToggleFavorite = {},
                 )
             }
         }
         if (queue.userQueue.isNotEmpty()) {
             header("Next in queue")
-            queueItems(queue.userQueue, onPlayNow, onRemove, onToggleFavorite)
+            queueItems(queue.userQueue, onPlayNow, onRemove)
         }
         if (queue.contextQueue.isNotEmpty()) {
             header(
                 if (queue.contextLabel.isBlank()) "Next up" else "Next from ${queue.contextLabel}",
             )
-            queueItems(queue.contextQueue, onPlayNow, onRemove, onToggleFavorite)
+            queueItems(queue.contextQueue, onPlayNow, onRemove)
         }
     }
 }
@@ -97,7 +95,6 @@ private fun LazyListScope.queueItems(
     items: List<QueueItem>,
     onPlayNow: (QueueItem) -> Unit,
     onRemove: (QueueItem) -> Unit,
-    onToggleFavorite: (QueueItem) -> Unit,
 ) {
     // contentType: every row here is the same shape, so the lazy layout reuses the node
     // instead of rebuilding one when the queue scrolls.
@@ -105,7 +102,6 @@ private fun LazyListScope.queueItems(
         TrackRow(
             track = entry.track,
             onClick = { onPlayNow(entry) },
-            onToggleFavorite = { onToggleFavorite(entry) },
             trailing = {
                 IconButton(onClick = { onRemove(entry) }) {
                     Icon(Icons.Filled.Close, contentDescription = "Remove from queue")

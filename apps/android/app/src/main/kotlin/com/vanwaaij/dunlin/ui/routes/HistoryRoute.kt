@@ -58,7 +58,6 @@ fun HistoryRoute(
             },
             onPlayTrack = { player.play(PlaySource.Tracks(ids, "History", startAt = it.id)) },
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
-            onToggleFavorite = { player.toggleFavorite(it.id, !it.isFavorite) },
             onOpenSort = { sortOpen = true },
             onRetry = viewModel::load,
         ),

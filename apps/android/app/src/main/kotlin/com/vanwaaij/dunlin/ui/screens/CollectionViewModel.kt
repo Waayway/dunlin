@@ -7,7 +7,6 @@ import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.SortKey
 import com.vanwaaij.dunlin.domain.SortOrder
-import com.vanwaaij.dunlin.domain.TrackId
 import com.vanwaaij.dunlin.domain.TrackSorting
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,11 +37,4 @@ class CollectionViewModel(private val backend: Backend) : ViewModel() {
     }
 
     fun sortedFavorites(library: Library) = TrackSorting.sort(library.favoriteTracks, _sort.value)
-
-    fun toggleFavorite(id: TrackId, favorite: Boolean) {
-        viewModelScope.launch {
-            backend.setFavorite(id, favorite)
-            _state.value = backend.library()
-        }
-    }
 }

@@ -37,7 +37,6 @@ class TrackRowTest {
                     track = track,
                     blocked = true,
                     onClick = { blocked++ },
-                    onToggleFavorite = {},
                 )
             }
         }
@@ -52,7 +51,7 @@ class TrackRowTest {
         val track = catalogue.allTracks.first()
         composeRule.setContent {
             DunlinTheme(ThemeChoice.Dark) {
-                TrackRow(track = track, onClick = {}, onToggleFavorite = {})
+                TrackRow(track = track, onClick = {})
             }
         }
         composeRule.onNodeWithContentDescription("Quality ${track.quality.label}").assertIsDisplayed()

@@ -10,11 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +29,10 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
  * quality pills and durations on the same vertical lines in every row — the same rule the
  * desktop track list follows. Title and artist take the remaining space and ellipsize.
  *
+ * The heart takes no callback: it reads and writes the app's one favourite holder through
+ * [com.vanwaaij.dunlin.ui.LocalFavorites], which is what makes every heart for one track
+ * agree and what makes a refusal visible (phase 9k). It is also the only heart in the app.
+ *
  * [blocked] is the AI filter's "shown but not playable" state (decision D4): the row dims
  * and tapping it reports [com.vanwaaij.dunlin.domain.AiFilter.BLOCKED_MESSAGE] instead of
  * playing.
@@ -42,7 +41,6 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
 fun TrackRow(
     track: Track,
     onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     blocked: Boolean = false,
@@ -109,13 +107,7 @@ fun TrackRow(
             return@Row
         }
 
-        IconButton(onClick = onToggleFavorite, modifier = Modifier.width(Dimens.heartColumn)) {
-            Icon(
-                imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = if (track.isFavorite) "Remove from favorites" else "Add to favorites",
-                tint = if (track.isFavorite) scheme.primary else scheme.onSurfaceVariant,
-            )
-        }
+        FavoriteHeart(track)
         Box(Modifier.width(Dimens.qualityColumn), contentAlignment = Alignment.Center) {
             QualityPill(track.quality)
         }

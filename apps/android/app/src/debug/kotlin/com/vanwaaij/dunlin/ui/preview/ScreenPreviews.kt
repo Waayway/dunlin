@@ -40,7 +40,6 @@ private val noEvents = TrackListEvents(
     onShuffleAll = {},
     onPlayTrack = {},
     onBlockedTrack = {},
-    onToggleFavorite = {},
     onOpenSort = {},
     onRetry = {},
 )
@@ -103,7 +102,6 @@ private fun BlockedTrackRowPreview() {
             track = catalogue.allTracks.first { it.isAiGenerated },
             blocked = true,
             onClick = {},
-            onToggleFavorite = {},
         )
     }
 }
@@ -130,7 +128,6 @@ private fun QueuePreview() {
             queue = previewQueue,
             onPlayNow = {},
             onRemove = {},
-            onToggleFavorite = {},
         )
     }
 }

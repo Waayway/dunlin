@@ -31,6 +31,7 @@ import com.vanwaaij.dunlin.playback.Media3SessionConnector
 import com.vanwaaij.dunlin.playback.PlaybackLink
 import com.vanwaaij.dunlin.secrets.EncryptedFileSecrets
 import com.vanwaaij.dunlin.secrets.KeystoreCipher
+import com.vanwaaij.dunlin.ui.favorites.FavoriteState
 import com.vanwaaij.dunlin.ui.feedback.ActionFeedback
 import com.vanwaaij.dunlin.ui.feedback.LogcatActionLog
 import java.io.File
@@ -99,6 +100,16 @@ class AppContainer private constructor(
 ) {
 
     /**
+     * Every heart in the app. App-scoped, so the same track's heart is the same heart in
+     * Collection, in a search result, in the queue and on the album page, and so a write
+     * the user started survives navigating away from the page that started it (phase 9k).
+     *
+     * Built here rather than passed in: it needs nothing the container has not already
+     * got, and there must be exactly one.
+     */
+    val favorites: FavoriteState = FavoriteState(backend, feedback, scope)
+
+    /**
      * The diagnostics block as it is *now*, rather than as it was when the container was
      * built: the core's state, the sign-in state, the audio counters and the error log all
      * change while the app runs, and the whole value of this screen is that the owner reads
@@ -135,7 +146,10 @@ class AppContainer private constructor(
     private suspend fun describeLibrary(): String {
         backend.restoreSession()
         if (!backend.loginStatus().isSignedIn) return "not attempted: signed out"
-        return when (val result = backend.library()) {
+        // Through the favourites holder, which is the other thing that needs this exact
+        // call: one request at start answers both the diagnostics line and every heart,
+        // and the holder's retries cover both.
+        return when (val result = favorites.load()) {
             is BackendResult.Ok -> with(result.value) {
                 "loaded: ${favoriteTracks.size} favourite tracks, " +
                     "${albums.size} albums, ${playlists.size} playlists"

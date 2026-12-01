@@ -7,7 +7,6 @@ import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.PlaylistId
 import com.vanwaaij.dunlin.domain.SortOrder
-import com.vanwaaij.dunlin.domain.TrackId
 import com.vanwaaij.dunlin.domain.TrackSorting
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,11 +39,4 @@ class PlaylistViewModel(
     }
 
     fun sortedTracks(detail: PlaylistDetail) = TrackSorting.sort(detail.tracks, _sort.value)
-
-    fun toggleFavorite(id: TrackId, favorite: Boolean) {
-        viewModelScope.launch {
-            backend.setFavorite(id, favorite)
-            _state.value = backend.playlist(playlistId)
-        }
-    }
 }

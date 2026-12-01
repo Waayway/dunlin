@@ -17,6 +17,5 @@ fun QueueRoute(player: PlayerViewModel, contentPadding: PaddingValues) {
         contentPadding = contentPadding,
         onPlayNow = { player.play(PlaySource.SingleTrack(it.track.id)) },
         onRemove = { player.removeFromQueue(it.entryId) },
-        onToggleFavorite = { player.toggleFavorite(it.track.id, !it.track.isFavorite) },
     )
 }

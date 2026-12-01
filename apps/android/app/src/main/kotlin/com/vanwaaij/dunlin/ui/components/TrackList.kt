@@ -26,7 +26,6 @@ fun TrackList(
     allowAi: Boolean,
     onPlay: (Track) -> Unit,
     onBlocked: (Track) -> Unit,
-    onToggleFavorite: (Track) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     header: (@Composable () -> Unit)? = null,
@@ -42,7 +41,6 @@ fun TrackList(
                 isCurrent = track.id == currentTrackId,
                 blocked = blocked,
                 onClick = { if (blocked) onBlocked(track) else onPlay(track) },
-                onToggleFavorite = { onToggleFavorite(track) },
             )
         }
     }

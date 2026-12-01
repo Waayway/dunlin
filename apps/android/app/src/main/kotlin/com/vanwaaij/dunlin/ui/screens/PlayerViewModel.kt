@@ -94,8 +94,6 @@ class PlayerViewModel(private val backend: Backend) : ViewModel() {
 
     fun setVolumePosition(position: Float) = run { backend.setVolumePosition(position) }
 
-    fun toggleFavorite(id: TrackId, favorite: Boolean) = run { backend.setFavorite(id, favorite) }
-
     /** Off -> Shuffle -> keep album runs -> keep artist runs -> Off. */
     fun cycleShuffle() = run {
         val modes = ShuffleMode.entries

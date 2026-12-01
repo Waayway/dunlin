@@ -49,7 +49,6 @@ fun ArtistRoute(
             },
             onPlayTrack = { player.play(PlaySource.ArtistTopTracks(id, startAt = it.id)) },
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
-            onToggleFavorite = { viewModel.toggleFavorite(it.id, !it.isFavorite) },
             onOpenSort = {},
             onRetry = viewModel::load,
         ),

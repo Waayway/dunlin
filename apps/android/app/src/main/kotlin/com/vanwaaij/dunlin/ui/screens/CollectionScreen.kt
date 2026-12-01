@@ -98,7 +98,6 @@ fun CollectionScreen(
                             onClick = {
                                 if (blocked) events.onBlockedTrack(track) else events.onPlayTrack(track)
                             },
-                            onToggleFavorite = { events.onToggleFavorite(track) },
                         )
                     }
                     if (favorites.isEmpty()) {

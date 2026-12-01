@@ -144,7 +144,6 @@ fun NowPlayingScreen(
                     queue = queue,
                     onPlayNow = onPlayQueueItem,
                     onRemove = onRemoveQueueItem,
-                    onToggleFavorite = {},
                     modifier = Modifier.weight(1f),
                 )
             }

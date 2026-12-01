@@ -6,7 +6,6 @@ import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
-import com.vanwaaij.dunlin.domain.TrackId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,12 +27,5 @@ class ArtistViewModel(
     fun load() {
         _state.value = BackendResult.Loading
         viewModelScope.launch { _state.value = backend.artist(artistId) }
-    }
-
-    fun toggleFavorite(id: TrackId, favorite: Boolean) {
-        viewModelScope.launch {
-            backend.setFavorite(id, favorite)
-            _state.value = backend.artist(artistId)
-        }
     }
 }
