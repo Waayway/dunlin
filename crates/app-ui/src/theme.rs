@@ -103,9 +103,11 @@ pub struct Theme {
     /// The selected point's handle, a little larger so it reads as "this one" even
     /// before its border and number are read.
     pub eq_handle_size_selected: Pixels,
-    /// The equalizer's per-field stepper readout ("1.2 kHz", "+6.0 dB", "1.41"),
-    /// centred, so clicking − or + never moves the button under the pointer.
+    /// The equalizer's per-field readout ("1.2 kHz", "+6.0 dB", "1.41"), beside its
+    /// slider, fixed-width so the slider's own length never shifts as the digits do.
     pub eq_field_value_width: Pixels,
+    /// The width of each of the point panel's frequency/gain/Q sliders.
+    pub eq_field_slider_width: Pixels,
     /// A colour per point, cycled by index — enough distinct hues that two adjacent
     /// points are never confused, cycling back round past 8.
     pub eq_point_colors: [Rgba; 8],
@@ -202,6 +204,7 @@ impl Theme {
             eq_handle_size: px(14.0),
             eq_handle_size_selected: px(18.0),
             eq_field_value_width: px(72.0),
+            eq_field_slider_width: px(200.0),
             eq_point_colors: [
                 rgb(0x3ba7e0),
                 rgb(0xe0953b),
@@ -282,6 +285,7 @@ impl Theme {
             eq_handle_size: px(14.0),
             eq_handle_size_selected: px(18.0),
             eq_field_value_width: px(72.0),
+            eq_field_slider_width: px(200.0),
             eq_point_colors: [
                 rgb(0x0f6fa3),
                 rgb(0xb5650a),

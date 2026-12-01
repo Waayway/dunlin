@@ -35,6 +35,45 @@ pub(super) fn fraction_to_db(fraction: f32) -> f32 {
     EqPoint::MAX_GAIN_DB - fraction * (EqPoint::MAX_GAIN_DB - EqPoint::MIN_GAIN_DB)
 }
 
+/// Where `q` falls on a slider's own 0.0..=1.0 fraction: logarithmic, like the
+/// frequency axis, since [`EqPoint::MIN_Q`]..[`EqPoint::MAX_Q`] is a 100x range where a
+/// linear slider would spend almost all its travel above 1.0.
+pub(super) fn q_to_fraction(q: f32) -> f32 {
+    let q = q.clamp(EqPoint::MIN_Q, EqPoint::MAX_Q);
+    (q / EqPoint::MIN_Q).log10() / (EqPoint::MAX_Q / EqPoint::MIN_Q).log10()
+}
+
+/// The inverse of [`q_to_fraction`].
+pub(super) fn fraction_to_q(fraction: f32) -> f32 {
+    let fraction = fraction.clamp(0.0, 1.0);
+    EqPoint::MIN_Q * (EqPoint::MAX_Q / EqPoint::MIN_Q).powf(fraction)
+}
+
+/// How close to the 0 dB detent (as a fraction of the gain slider's own travel) a
+/// dragged value has to land to snap to exactly 0 — wide enough to find with a mouse,
+/// narrow enough that it never feels like the slider is stuck there.
+const GAIN_DETENT_FRACTION: f32 = 0.015;
+
+/// Where `gain_db` falls on a slider's own 0.0..=1.0 fraction: linear, left to right —
+/// the opposite sense from [`db_to_fraction`]'s top-to-bottom graph axis, since a
+/// horizontal slider's left end is its minimum, not its maximum.
+pub(super) fn gain_to_slider_fraction(gain_db: f32) -> f32 {
+    let gain_db = gain_db.clamp(EqPoint::MIN_GAIN_DB, EqPoint::MAX_GAIN_DB);
+    (gain_db - EqPoint::MIN_GAIN_DB) / (EqPoint::MAX_GAIN_DB - EqPoint::MIN_GAIN_DB)
+}
+
+/// The inverse of [`gain_to_slider_fraction`], with a detent: a fraction that would
+/// land within [`GAIN_DETENT_FRACTION`] of 0 dB snaps to exactly 0 dB instead, so the
+/// flat position is easy to find and stay on by feel alone.
+pub(super) fn fraction_to_gain_slider(fraction: f32) -> f32 {
+    let fraction = fraction.clamp(0.0, 1.0);
+    let zero_fraction = gain_to_slider_fraction(0.0);
+    if (fraction - zero_fraction).abs() < GAIN_DETENT_FRACTION {
+        return 0.0;
+    }
+    EqPoint::MIN_GAIN_DB + fraction * (EqPoint::MAX_GAIN_DB - EqPoint::MIN_GAIN_DB)
+}
+
 /// A peaking band's -3 dB bandwidth in octaves, for a given Q — the standard
 /// relationship `BW = 2·asinh(1/(2Q)) / ln(2)`. At `Q = 1.41` (the ten-band equalizer's
 /// own Q) this comes out to almost exactly one octave, which is the spacing that made
@@ -160,5 +199,46 @@ mod tests {
         let positions = [(0.1, 0.5)];
         assert_eq!(nearest(&positions, (0.9, 0.5), 0.2), None);
         assert_eq!(nearest(&[], (0.5, 0.5), 10.0), None);
+    }
+
+    #[test]
+    fn the_q_slider_spans_its_whole_range_and_round_trips() {
+        assert_eq!(q_to_fraction(EqPoint::MIN_Q), 0.0);
+        assert_eq!(q_to_fraction(EqPoint::MAX_Q), 1.0);
+        for q in [0.1, 0.5, 1.41, 5.0, 10.0] {
+            let fraction = q_to_fraction(q);
+            assert!(
+                (fraction_to_q(fraction) - q).abs() < 1e-3,
+                "{q} round-tripped to {}",
+                fraction_to_q(fraction)
+            );
+        }
+    }
+
+    #[test]
+    fn the_gain_slider_puts_the_left_at_the_minimum_and_the_right_at_the_maximum() {
+        assert_eq!(gain_to_slider_fraction(EqPoint::MIN_GAIN_DB), 0.0);
+        assert_eq!(gain_to_slider_fraction(EqPoint::MAX_GAIN_DB), 1.0);
+        assert_eq!(gain_to_slider_fraction(0.0), 0.5);
+    }
+
+    #[test]
+    fn the_gain_slider_round_trips_away_from_the_detent() {
+        for db in [-15.0, -6.0, 3.0, 15.0] {
+            let fraction = gain_to_slider_fraction(db);
+            assert!(
+                (fraction_to_gain_slider(fraction) - db).abs() < 1e-4,
+                "{db} dB round-tripped to {}",
+                fraction_to_gain_slider(fraction)
+            );
+        }
+    }
+
+    #[test]
+    fn the_gain_slider_snaps_to_exactly_zero_near_its_centre() {
+        let centre = gain_to_slider_fraction(0.0);
+        assert_eq!(fraction_to_gain_slider(centre + 0.005), 0.0);
+        assert_eq!(fraction_to_gain_slider(centre - 0.005), 0.0);
+        assert_ne!(fraction_to_gain_slider(centre + 0.05), 0.0);
     }
 }

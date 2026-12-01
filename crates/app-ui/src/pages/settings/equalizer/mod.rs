@@ -7,7 +7,9 @@
 //! unit-tested frequency/dB/hit-test maths the graph is built on.
 
 mod axis;
+mod field_slider;
 mod graph;
+mod kind_button;
 mod point_panel;
 mod preamp_row;
 mod preset_row;

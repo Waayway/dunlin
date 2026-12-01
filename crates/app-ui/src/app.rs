@@ -180,6 +180,12 @@ pub struct AppShell {
     /// arrow keys away from the seek shortcuts on the rest of the shell — the same
     /// reason `volume_focus` exists.
     pub(crate) eq_graph_focus: FocusHandle,
+    /// The selected point's frequency/gain/Q sliders in `point_panel.rs` — one focus
+    /// each, the same reason `volume_focus` has its own: so their arrow keys reach
+    /// them without taking the plain arrows away from the rest of the shell.
+    pub(crate) eq_frequency_focus: FocusHandle,
+    pub(crate) eq_gain_focus: FocusHandle,
+    pub(crate) eq_q_focus: FocusHandle,
 }
 
 impl AppShell {
@@ -264,6 +270,9 @@ impl AppShell {
             keyboard: KeyboardEditor::default(),
             eq_editor: crate::eq_editor_state::EqEditorState::default(),
             eq_graph_focus: cx.focus_handle(),
+            eq_frequency_focus: cx.focus_handle(),
+            eq_gain_focus: cx.focus_handle(),
+            eq_q_focus: cx.focus_handle(),
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);

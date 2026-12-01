@@ -1,17 +1,14 @@
 use app_core::{BandKind, EqPoint};
-use gpui::component::Icon;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
-use crate::assets::{
-    EQ_HIGH_PASS_ICON_PATH, EQ_HIGH_SHELF_ICON_PATH, EQ_LOW_PASS_ICON_PATH, EQ_LOW_SHELF_ICON_PATH,
-    EQ_PEAK_ICON_PATH,
-};
-use crate::components::icon::icon;
-use crate::components::tooltip::simple_tooltip;
 use crate::equalizer_action::{step_frequency_hz, step_gain_db, step_q};
-use crate::pages::settings::{button, radio_row, setting_row, toggle_row};
+use crate::pages::settings::{button, setting_row, toggle_row};
 use crate::theme::Theme;
+
+use super::axis;
+use super::field_slider::eq_slider_field;
+use super::kind_button::{eq_kind_button, switch_kind};
 
 impl AppShell {
     /// The selected point's detail panel: its type, exact frequency/gain/Q, whether it
@@ -97,6 +94,9 @@ impl AppShell {
         )
     }
 
+    /// Frequency: a logarithmic slider (`axis::hz_to_fraction` is the same mapping the
+    /// graph's own x-axis uses, so the slider and a point's x position on the graph
+    /// always agree) plus the exact value beside it.
     fn eq_frequency_row(
         &mut self,
         theme: &Theme,
@@ -104,28 +104,36 @@ impl AppShell {
         point: EqPoint,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        eq_stepper_row(
+        let focus = self.eq_frequency_focus.clone();
+        let slider = eq_slider_field(
             theme,
-            format!("eq-point-{index}-frequency"),
+            cx,
+            format!("eq-point-{index}-frequency-slider"),
+            &focus,
+            index,
+            point,
+            point.frequency_hz,
+            false,
+            axis::hz_to_fraction,
+            axis::fraction_to_hz,
+            |point, hz| EqPoint {
+                frequency_hz: hz,
+                ..point
+            },
+            step_frequency_hz,
+        );
+        eq_field_row(
+            theme,
             "Frequency",
             frequency_label(point.frequency_hz),
-            cx.listener(move |shell, _event, _window, cx| {
-                let next = EqPoint {
-                    frequency_hz: step_frequency_hz(point.frequency_hz, false, false),
-                    ..point
-                };
-                shell.update_eq_point(index, next, cx);
-            }),
-            cx.listener(move |shell, _event, _window, cx| {
-                let next = EqPoint {
-                    frequency_hz: step_frequency_hz(point.frequency_hz, true, false),
-                    ..point
-                };
-                shell.update_eq_point(index, next, cx);
-            }),
+            slider,
         )
     }
 
+    /// Gain: ±15 dB, linear, with a detent at 0 (`axis::fraction_to_gain_slider`).
+    /// Meaningless for a low-pass/high-pass (`BandKind::uses_gain`), so for those the
+    /// slider is disabled and the value reads 0 dB rather than whatever this point's
+    /// `gain_db` field happens to still hold.
     fn eq_gain_row(
         &mut self,
         theme: &Theme,
@@ -133,33 +141,32 @@ impl AppShell {
         point: EqPoint,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let label = if point.kind.uses_gain() {
+        let usable = point.kind.uses_gain();
+        let gain_db = if usable { point.gain_db } else { 0.0 };
+        let focus = self.eq_gain_focus.clone();
+        let slider = eq_slider_field(
+            theme,
+            cx,
+            format!("eq-point-{index}-gain-slider"),
+            &focus,
+            index,
+            point,
+            gain_db,
+            !usable,
+            axis::gain_to_slider_fraction,
+            axis::fraction_to_gain_slider,
+            |point, gain_db| EqPoint { gain_db, ..point },
+            step_gain_db,
+        );
+        let label = if usable {
             "Gain".to_string()
         } else {
             format!("Gain (ignored by {})", point.kind.label())
         };
-        eq_stepper_row(
-            theme,
-            format!("eq-point-{index}-gain"),
-            label,
-            format!("{:+.1} dB", point.gain_db),
-            cx.listener(move |shell, _event, _window, cx| {
-                let next = EqPoint {
-                    gain_db: step_gain_db(point.gain_db, false, false),
-                    ..point
-                };
-                shell.update_eq_point(index, next, cx);
-            }),
-            cx.listener(move |shell, _event, _window, cx| {
-                let next = EqPoint {
-                    gain_db: step_gain_db(point.gain_db, true, false),
-                    ..point
-                };
-                shell.update_eq_point(index, next, cx);
-            }),
-        )
+        eq_field_row(theme, label, format!("{gain_db:+.1} dB"), slider)
     }
 
+    /// Q: logarithmic like frequency, 0.1 to 10.
     fn eq_q_row(
         &mut self,
         theme: &Theme,
@@ -167,116 +174,33 @@ impl AppShell {
         point: EqPoint,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        eq_stepper_row(
+        let focus = self.eq_q_focus.clone();
+        let slider = eq_slider_field(
             theme,
-            format!("eq-point-{index}-q"),
-            "Q",
-            format!("{:.2}", point.q),
-            cx.listener(move |shell, _event, _window, cx| {
-                let next = EqPoint {
-                    q: step_q(point.q, false, false),
-                    ..point
-                };
-                shell.update_eq_point(index, next, cx);
-            }),
-            cx.listener(move |shell, _event, _window, cx| {
-                let next = EqPoint {
-                    q: step_q(point.q, true, false),
-                    ..point
-                };
-                shell.update_eq_point(index, next, cx);
-            }),
-        )
+            cx,
+            format!("eq-point-{index}-q-slider"),
+            &focus,
+            index,
+            point,
+            point.q,
+            false,
+            axis::q_to_fraction,
+            axis::fraction_to_q,
+            |point, q| EqPoint { q, ..point },
+            step_q,
+        );
+        eq_field_row(theme, "Q", format!("{:.2}", point.q), slider)
     }
 }
 
-/// The default Q a brand-new peak/shelf point gets — switching *to* a low/high-pass
-/// only resets Q away from this (see [`switch_kind`]) when it is still sitting there,
-/// never overriding a Q the owner dialled in by hand.
-const PEAKING_DEFAULT_Q: f32 = 1.41;
-/// The flat (Butterworth) low/high-pass Q — no resonance bump before the rolloff.
-const CUTOFF_DEFAULT_Q: f32 = 0.707;
-
-/// `point` with its kind switched to `kind`: a low-pass/high-pass has no gain, so the
-/// stored field is zeroed rather than left showing a stale number nobody can edit
-/// (`BandKind::uses_gain`), and its Q resets to the flat Butterworth default *only* if
-/// it was still sitting at the peaking default — a Q the owner already changed by hand
-/// survives the switch.
-fn switch_kind(point: EqPoint, kind: BandKind) -> EqPoint {
-    let mut next = EqPoint { kind, ..point };
-    if !kind.uses_gain() {
-        next.gain_db = 0.0;
-        if (point.q - PEAKING_DEFAULT_Q).abs() < 1e-3 {
-            next.q = CUTOFF_DEFAULT_Q;
-        }
-    }
-    next
-}
-
-/// Which glyph a kind's type button draws — original artwork registered in
-/// `assets.rs`, not part of gpui-kit's Lucide bundle.
-fn icon_path_for_kind(kind: BandKind) -> &'static str {
-    match kind {
-        BandKind::Peak => EQ_PEAK_ICON_PATH,
-        BandKind::LowShelf => EQ_LOW_SHELF_ICON_PATH,
-        BandKind::HighShelf => EQ_HIGH_SHELF_ICON_PATH,
-        BandKind::LowPass => EQ_LOW_PASS_ICON_PATH,
-        BandKind::HighPass => EQ_HIGH_PASS_ICON_PATH,
-    }
-}
-
-/// One of the Type row's five buttons: a filter-response glyph, no text, selected one
-/// filled with the accent colour — `radio_row`'s look, minus the label, plus a tooltip
-/// naming the kind since the glyph alone is this small.
-fn eq_kind_button(
+/// A label, the slider itself, and the exact value beside it — the shape every
+/// frequency/gain/Q field on this panel has.
+fn eq_field_row(
     theme: &Theme,
-    id: impl Into<SharedString>,
-    kind: BandKind,
-    selected: bool,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    slider: impl IntoElement,
 ) -> AnyElement {
-    div()
-        .id(id.into())
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(theme.icon_button_size)
-        .rounded(theme.radius_small)
-        .cursor_pointer()
-        .border_1()
-        .border_color(if selected { theme.accent } else { theme.border })
-        .bg(if selected {
-            theme.accent
-        } else {
-            theme.surface
-        })
-        .when(!selected, |row| {
-            row.hover(|row| row.bg(theme.surface_hover))
-        })
-        .on_click(on_click)
-        .child(icon(
-            Icon::default().path(icon_path_for_kind(kind)),
-            theme.icon_size,
-            if selected {
-                theme.accent_text
-            } else {
-                theme.text
-            },
-        ))
-        .tooltip(simple_tooltip(kind.label()))
-        .into_any_element()
-}
-
-/// A label, a −/value/+ triple — the shape every exact-number field on this panel has.
-fn eq_stepper_row(
-    theme: &Theme,
-    id_prefix: impl Into<gpui::SharedString>,
-    label: impl Into<gpui::SharedString>,
-    value: impl Into<gpui::SharedString>,
-    on_down: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-    on_up: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> AnyElement {
-    let id_prefix = id_prefix.into();
     setting_row(
         theme,
         label,
@@ -286,28 +210,14 @@ fn eq_stepper_row(
             .flex_row()
             .items_center()
             .gap(theme.gap_small)
-            .child(radio_row(
-                theme,
-                format!("{id_prefix}-down"),
-                "−",
-                false,
-                on_down,
-            ))
+            .child(slider)
             .child(
                 div()
                     .flex_none()
                     .w(theme.eq_field_value_width)
-                    .text_center()
                     .text_color(theme.text)
                     .child(value.into()),
             )
-            .child(radio_row(
-                theme,
-                format!("{id_prefix}-up"),
-                "+",
-                false,
-                on_up,
-            ))
             .into_any_element(),
     )
 }
@@ -344,29 +254,5 @@ mod tests {
     fn kilohertz_values_show_two_decimals() {
         assert_eq!(frequency_label(1_000.0), "1.00 kHz");
         assert_eq!(frequency_label(16_000.0), "16.00 kHz");
-    }
-
-    #[test]
-    fn switching_a_default_peak_to_low_pass_flattens_its_q_and_zeroes_its_gain() {
-        let peak = EqPoint::new(BandKind::Peak, 1_000.0, 6.0, PEAKING_DEFAULT_Q, true);
-        let switched = switch_kind(peak, BandKind::LowPass);
-        assert_eq!(switched.kind, BandKind::LowPass);
-        assert_eq!(switched.q, CUTOFF_DEFAULT_Q);
-        assert_eq!(switched.gain_db, 0.0);
-    }
-
-    #[test]
-    fn switching_a_hand_tuned_q_to_low_pass_leaves_the_q_alone() {
-        let peak = EqPoint::new(BandKind::Peak, 1_000.0, 6.0, 4.0, true);
-        let switched = switch_kind(peak, BandKind::HighPass);
-        assert_eq!(switched.q, 4.0);
-    }
-
-    #[test]
-    fn switching_between_gain_kinds_keeps_the_gain_and_q() {
-        let shelf = EqPoint::new(BandKind::LowShelf, 200.0, 6.0, 1.0, true);
-        let switched = switch_kind(shelf, BandKind::Peak);
-        assert_eq!(switched.gain_db, 6.0);
-        assert_eq!(switched.q, 1.0);
     }
 }
