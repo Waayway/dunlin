@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.Lyrics
+import com.vanwaaij.dunlin.ui.components.LoadingShape
 import com.vanwaaij.dunlin.ui.components.ResultContent
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
@@ -40,6 +41,7 @@ fun LyricsPane(
         modifier = modifier,
         isEmpty = { it.lines.isEmpty() },
         emptyTitle = "No lyrics for this track",
+        loadingShape = LoadingShape.Lines,
     ) { value ->
         val active by remember(value) { derivedStateOf { value.activeLineAt(positionMs()) } }
         val listState = rememberLazyListState()

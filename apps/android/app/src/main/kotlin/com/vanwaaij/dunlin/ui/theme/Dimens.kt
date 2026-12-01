@@ -60,6 +60,25 @@ object Dimens {
     /** gpui's `border_1()`, the only border width the desktop draws. */
     val hairline = 1.dp
 
+    /**
+     * How tall a skeleton's stand-in for a line of text is (`ui/components/Skeletons.kt`).
+     * Not a desktop token: the desktop has no loading skeletons, because a local library
+     * list needs none. These are the ink heights of the two type steps a row uses — the
+     * `md` body and the `xs` caption — rounded to the spacing tokens that match them, so a
+     * placeholder row is the height of the real row it stands in for.
+     */
+    val skeletonLine = DesktopSizes.gap
+    val skeletonLineSmall = DesktopSizes.gapSmall
+
+    /**
+     * The three-bar playing indicator in the corner of a track row's cover
+     * (`ui/components/EqualizerBars.kt`). Also not a desktop token: the desktop marks the
+     * playing row by colouring its title, which this app does too — the bars are the
+     * phone's addition, because a title colour is hard to find in a scrolling list held at
+     * arm's length.
+     */
+    val equalizerBars = DesktopSizes.gap
+
     /** The grout of a playlist's 2x2 mosaic: a line, not a gap. */
     val mosaicCorner = 1.dp
 

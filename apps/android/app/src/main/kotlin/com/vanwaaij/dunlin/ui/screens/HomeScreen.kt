@@ -16,6 +16,7 @@ import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Shelf
 import com.vanwaaij.dunlin.ui.components.ShelfCard
+import com.vanwaaij.dunlin.ui.components.LoadingShape
 import com.vanwaaij.dunlin.ui.components.ResultContent
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
@@ -39,6 +40,8 @@ fun HomeScreen(
         modifier = modifier,
         isEmpty = { feed -> feed.shelves.all { it.items.isEmpty() } },
         emptyTitle = "Nothing to show yet",
+        loadingShape = LoadingShape.Cards,
+        contentPadding = contentPadding,
         emptyBody = "Dunlin builds Home from what you play. With AI tracks off, shelves made only of " +
             "AI-tagged releases are left out.",
     ) { feed ->
