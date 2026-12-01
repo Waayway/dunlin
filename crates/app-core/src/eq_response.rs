@@ -1,6 +1,17 @@
 use crate::eq_point::EqPoint;
 use crate::parametric_eq::ParametricEq;
 
+/// A representative rate for the graph and the clip warning: the engine computes the
+/// true headroom at whatever rate it is actually playing, but the settings page draws
+/// its curve before any track is loaded, when no real rate is known yet. 48 kHz keeps
+/// every point this crate's range allows (up to 20 kHz) comfortably below Nyquist.
+pub const GRAPH_SAMPLE_RATE: u32 = 48_000;
+
+/// How many points of [`log_spaced_hz`] the graph and the peak search cost. Dense
+/// enough that two neighbouring points' overlap cannot hide between two grid steps (at
+/// 256 points across three decades that is nearly 100 per decade).
+pub const GRAPH_POINTS: usize = 256;
+
 /// The combined dB response of `points` plus `preamp_db`, at `frequency_hz`, at
 /// `sample_rate` — what the settings page's graph draws and what headroom/clip warnings
 /// are computed from.
@@ -42,6 +53,40 @@ fn point_response_db(point: &EqPoint, frequency_hz: f32, sample_rate: u32) -> f6
             eq_design::magnitude_db(&coefficients, frequency_hz as f64, sample_rate as f64)
         }
         None => 0.0,
+    }
+}
+
+/// The loudest the bands alone get anywhere in the audible range, in dB, never below 0
+/// — the figure the settings page's clip warning and "auto preamp" button are built
+/// from. Preamp-free on purpose: it is a question about the bands ("how far would this
+/// curve push something up"), and the preamp is the answer, not part of the question.
+///
+/// Searched rather than read off the largest point's own gain, the same reason
+/// `audio_engine::equalizer::EqCurve::peak_gain_db` searches: two neighbouring boosted
+/// points overlap, so the curve can be worth more between them than either is alone.
+pub fn peak_boost_db(points: &ParametricEq) -> f64 {
+    let mut frequencies = log_spaced_hz(
+        EqPoint::MIN_FREQUENCY_HZ,
+        EqPoint::MAX_FREQUENCY_HZ,
+        GRAPH_POINTS,
+    );
+    frequencies.extend(points.points.iter().map(|point| point.frequency_hz));
+    frequencies
+        .into_iter()
+        .map(|hz| response_db(points, 0.0, hz, GRAPH_SAMPLE_RATE))
+        .fold(0.0f64, f64::max)
+}
+
+/// The one-click "auto preamp" answer: enough pull-down to keep [`peak_boost_db`] at or
+/// under 0 dB, clamped to the pre-amp's own range. 0 dB (no change) for a curve that
+/// only cuts — there is nothing to protect against, and pulling the level down as well
+/// would undo a cut the user did not ask to undo.
+pub fn auto_preamp_db(points: &ParametricEq) -> f32 {
+    let peak = peak_boost_db(points);
+    if peak <= 0.0 {
+        0.0
+    } else {
+        (-peak as f32).clamp(crate::PREAMP_MIN_DB, crate::PREAMP_MAX_DB)
     }
 }
 
@@ -126,6 +171,58 @@ mod tests {
         for pair in points.windows(2) {
             assert!(pair[1] > pair[0], "{pair:?} is not increasing");
         }
+    }
+
+    #[test]
+    fn the_peak_boost_of_one_band_is_its_own_gain() {
+        let eq = ParametricEq::new([EqPoint::new(BandKind::Peak, 1_000.0, 6.0, 1.41, true)]);
+        let peak = peak_boost_db(&eq);
+        assert!((peak - 6.0).abs() < 0.1, "peak was {peak}");
+    }
+
+    #[test]
+    fn a_curve_that_only_cuts_has_no_peak_boost() {
+        let eq = ParametricEq::new([EqPoint::new(BandKind::Peak, 1_000.0, -6.0, 1.41, true)]);
+        assert_eq!(peak_boost_db(&eq), 0.0);
+    }
+
+    #[test]
+    fn two_neighbouring_boosts_peak_higher_than_either_of_them() {
+        let eq = ParametricEq::new([
+            EqPoint::new(BandKind::Peak, 1_000.0, 6.0, 1.41, true),
+            EqPoint::new(BandKind::Peak, 2_000.0, 6.0, 1.41, true),
+        ]);
+        let peak = peak_boost_db(&eq);
+        assert!(peak > 6.5, "the overlap has to show up: {peak}");
+        assert!(peak < 12.0, "two 6 dB bands cannot be worth 12: {peak}");
+    }
+
+    #[test]
+    fn auto_preamp_cancels_the_peak_boost_exactly() {
+        let eq = ParametricEq::new([EqPoint::new(BandKind::Peak, 1_000.0, 6.0, 1.41, true)]);
+        let preamp = auto_preamp_db(&eq);
+        assert!((preamp - -6.0).abs() < 0.1, "preamp was {preamp}");
+        let total = peak_boost_db(&eq) + preamp as f64;
+        assert!(
+            total.abs() < 0.2,
+            "the peak should land at 0 dB, not {total}"
+        );
+    }
+
+    #[test]
+    fn auto_preamp_does_nothing_for_a_curve_that_only_cuts() {
+        let eq = ParametricEq::new([EqPoint::new(BandKind::Peak, 1_000.0, -9.0, 1.41, true)]);
+        assert_eq!(auto_preamp_db(&eq), 0.0);
+    }
+
+    #[test]
+    fn auto_preamp_is_clamped_to_its_own_range() {
+        let loud = ParametricEq::new([
+            EqPoint::new(BandKind::Peak, 1_000.0, 15.0, 1.41, true),
+            EqPoint::new(BandKind::Peak, 1_100.0, 15.0, 1.41, true),
+            EqPoint::new(BandKind::Peak, 1_200.0, 15.0, 1.41, true),
+        ]);
+        assert_eq!(auto_preamp_db(&loud), crate::PREAMP_MIN_DB);
     }
 
     #[test]
