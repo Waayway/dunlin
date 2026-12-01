@@ -7,18 +7,9 @@ use gpui::{
 };
 
 use crate::app::AppShell;
+use crate::components::slider::fraction_from_x;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
-
-/// Where within a bar's own width (0.0 to 1.0) a point at `x` falls, clamped — the
-/// shared math behind both the seek bar and the volume slider, which only differ in
-/// what they do with the resulting fraction.
-pub(super) fn fraction_from_x(bounds: Bounds<Pixels>, x: Pixels) -> f32 {
-    if bounds.size.width <= gpui::px(0.0) {
-        return 0.0;
-    }
-    ((x - bounds.origin.x) / bounds.size.width).clamp(0.0, 1.0)
-}
 
 impl AppShell {
     /// Row 1: the full-width seek bar, elapsed on the left and the track's total on

@@ -7,7 +7,45 @@ use gpui::{AssetSource, Result, SharedString};
 /// under the kit's own `icons/<name>.svg` path scheme, so it loads through the same
 /// `Icon::path` call as every kit icon — see `assets/icons/LICENSE`.
 pub(crate) const HEART_FILLED_ICON_PATH: &str = "icons/heart-filled.svg";
-const HEART_FILLED_ICON_BYTES: &[u8] = include_bytes!("../assets/icons/heart-filled.svg");
+
+/// The equalizer section's own band-kind glyphs (`point_panel.rs`'s type buttons):
+/// original artwork, not in Lucide's catalogue at all, each a tiny filter-response
+/// curve rather than a generic symbol.
+pub(crate) const EQ_PEAK_ICON_PATH: &str = "icons/eq-peak.svg";
+pub(crate) const EQ_LOW_SHELF_ICON_PATH: &str = "icons/eq-low-shelf.svg";
+pub(crate) const EQ_HIGH_SHELF_ICON_PATH: &str = "icons/eq-high-shelf.svg";
+pub(crate) const EQ_LOW_PASS_ICON_PATH: &str = "icons/eq-low-pass.svg";
+pub(crate) const EQ_HIGH_PASS_ICON_PATH: &str = "icons/eq-high-pass.svg";
+
+/// Every icon vendored under `assets/icons/` ourselves rather than drawn from
+/// gpui-kit-assets' Lucide bundle — one array so `AppAssets::load`/`list` serve all of
+/// them with one loop instead of a growing chain of `if path == ...`.
+const CUSTOM_ICONS: [(&str, &[u8]); 6] = [
+    (
+        HEART_FILLED_ICON_PATH,
+        include_bytes!("../assets/icons/heart-filled.svg"),
+    ),
+    (
+        EQ_PEAK_ICON_PATH,
+        include_bytes!("../assets/icons/eq-peak.svg"),
+    ),
+    (
+        EQ_LOW_SHELF_ICON_PATH,
+        include_bytes!("../assets/icons/eq-low-shelf.svg"),
+    ),
+    (
+        EQ_HIGH_SHELF_ICON_PATH,
+        include_bytes!("../assets/icons/eq-high-shelf.svg"),
+    ),
+    (
+        EQ_LOW_PASS_ICON_PATH,
+        include_bytes!("../assets/icons/eq-low-pass.svg"),
+    ),
+    (
+        EQ_HIGH_PASS_ICON_PATH,
+        include_bytes!("../assets/icons/eq-high-pass.svg"),
+    ),
+];
 
 // The player bar's icons that are not part of gpui-kit-assets' curated default
 // bundle (its full Lucide catalogue has every one of these, just not pre-embedded),
@@ -51,8 +89,11 @@ pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if path == HEART_FILLED_ICON_PATH {
-            return Ok(Some(Cow::Borrowed(HEART_FILLED_ICON_BYTES)));
+        if let Some(&(_, bytes)) = CUSTOM_ICONS
+            .iter()
+            .find(|&&(icon_path, _)| icon_path == path)
+        {
+            return Ok(Some(Cow::Borrowed(bytes)));
         }
         if let Some(bytes) = PlayerBarIcons.load(path)? {
             return Ok(Some(bytes));
@@ -62,9 +103,12 @@ impl AssetSource for AppAssets {
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut names = Vec::new();
-        if HEART_FILLED_ICON_PATH.starts_with(path) {
-            names.push(SharedString::from(HEART_FILLED_ICON_PATH));
-        }
+        names.extend(
+            CUSTOM_ICONS
+                .iter()
+                .filter(|&&(icon_path, _)| icon_path.starts_with(path))
+                .map(|&(icon_path, _)| SharedString::from(icon_path)),
+        );
         names.extend(PlayerBarIcons.list(path)?);
         names.extend(gpui::assets::Assets.list(path)?);
         Ok(names)
@@ -80,6 +124,23 @@ mod tests {
     fn app_assets_loads_the_custom_heart_filled_icon() {
         let bytes = AppAssets.load(HEART_FILLED_ICON_PATH).unwrap().unwrap();
         assert!(!bytes.is_empty());
+    }
+
+    #[test]
+    fn app_assets_loads_every_equalizer_band_kind_icon() {
+        for path in [
+            EQ_PEAK_ICON_PATH,
+            EQ_LOW_SHELF_ICON_PATH,
+            EQ_HIGH_SHELF_ICON_PATH,
+            EQ_LOW_PASS_ICON_PATH,
+            EQ_HIGH_PASS_ICON_PATH,
+        ] {
+            let bytes = AppAssets
+                .load(path)
+                .expect("asset source load must not error")
+                .unwrap_or_else(|| panic!("{path} must be embedded"));
+            assert!(!bytes.is_empty(), "{path} must not be empty");
+        }
     }
 
     #[test]

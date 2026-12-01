@@ -3,12 +3,12 @@ use std::rc::Rc;
 
 use gpui::{
     Bounds, Context, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, ScrollEvent, Styled, canvas, div, prelude::*, relative,
+    Pixels, ScrollEvent, div, prelude::*,
 };
 
 use crate::app::AppShell;
 use crate::components::icon::icon;
-use crate::components::player_bar::seek_row::fraction_from_x;
+use crate::components::slider::{fraction_from_x, slider_rail};
 use crate::components::tooltip::simple_tooltip;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
@@ -83,73 +83,53 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let bounds_cell: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
-        let track_bounds = bounds_cell.clone();
         let click_bounds = bounds_cell.clone();
-        let drag_bounds = bounds_cell;
+        let drag_bounds = bounds_cell.clone();
         let focus = self.volume_focus.clone();
 
-        div()
-            .id("volume-bar")
-            .track_focus(&self.volume_focus)
-            .relative()
-            .w(width)
-            .h(theme.rail_height)
-            .rounded(theme.radius_small)
-            .bg(theme.border)
-            .cursor_pointer()
-            .hover(|rail| rail.h(theme.rail_height_hover))
-            .child(
-                canvas(
-                    move |bounds, _window, _cx| track_bounds.set(bounds),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
-            .child(
-                div()
-                    .h_full()
-                    .rounded(theme.radius_small)
-                    .bg(theme.accent)
-                    .w(relative(position.clamp(0.0, 1.0))),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    // Clicking the rail also focuses it, so the arrows carry on from
-                    // wherever the click landed.
-                    focus.focus(window, cx);
+        slider_rail(
+            theme,
+            "volume-bar",
+            position,
+            width,
+            &self.volume_focus,
+            false,
+            bounds_cell,
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                // Clicking the rail also focuses it, so the arrows carry on from
+                // wherever the click landed.
+                focus.focus(window, cx);
+                this.set_volume_position(fraction_from_x(click_bounds.get(), event.position.x), cx);
+            }),
+        )
+        .on_mouse_move(
+            cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {
+                if event.dragging() {
                     this.set_volume_position(
-                        fraction_from_x(click_bounds.get(), event.position.x),
+                        fraction_from_x(drag_bounds.get(), event.position.x),
                         cx,
                     );
-                }),
-            )
-            .on_mouse_move(
-                cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {
-                    if event.dragging() {
-                        this.set_volume_position(
-                            fraction_from_x(drag_bounds.get(), event.position.x),
-                            cx,
-                        );
-                    }
-                }),
-            )
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                let shift = event.keystroke.modifiers.shift;
-                match event.keystroke.key.as_str() {
-                    "up" => this.nudge_volume(wheel_delta(1.0, shift), cx),
-                    "down" => this.nudge_volume(wheel_delta(-1.0, shift), cx),
-                    _ => {}
                 }
-            }))
-            .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
-                let shift = event.modifiers.shift;
-                let delta = wheel_delta(scrolled_up(event), shift);
-                if delta != 0.0 {
-                    this.nudge_volume(delta, cx);
-                }
-            }))
+            }),
+        )
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+            let shift = event.keystroke.modifiers.shift;
+            match event.keystroke.key.as_str() {
+                "up" => this.nudge_volume(wheel_delta(1.0, shift), cx),
+                "down" => this.nudge_volume(wheel_delta(-1.0, shift), cx),
+                _ => {}
+            }
+        }))
+        .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
+            let shift = event.modifiers.shift;
+            let delta = wheel_delta(scrolled_up(event), shift);
+            if delta != 0.0 {
+                this.nudge_volume(delta, cx);
+            }
+        }))
     }
 }
 
