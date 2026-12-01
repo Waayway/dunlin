@@ -50,6 +50,7 @@ import com.vanwaaij.dunlin.ui.login.CheckingSplash
 import com.vanwaaij.dunlin.ui.login.LoginUiState
 import com.vanwaaij.dunlin.ui.login.LoginViewModel
 import com.vanwaaij.dunlin.ui.nav.DunlinNavHost
+import com.vanwaaij.dunlin.ui.player.miniPlayerDrag
 import com.vanwaaij.dunlin.ui.nav.Routes
 import com.vanwaaij.dunlin.ui.nav.TopLevelDestination
 import com.vanwaaij.dunlin.ui.nav.WidthClass
@@ -208,6 +209,11 @@ private fun SignedInShell(
                                     onOpen = { navController.navigate(Routes.NOW_PLAYING) },
                                     onPlayPause = player::playPause,
                                     onNext = player::next,
+                                    // Drag the strip up to open Now Playing; tapping it
+                                    // still does the same thing.
+                                    rowModifier = Modifier.miniPlayerDrag {
+                                        navController.navigate(Routes.NOW_PLAYING)
+                                    },
                                 )
                                 BottomBar(
                                     currentRoute = route,

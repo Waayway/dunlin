@@ -261,6 +261,38 @@ object Motion {
     }
 
     /**
+     * The mini-player-to-Now-Playing drag, and Now Playing's drag back down
+     * (`ui/player/PlayerDrag.kt`). Distances are in dp and velocities in dp per second, so
+     * the gesture feels the same on a 420 dpi phone as on a 160 dpi tablet.
+     */
+    object Sheet {
+        /** How far the mini player can be lifted; past [OPEN_FRACTION] of it, it opens. */
+        const val OPEN_DISTANCE_DP = 72f
+
+        /** How much of the lift a slow drag has to cover to open Now Playing. */
+        const val OPEN_FRACTION = 0.5f
+
+        /** How much of the screen a slow drag has to cover to dismiss Now Playing. */
+        const val DISMISS_FRACTION = 0.25f
+
+        /** Past this, a drag commits however far it got — a flick is an intention. */
+        const val FLICK_VELOCITY_DP_S = 450f
+
+        /**
+         * The mini player moves this fraction of the finger's distance. Resistance, so a
+         * 300-pixel drag does not throw a 64 dp strip into the top bar, and so the strip
+         * reads as attached to something.
+         */
+        const val LIFT_RESISTANCE = 0.4f
+
+        /** How much of the screen Now Playing has to travel to reach [DIM_MAX]. */
+        const val DIM_OVER = 0.6f
+
+        /** How far Now Playing dims while it is being dragged away. */
+        const val DIM_MAX = 0.4f
+    }
+
+    /**
      * Which motion to use between [from] and [to].
      *
      * Now Playing wins over everything, because it is the one destination that comes from

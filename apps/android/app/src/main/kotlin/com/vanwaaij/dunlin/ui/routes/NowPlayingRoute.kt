@@ -1,6 +1,7 @@
 package com.vanwaaij.dunlin.ui.routes
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
 import com.vanwaaij.dunlin.ui.nav.WidthClass
+import com.vanwaaij.dunlin.ui.player.dragDownToDismiss
 import com.vanwaaij.dunlin.ui.screens.NowPlayingScreen
 import com.vanwaaij.dunlin.ui.screens.NowPlayingViewModel
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
@@ -23,6 +25,7 @@ fun NowPlayingRoute(
     container: AppContainer,
     player: PlayerViewModel,
     widthClass: WidthClass,
+    onBack: () -> Unit,
 ) {
     val viewModel: NowPlayingViewModel = viewModel(
         factory = ContainerViewModelFactory(container) { NowPlayingViewModel(it.backend) },
@@ -61,6 +64,9 @@ fun NowPlayingRoute(
         onPlayQueueItem = { player.play(PlaySource.SingleTrack(it.track.id)) },
         onRemoveQueueItem = { player.removeFromQueue(it.entryId) },
         actions = actions,
+        // Drag the screen down to go back, continuously. The modifier is given here rather
+        // than inside the screen because only the route knows what "back" means.
+        modifier = Modifier.dragDownToDismiss(onBack),
     )
 
     if (sleepOpen) {

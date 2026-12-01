@@ -76,7 +76,12 @@ fun DunlinNavHost(
             QueueRoute(player, contentPadding)
         }
         composable(Routes.NOW_PLAYING) {
-            NowPlayingRoute(container, player, widthClass)
+            NowPlayingRoute(
+                container = container,
+                player = player,
+                widthClass = widthClass,
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(Routes.ALBUM) { entry ->
             AlbumRoute(
