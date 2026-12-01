@@ -3,37 +3,70 @@ package com.vanwaaij.dunlin.ui.theme
 import androidx.compose.ui.unit.dp
 
 /**
- * Every size the UI uses. Like the colours, sizes are not written inline in a screen,
- * so the whole app can be retuned from one file.
+ * Every size the UI uses, by the name the UI uses, derived from [DesktopSizes] wherever the
+ * desktop has a token for the same thing.
+ *
+ * Six values are **not** the desktop's, and each is a finger rather than a pointer:
+ * [touchTarget], [playButton], [heartColumn], [rowHeight], [rowArt] and [artistAvatar].
+ * Material's accessibility floor is a 48 dp target; the desktop's equivalents are
+ * `icon_button_size` 32, `play_button_size` 40 and `row_favorite_width` 28, which are
+ * mouse-sized. A phone row is also two lines (title over artist) where the desktop's is
+ * one, so it cannot be `row_height` 48 tall. `apps/android/docs/theme-parity.md` lists all
+ * six with the same reasons, and [gapTiny] and [mosaicCorner], which are smaller than the
+ * desktop's smallest spacing token.
  */
 object Dimens {
-    val gutter = 16.dp
-    val gapTiny = 4.dp
-    val gapSmall = 8.dp
-    val gap = 12.dp
-    val gapLarge = 24.dp
+    val gutter = DesktopSizes.padding
+    val gapSmall = DesktopSizes.gapSmall
+    val gap = DesktopSizes.gap
 
-    /** Track row: a fixed height keeps the trailing columns aligned in every row. */
+    /** Two gaps: the breathing room between a shelf and the next one. */
+    val gapLarge = DesktopSizes.gap * 2
+
+    /** Smaller than `gap_small`, the desktop's smallest: inside a badge, and nowhere else. */
+    val gapTiny = 4.dp
+
+    /**
+     * A track row. Two lines of text (the title at `md`, the artist at `xs`) and a 44 dp
+     * cover do not fit the desktop's 48 dp one-line row, so this is the one height that is
+     * a phone's and not the desktop's.
+     */
     val rowHeight = 60.dp
     val rowArt = 44.dp
 
-    /** The fixed trailing columns of a TrackRow, matching the desktop track list. */
+    /** The fixed trailing columns of a track row, in the desktop's own widths. */
     val heartColumn = 40.dp
-    val qualityColumn = 52.dp
-    val durationColumn = 48.dp
+    val qualityColumn = DesktopSizes.rowQualityWidth
+    val durationColumn = DesktopSizes.rowDurationWidth
 
-    val albumCard = 150.dp
+    /** A card's cover and a detail page's: the desktop's `cover_size`. */
+    val albumCard = DesktopSizes.coverSize
+    val detailHeaderArt = DesktopSizes.coverSize
     val artistAvatar = 52.dp
-    val miniPlayerHeight = 64.dp
-    val miniPlayerArt = 48.dp
-    val detailHeaderArt = 180.dp
-    val nowPlayingMaxArt = 420.dp
-    val badgeCorner = 3.dp
-    val timelineHeight = 4.dp
-    val sheetHandleWidth = 32.dp
+
+    /** The mini player is the desktop player bar's controls row, to the pixel. */
+    val miniPlayerHeight = DesktopSizes.playerBarControlsRowHeight
+    val miniPlayerArt = DesktopSizes.rowHeight
+
+    /** A cap, not a size: a phone is narrower than this long before it matters. */
+    val nowPlayingMaxArt = DesktopSizes.nowPlayingCoverMax
+
+    val badgeCorner = DesktopSizes.radiusSmall
+
+    /** The seek rail's resting thickness (`rail_height`; the desktop thickens it on hover). */
+    val timelineHeight = DesktopSizes.railHeight
+    val sheetHandleWidth = DesktopSizes.rowNumberWidth
+
+    /** gpui's `border_1()`, the only border width the desktop draws. */
     val hairline = 1.dp
+
+    /** The grout of a playlist's 2x2 mosaic: a line, not a gap. */
     val mosaicCorner = 1.dp
+
+    /** Material's accessibility floor. The desktop's `icon_button_size` is 32. */
     val touchTarget = 48.dp
+
+    /** The desktop's `play_button_size` is 40, which is 8 dp short of being tappable. */
     val playButton = 56.dp
 
     /**
@@ -47,5 +80,5 @@ object Dimens {
     val mediumWidthBreakpoint = 600.dp
     val expandedWidthBreakpoint = 840.dp
     val railWidth = 80.dp
-    val detailPaneMin = 360.dp
+    val detailPaneMin = DesktopSizes.fieldWidth
 }
