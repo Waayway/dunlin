@@ -108,13 +108,12 @@ private fun SignedInShell(
 ) {
     val navController = rememberNavController()
     val player: PlayerViewModel = viewModel(
-        factory = ContainerViewModelFactory(container) { PlayerViewModel(it.backend) },
+        factory = ContainerViewModelFactory(container) { PlayerViewModel(it.backend, it.feedback) },
     )
     val transport by player.transport.collectAsStateWithLifecycle()
     // Collected but deliberately NOT read here: the shell hands the State down as a lambda,
     // so a position tick invalidates the seek bar and the progress line, not the Scaffold.
     val position = player.position.collectAsStateWithLifecycle()
-    val message by player.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var sleepOpen by remember { mutableStateOf(false) }
 
@@ -135,12 +134,6 @@ private fun SignedInShell(
     // for: until this lands every heart in the app is drawn as unknown rather than empty.
     // Idempotent and shared with the container's library probe, so it is one request.
     LaunchedEffect(container.favorites) { container.favorites.ensureLoaded() }
-
-    LaunchedEffect(message) {
-        val text = message ?: return@LaunchedEffect
-        snackbar.showSnackbar(text)
-        player.consumeMessage()
-    }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route

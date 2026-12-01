@@ -5,6 +5,7 @@ import com.vanwaaij.dunlin.backend.fake.FixtureCatalogue
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.ui.feedback.ActionFeedback
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,7 +43,7 @@ class PlayerSliceTest {
     @Test
     fun `the transport slice does not emit when only the position moves`() = runTest(dispatcher) {
         val backend = FakeBackend()
-        val viewModel = PlayerViewModel(backend)
+        val viewModel = PlayerViewModel(backend, ActionFeedback())
         val seen = mutableListOf<TransportState>()
         val job = launch { viewModel.transport.collect { seen += it } }
 
@@ -64,7 +65,7 @@ class PlayerSliceTest {
     @Test
     fun `the queue slice does not emit when only the position moves`() = runTest(dispatcher) {
         val backend = FakeBackend()
-        val viewModel = PlayerViewModel(backend)
+        val viewModel = PlayerViewModel(backend, ActionFeedback())
         val seen = mutableListOf<QueueState>()
         val job = launch { viewModel.queue.collect { seen += it } }
 
@@ -86,7 +87,7 @@ class PlayerSliceTest {
     @Test
     fun `the current track id does not emit when only the position moves`() = runTest(dispatcher) {
         val backend = FakeBackend()
-        val viewModel = PlayerViewModel(backend)
+        val viewModel = PlayerViewModel(backend, ActionFeedback())
         val seen = mutableListOf<Any?>()
         val job = launch { viewModel.currentTrackId.collect { seen += it } }
 
@@ -108,7 +109,7 @@ class PlayerSliceTest {
     @Test
     fun `the position slice is the one that does emit on every tick`() = runTest(dispatcher) {
         val backend = FakeBackend()
-        val viewModel = PlayerViewModel(backend)
+        val viewModel = PlayerViewModel(backend, ActionFeedback())
         val seen = mutableListOf<PlaybackPosition>()
         val job = launch { viewModel.position.collect { seen += it } }
 
@@ -130,7 +131,7 @@ class PlayerSliceTest {
     @Test
     fun `the transport slice does emit when the track or the status changes`() = runTest(dispatcher) {
         val backend = FakeBackend()
-        val viewModel = PlayerViewModel(backend)
+        val viewModel = PlayerViewModel(backend, ActionFeedback())
         val seen = mutableListOf<TransportState>()
         val job = launch { viewModel.transport.collect { seen += it } }
 

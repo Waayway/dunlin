@@ -11,13 +11,14 @@ import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
 import com.vanwaaij.dunlin.domain.SleepTimer
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.ui.feedback.ActionFeedback
+import com.vanwaaij.dunlin.ui.feedback.UserAction
+import com.vanwaaij.dunlin.ui.feedback.reportFailure
 import com.vanwaaij.dunlin.ui.player.PlaybackPosition
 import com.vanwaaij.dunlin.ui.player.QueueState
 import com.vanwaaij.dunlin.ui.player.TransportState
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -36,11 +37,17 @@ import kotlinx.coroutines.launch
  * [currentTrackId] for the one highlighted row in a list, and [position] for the seek bar.
  * Only [position] emits on a tick.
  *
- * Failures (including "AI tracks are off: turn on to play") land in [message]; the shell
- * shows them in a snackbar and clears them with [consumeMessage].
+ * Failures (including "AI tracks are off: turn on to play") go to [ActionFeedback], which
+ * is the app's one snackbar queue: de-duplicated, logged under `DunlinAction`, and with a
+ * Retry on the actions where repeating the call cannot do the work twice. Before phase 9k
+ * this was a `message` field of its own that the shell watched, which meant two snackbar
+ * mechanisms, no log line and no retry.
  */
 @Stable
-class PlayerViewModel(private val backend: Backend) : ViewModel() {
+class PlayerViewModel(
+    private val backend: Backend,
+    private val feedback: ActionFeedback,
+) : ViewModel() {
 
     /**
      * The upstream snapshot, collected eagerly: the commands below read `.value` to decide
@@ -63,56 +70,60 @@ class PlayerViewModel(private val backend: Backend) : ViewModel() {
     val position: StateFlow<PlaybackPosition> =
         slice(PlaybackPosition.of(snapshot.value), PlaybackPosition::of)
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
-
-    fun consumeMessage() {
-        _message.value = null
-    }
-
+    /**
+     * A refusal the UI itself decided, not the backend: tapping a row the AI filter has
+     * blocked (decision D4). It is a refused play, so it is worded and queued as one.
+     */
     fun report(text: String) {
-        _message.value = text
+        feedback.failed(UserAction.Play, reason = text)
     }
 
-    fun play(source: PlaySource) = run { backend.play(source) }
+    fun play(source: PlaySource) = run(UserAction.Play) { backend.play(source) }
 
-    fun playPause() = run {
+    fun playPause() = run(UserAction.PlayPause) {
         if (snapshot.value.isPlaying) backend.pause() else backend.resume()
     }
 
-    fun next() = run { backend.next() }
+    fun next() = run(UserAction.Skip) { backend.next() }
 
-    fun previous() = run { backend.previous() }
+    fun previous() = run(UserAction.Skip) { backend.previous() }
 
-    fun seek(ms: Long) = run { backend.seek(ms) }
+    fun seek(ms: Long) = run(UserAction.Seek) { backend.seek(ms) }
 
-    fun enqueue(ids: List<TrackId>) = run { backend.enqueue(ids) }
+    fun enqueue(ids: List<TrackId>) = run(UserAction.Enqueue) { backend.enqueue(ids) }
 
-    fun removeFromQueue(entryId: String) = run { backend.removeFromQueue(entryId) }
+    fun removeFromQueue(entryId: String) =
+        run(UserAction.RemoveFromQueue) { backend.removeFromQueue(entryId) }
 
-    fun setSleepTimer(timer: SleepTimer) = run { backend.setSleepTimer(timer) }
+    fun setSleepTimer(timer: SleepTimer) =
+        run(UserAction.SetSleepTimer) { backend.setSleepTimer(timer) }
 
-    fun setVolumePosition(position: Float) = run { backend.setVolumePosition(position) }
+    fun setVolumePosition(position: Float) =
+        run(UserAction.SetVolume) { backend.setVolumePosition(position) }
 
     /** Off -> Shuffle -> keep album runs -> keep artist runs -> Off. */
-    fun cycleShuffle() = run {
+    fun cycleShuffle() = run(UserAction.SetShuffle) {
         val modes = ShuffleMode.entries
         backend.setShuffle(modes[(modes.indexOf(snapshot.value.shuffle) + 1) % modes.size])
     }
 
     /** Used by the "Shuffle" button on a detail page, which arms a mode rather than cycling. */
-    fun setShuffle(mode: ShuffleMode) = run { backend.setShuffle(mode) }
+    fun setShuffle(mode: ShuffleMode) = run(UserAction.SetShuffle) { backend.setShuffle(mode) }
 
-    fun cycleRepeat() = run {
+    fun cycleRepeat() = run(UserAction.SetRepeat) {
         val modes = RepeatMode.entries
         backend.setRepeat(modes[(modes.indexOf(snapshot.value.repeat) + 1) % modes.size])
     }
 
-    /** Runs a backend call and surfaces its failure message, so no call site needs a catch. */
-    private fun run(call: suspend () -> BackendResult<Unit>) {
+    /**
+     * Runs a backend command and reports its failure, so no call site needs a catch and
+     * none of them can drop the result. The Retry button repeats this same call —
+     * [ActionFeedback] withholds it for the actions that are not idempotent, which is why
+     * `enqueue` cannot be retried into two adds.
+     */
+    private fun run(action: UserAction, call: suspend () -> BackendResult<Unit>) {
         viewModelScope.launch {
-            val result = call()
-            if (result is BackendResult.Failed) _message.value = result.message
+            call().reportFailure(feedback, action, retry = { run(action, call) })
         }
     }
 

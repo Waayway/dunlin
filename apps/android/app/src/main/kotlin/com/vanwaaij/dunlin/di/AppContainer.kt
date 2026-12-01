@@ -34,6 +34,8 @@ import com.vanwaaij.dunlin.secrets.KeystoreCipher
 import com.vanwaaij.dunlin.ui.favorites.FavoriteState
 import com.vanwaaij.dunlin.ui.feedback.ActionFeedback
 import com.vanwaaij.dunlin.ui.feedback.LogcatActionLog
+import com.vanwaaij.dunlin.ui.feedback.UserAction
+import com.vanwaaij.dunlin.ui.feedback.reportFailure
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -176,9 +178,14 @@ class AppContainer private constructor(
                 }
             }
         }
-        // Keep the backend's AI filter in step with the setting.
+        // Keep the backend's AI filter in step with the setting. A refused write is shown:
+        // the setting would otherwise say one thing while the backend did another, which
+        // for decision D4 means AI tracks playing after the owner switched them off.
         scope.launch {
-            settings.state.collect { backend.setAllowAiTracks(it.allowAiTracks) }
+            settings.state.collect { current ->
+                backend.setAllowAiTracks(current.allowAiTracks)
+                    .reportFailure(feedback, UserAction.SetAiFilter)
+            }
         }
         // ...and start watching for the first play, which is what starts the media service.
         playbackLink?.start()

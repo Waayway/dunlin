@@ -7,8 +7,11 @@ import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.SortKey
 import com.vanwaaij.dunlin.domain.SortOrder
+import com.vanwaaij.dunlin.ui.feedback.ActionFeedback
+import com.vanwaaij.dunlin.ui.feedback.ActionNotice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -105,12 +108,18 @@ class ViewModelStateTest {
     @Test
     fun `the player view model reports a blocked AI track as a message`() = runTest(dispatcher) {
         val aiAlbum = catalogue.albums.first { it.title == "Synthetic Dawn" }
-        val viewModel = PlayerViewModel(FakeBackend(allowAiTracks = false))
+        val feedback = ActionFeedback()
+        val notices = mutableListOf<ActionNotice>()
+        val collector = launch { feedback.notices.collect { notices += it } }
+        val viewModel = PlayerViewModel(FakeBackend(allowAiTracks = false), feedback)
+
         viewModel.play(PlaySource.Album(aiAlbum.id))
         advanceUntilIdle()
-        assertEquals("AI tracks are off: turn on to play", viewModel.message.value)
-        viewModel.consumeMessage()
-        assertEquals(null, viewModel.message.value)
+
+        // The backend's own sentence, unwrapped: `UserAction.Play` has no verb of its own
+        // because this one already reads as English.
+        assertEquals("AI tracks are off: turn on to play", notices.single().message)
+        collector.cancel()
     }
 
     @Test
