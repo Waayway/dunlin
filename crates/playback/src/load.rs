@@ -89,6 +89,13 @@ pub(crate) async fn resolve_and_queue_next(
 }
 
 fn fail(hub: &StateHub, err: &CoreError) {
+    // The player's `error` field reaches the UI, but a user reading the terminal (or a bug
+    // report) saw nothing: a failed track was skipped without a trace. Log every failure.
+    tracing::warn!(
+        target: "playback",
+        error = %app_core::error_chain(err),
+        "a track failed before playback started"
+    );
     hub.mutate(|inner| {
         inner.state.buffering = false;
         inner.state.error = Some(err.to_string());

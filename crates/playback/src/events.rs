@@ -139,6 +139,11 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
             }
         }
         EngineEvent::Error(message) => {
+            tracing::warn!(
+                target: "playback",
+                error = %message,
+                "the audio engine reported an error; moving on to the next track"
+            );
             let to_load = hub.mutate(|inner| {
                 inner.state.buffering = false;
                 inner.state.error = Some(message.clone());
