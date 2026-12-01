@@ -66,6 +66,14 @@ class PlayerViewModel(
     /** Which row a track list should highlight — a track id changes far less often than a tick. */
     val currentTrackId: StateFlow<TrackId?> = slice(snapshot.value.current?.id) { it.current?.id }
 
+    /**
+     * Just the play/pause bit, for the leaves that only need that: the equalizer bars on
+     * the playing row (through `LocalIsPlaying`). A `Boolean` slice changes when playback
+     * starts or stops and at no other time.
+     */
+    val isPlaying: StateFlow<Boolean> =
+        slice(TransportState.of(snapshot.value).isPlaying) { TransportState.of(it).isPlaying }
+
     /** The only slice that moves on every tick. Read it through a lambda, in a leaf. */
     val position: StateFlow<PlaybackPosition> =
         slice(PlaybackPosition.of(snapshot.value), PlaybackPosition::of)

@@ -50,6 +50,7 @@ import com.vanwaaij.dunlin.ui.login.CheckingSplash
 import com.vanwaaij.dunlin.ui.login.LoginUiState
 import com.vanwaaij.dunlin.ui.login.LoginViewModel
 import com.vanwaaij.dunlin.ui.nav.DunlinNavHost
+import com.vanwaaij.dunlin.ui.player.LocalIsPlaying
 import com.vanwaaij.dunlin.ui.player.miniPlayerDrag
 import com.vanwaaij.dunlin.ui.nav.Routes
 import com.vanwaaij.dunlin.ui.nav.TopLevelDestination
@@ -116,6 +117,8 @@ private fun SignedInShell(
     // Collected but deliberately NOT read here: the shell hands the State down as a lambda,
     // so a position tick invalidates the seek bar and the progress line, not the Scaffold.
     val position = player.position.collectAsStateWithLifecycle()
+    // Also collected without being read here, and provided below as `LocalIsPlaying`.
+    val isPlaying = player.isPlaying.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var sleepOpen by remember { mutableStateOf(false) }
 
@@ -167,6 +170,9 @@ private fun SignedInShell(
         CompositionLocalProvider(
             LocalSnackbar provides snackbar,
             LocalFavorites provides container.favorites,
+            // A State, not a Boolean: the equalizer bars on the playing row read it in
+            // their own leaf, so starting playback recomposes three bars and not the shell.
+            LocalIsPlaying provides isPlaying,
         ) {
             // The first play is where the notification permission is asked for, and this is
             // where the app already knows playback started.

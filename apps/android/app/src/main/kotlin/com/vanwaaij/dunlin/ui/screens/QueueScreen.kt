@@ -11,13 +11,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import com.vanwaaij.dunlin.ui.components.PressableIconButton
 import com.vanwaaij.dunlin.ui.player.QueueState
 import com.vanwaaij.dunlin.domain.QueueItem
 import com.vanwaaij.dunlin.ui.components.TrackRow
@@ -102,8 +102,12 @@ private fun LazyListScope.queueItems(
         TrackRow(
             track = entry.track,
             onClick = { onPlayNow(entry) },
+            // The queue is the one list in the app that is edited while it is on screen —
+            // removed, re-ordered, added to — so this is where `animateItem` earns its
+            // keep: a removed row closes the gap instead of the rows below it jumping up.
+            modifier = Modifier.animateItem(),
             trailing = {
-                IconButton(onClick = { onRemove(entry) }) {
+                PressableIconButton(onClick = { onRemove(entry) }) {
                     Icon(Icons.Filled.Close, contentDescription = "Remove from queue")
                 }
             },

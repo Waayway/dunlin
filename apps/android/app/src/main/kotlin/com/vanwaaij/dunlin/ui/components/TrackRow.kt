@@ -65,12 +65,26 @@ fun TrackRow(
             leading()
             Box(Modifier.width(Dimens.gap))
         } else {
-            CoverArt(
-                url = track.coverUrl,
-                id = track.albumId.value,
-                title = track.albumTitle,
-                modifier = Modifier.size(Dimens.rowArt),
-            )
+            Box(Modifier.size(Dimens.rowArt)) {
+                CoverArt(
+                    url = track.coverUrl,
+                    id = track.albumId.value,
+                    title = track.albumTitle,
+                    modifier = Modifier.size(Dimens.rowArt),
+                )
+                // The playing row says so in the corner of its own cover, and the bars
+                // bounce only while it is actually playing (`EqualizerBars` reads
+                // `LocalIsPlaying`). The title is still tinted too: this is an addition,
+                // not a replacement.
+                if (isCurrent) {
+                    EqualizerBars(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(Dimens.gapTiny)
+                            .size(Dimens.equalizerBars),
+                    )
+                }
+            }
             Box(Modifier.width(Dimens.gap))
         }
 
