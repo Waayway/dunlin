@@ -142,6 +142,12 @@ object Motion {
 
         /** The seek thumb while it is held. */
         const val SEEK_THUMB = 1.6f
+
+        /** The lyric line being sung, against the ones that are not. */
+        const val LYRIC_ACTIVE = 1.08f
+
+        /** How far the lines that are not being sung are dimmed. */
+        const val LYRIC_DIM = 0.55f
     }
 
     /**

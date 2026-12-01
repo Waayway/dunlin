@@ -2,6 +2,7 @@
 
 package com.vanwaaij.dunlin.ui.screens
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +18,14 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.backend.BackendResult
@@ -33,6 +36,8 @@ import com.vanwaaij.dunlin.ui.components.CoverArt
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerControls
 import com.vanwaaij.dunlin.ui.components.Timeline
+import com.vanwaaij.dunlin.ui.motion.LocalReduceMotion
+import com.vanwaaij.dunlin.ui.motion.Motion
 import com.vanwaaij.dunlin.ui.nav.WidthClass
 import com.vanwaaij.dunlin.ui.player.PlaybackPosition
 import com.vanwaaij.dunlin.ui.player.QueueState
@@ -76,6 +81,16 @@ fun NowPlayingScreen(
 
     var tab by remember { mutableStateOf(NowPlayingTab.Lyrics) }
 
+    // The cover sits back a little while playback is paused and comes up again on play —
+    // the record stopping and starting. Read inside `graphicsLayer`, so the spring moves
+    // one layer and recomposes nothing: not the titles under it, not the lyrics pane.
+    val reduce = LocalReduceMotion.current
+    val coverScale = remember { Animatable(if (transport.isPlaying) 1f else Motion.Scale.PAUSED_COVER) }
+    LaunchedEffect(transport.isPlaying, reduce) {
+        val target = if (transport.isPlaying) 1f else Motion.Scale.PAUSED_COVER
+        if (reduce) coverScale.snapTo(target) else coverScale.animateTo(target, Motion.Spring.settle)
+    }
+
     val player: @Composable (Modifier) -> Unit = { paneModifier ->
         Column(
             modifier = paneModifier.padding(Dimens.gutter),
@@ -88,7 +103,12 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .sizeIn(maxWidth = Dimens.nowPlayingMaxArt, maxHeight = Dimens.nowPlayingMaxArt)
                     .fillMaxWidth()
-                    .aspectRatio(1f),
+                    .aspectRatio(1f)
+                    .graphicsLayer {
+                        val value = coverScale.value
+                        scaleX = value
+                        scaleY = value
+                    },
                 shape = MaterialTheme.shapes.large,
                 size = CoverSize.Full,
             )
