@@ -365,6 +365,70 @@ speaker. Install the staging APK, then:
    plus **Copy diagnostics** (Settings → Developer → Diagnostics). The copied block carries no token,
    no email, no track title and no id.
 
+## Looking like the desktop (phase 9j)
+
+Every colour, size, radius and text style in this app is now the desktop shell's own, from
+`crates/app-ui/src/theme.rs`. The phase-9a palette (a muted blue-grey on `0x0E0F12`) is
+gone: the dark background is `0x121212` and the accent is `0x3BA7E0`, as on the desktop.
+**`apps/android/docs/theme-parity.md`** is the full account — every token, where it is used,
+and every place that still differs with the reason.
+
+Material 3 is still the component framework; what changed is that its colour roles are
+mapped from the desktop's tokens in one place, `ui/theme/DunlinColorSchemes.kt`:
+
+| Material role | desktop token | what it colours |
+|---|---|---|
+| `primary`, `secondary`, `tertiary`, `inversePrimary` | `accent` | the play button, the seek and volume fill, the slider, the switch, the snackbar's action |
+| `onPrimary`, `onSecondary`, `onTertiary`, `onError` | `accent_text` | the glyph inside a filled accent |
+| `primaryContainer` / `onPrimaryContainer`, the `*Fixed` family | `selection` / `text` | the accent-tinted container |
+| `secondaryContainer`, `tertiaryContainer` / their `on…` | `surface_active` / `text` | the selected bottom-bar item, selected chips |
+| `background` / `onBackground` | `background` / `text` | every page |
+| `surface` / `onSurface` | `surface` / `text` | the top bar, the bottom bar, the mini player, cards, sheets, dialogs, menus, the snackbar |
+| `surfaceVariant` / `onSurfaceVariant` | `surface_hover` / `text_muted` | second lines, metadata, unselected labels |
+| every `surfaceContainer*`, `surfaceBright`, `surfaceTint` | `surface` | Material's elevation ladder, collapsed: the desktop has one card colour and tints nothing |
+| `surfaceDim` | `background` | — |
+| `inverseSurface` / `inverseOnSurface` | `surface` / `text` | the snackbar is a card, not an inverted one |
+| `error` / `errorContainer` / `onErrorContainer` | `danger` / `surface_active` / `danger` | the desktop colours text and icons with danger, it never fills with it |
+| `outline`, `outlineVariant` | `border` | dividers, outlined buttons, text-field borders |
+| `scrim` | the **dark** palette's `background` | the veil behind a sheet, dark in both themes |
+
+Three things worth knowing:
+
+- **No dynamic colour.** Material's wallpaper-derived scheme is deliberately not offered: a
+  palette that changes with the wallpaper is a different product every time.
+- **No bundled font.** The desktop asks for `".SystemUIFont"` — the platform's own UI font —
+  and nothing in the gpui stack carries a font file, so Android asks for the device's own
+  sans and bundles nothing. The sizes are the desktop stack's own five steps (12/16 to
+  20/28) with the body at 16/24, which is what the desktop renders at.
+- **Light and dark follow the system**, as the desktop does with `ThemeChoice::System`;
+  Settings → Appearance still overrides it either way.
+
+### Owner checklist for phase 9j
+
+Nothing below has been verified here — this host renders nothing, and Compose previews
+cannot be viewed on it. Install the staging APK and compare it with the desktop screenshot
+you have:
+
+1. **Home and Now Playing, side by side with the desktop.** The page background, the card
+   and bar colour, the accent on the play button and the seek bar, and the text sizes: a
+   title line should be the same size relative to its row as it is on the desktop.
+2. **Light mode.** Settings → Appearance → Light (or the system setting, with Appearance on
+   "System"): an off-white page, white cards, the deeper blue accent. Nothing should stay
+   dark, and no text should go pale-on-pale.
+3. **The cover placeholders.** Turn off Wi-Fi or open an item with no art: the placeholder
+   is now the desktop's own gradient, so **the same album should be the same colour on both
+   machines**. That is the easiest parity check in the app.
+4. **The AI and E badges.** Both are filled pills now, not outlines: "E" and the quality
+   label are neutral grey on `surface_active`, "AI" is pale blue on a dark blue. In light
+   mode they invert. They sit in a track row and on the Now Playing screen.
+5. **A failure's snackbar.** Settings → Developer → Fake sign-in → anything that fails, or
+   play an AI-tagged track with "Allow AI-generated tracks" off: the snackbar should be a
+   dark card with a red circle-x in front of the sentence — not a light slab.
+
+**What to send back:** a screenshot of each of the five, light and dark where it applies,
+next to the desktop shot. Anything that reads as too big, too small or the wrong colour is
+a number in `ui/theme/`, not a rewrite — say which screen and what looked wrong.
+
 ## Owner test stages
 
 Seven stages, in this order. Each one says what to look at and what to send back; a stage that fails makes
@@ -637,7 +701,7 @@ di/            AppContainer: manual DI, picks the backend, owns the settings sto
 car/           the one log tag (DunlinCar) and the Android Auto settings deep link
 playback/      the Media3 session: DunlinPlayer over Backend, the browse tree, audio focus
 resume/        what to resume: the durable store, the recorder, the policy and the log
-ui/theme/      the only colours, sizes, shapes and type in the app
+ui/theme/      the only colours, sizes, shapes and type in the app, all from the desktop (docs/theme-parity.md)
 ui/nav/        routes and the adaptive navigation shell (bottom bar / rail)
 ui/screens/    one file per screen + one ViewModel per screen
 ui/components/ TrackRow, AlbumCard, MiniPlayer, sheets, badges, …
