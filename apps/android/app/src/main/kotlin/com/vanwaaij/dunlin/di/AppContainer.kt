@@ -31,6 +31,8 @@ import com.vanwaaij.dunlin.playback.Media3SessionConnector
 import com.vanwaaij.dunlin.playback.PlaybackLink
 import com.vanwaaij.dunlin.secrets.EncryptedFileSecrets
 import com.vanwaaij.dunlin.secrets.KeystoreCipher
+import com.vanwaaij.dunlin.ui.feedback.ActionFeedback
+import com.vanwaaij.dunlin.ui.feedback.LogcatActionLog
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -60,6 +62,11 @@ class AppContainer private constructor(
     /** The resume store, recorder, policy and browse tree; see [CarDeps]. */
     val car: CarDeps,
     private val scope: CoroutineScope,
+    /**
+     * Where a refused action becomes a sentence on screen and a line in logcat. One per
+     * process, because the snackbar host is one per process (phase 9k).
+     */
+    val feedback: ActionFeedback = ActionFeedback(),
     /** Where the real core is: loading, ready or failed. [CoreStatus.NotStarted] on a fake. */
     val coreStatus: StateFlow<CoreStatus> = MutableStateFlow(CoreStatus.NotStarted),
     /**
@@ -298,6 +305,7 @@ class AppContainer private constructor(
             return AppContainer(
                 backend = backend,
                 settings = settings,
+                feedback = ActionFeedback(LogcatActionLog()),
                 car = CarDeps.build(
                     backend = backend,
                     settings = settings,

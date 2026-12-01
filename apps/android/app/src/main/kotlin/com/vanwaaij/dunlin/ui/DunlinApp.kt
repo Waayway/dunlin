@@ -44,6 +44,7 @@ import com.vanwaaij.dunlin.ui.components.MiniPlayer
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerBar
 import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
+import com.vanwaaij.dunlin.ui.feedback.ActionFeedbackHost
 import com.vanwaaij.dunlin.ui.login.CheckingSplash
 import com.vanwaaij.dunlin.ui.login.LoginUiState
 import com.vanwaaij.dunlin.ui.login.LoginViewModel
@@ -125,6 +126,10 @@ private fun SignedInShell(
     val showFrameStats by remember(container) {
         container.settings.state.map { it.showFrameStats }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = container.settings.current.showFrameStats)
+
+    // Everything a refused action has to say goes through here: one collector, one host,
+    // de-duplicated and logged under `DunlinAction` (phase 9k).
+    ActionFeedbackHost(container.feedback, snackbar)
 
     LaunchedEffect(message) {
         val text = message ?: return@LaunchedEffect
