@@ -129,6 +129,10 @@
 #                 dipped -6 dB: a boosted bass shelf with a dipped mid bell.
 #   settings-equalizer-lowpass  an 11th point added near 6 kHz and switched to
 #                 Low-pass: the curve rolls off above the corner.
+#   settings-equalizer-highpass  an 11th point added near 600 Hz and switched to
+#                 High-pass: the curve rolls off below the corner.
+#   settings-equalizer-12-points  two points added (near 600 Hz and 6 kHz) on top of
+#                 the ten ISO ones: twelve numbered handles, the panel's own max.
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
 #                 integration reports chosen by --fake-integration-state.
@@ -206,6 +210,7 @@ case "$page" in
     settings-loudness | settings-loudness-on | \
     settings-equalizer | settings-equalizer-rock | \
     settings-equalizer-shelf | settings-equalizer-lowpass | \
+    settings-equalizer-highpass | settings-equalizer-12-points | \
     settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict | \
     integrations | text-input)
     fake_login_state="logged-in"
@@ -213,7 +218,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, settings-equalizer-highpass, settings-equalizer-12-points, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -1005,21 +1010,17 @@ case "$page" in
     # Point 1's handle, on the 0 dB line at 31.5 Hz.
     DISPLAY="$display" xdotool mousemove --sync 342 296 click 1
     sleep 1
-    # The panel's Type row: "Low shelf".
-    DISPLAY="$display" xdotool mousemove --sync 387 481 click 1
+    # The panel's Type row: the second icon button, "Low shelf".
+    DISPLAY="$display" xdotool mousemove --sync 321 477 click 1
     sleep 1
-    # The Gain row's "+", 0.5 dB a click: twelve clicks is +6 dB.
-    for _ in $(seq 1 12); do
-      DISPLAY="$display" xdotool mousemove --sync 410 661 click 1
-    done
+    # The Gain slider: a click at 70% along its 200px rail is (6 - -15) / 30 = +6 dB.
+    DISPLAY="$display" xdotool mousemove --sync 407 631 click 1
     sleep 1
     # Point 6's handle, still on the 0 dB line at 1 kHz (unaffected by point 1 above).
     DISPLAY="$display" xdotool mousemove --sync 830 296 click 1
     sleep 1
-    # The Gain row's "−": twelve clicks is -6 dB.
-    for _ in $(seq 1 12); do
-      DISPLAY="$display" xdotool mousemove --sync 287 661 click 1
-    done
+    # The Gain slider at 30% along its rail: (-6 - -15) / 30 = -6 dB.
+    DISPLAY="$display" xdotool mousemove --sync 327 631 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
@@ -1041,8 +1042,49 @@ case "$page" in
     DISPLAY="$display" xdotool mousemove --sync 1083 296
     DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
     sleep 1
-    # The new (11th) point's panel: the Type row's "Low-pass".
-    DISPLAY="$display" xdotool mousemove --sync 607 481 click 1
+    # The new (11th) point's panel: the Type row's fourth icon, "Low-pass".
+    DISPLAY="$display" xdotool mousemove --sync 397 477 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer-highpass)
+    # As settings-equalizer, then an 11th point added near 600 Hz (empty graph space,
+    # away from any of the ten ISO centres) and switched to High-pass: the curve rolls
+    # off below the corner.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    # Empty graph space at ~600 Hz, 0 dB.
+    DISPLAY="$display" xdotool mousemove --sync 750 296
+    DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
+    sleep 1
+    # The new (11th) point's panel: the Type row's fifth icon, "High-pass".
+    DISPLAY="$display" xdotool mousemove --sync 435 477 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer-12-points)
+    # As settings-equalizer, then two more points added (near 600 Hz and 6 kHz, both
+    # empty graph space) on top of the ten ISO ones: the panel's own ceiling of twelve,
+    # and the two-digit handle numbers (11, 12) that need the smaller handle font.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 750 296
+    DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1083 296
+    DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
