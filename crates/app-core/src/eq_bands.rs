@@ -1,23 +1,22 @@
-/// How many bands the equalizer has. Fixed, not configurable: the settings page draws one
-/// row per band and the presets are written as ten numbers, so a tenth-and-a-half band
-/// would mean a new settings version rather than a new slider.
+/// How many fixed centres the ten-band equalizer had, before the graphic equalizer
+/// (phase 11) replaced it with freely placed points. Kept for the presets (every named
+/// preset is still ten peak points at these centres — see [`crate::EqPreset::points`])
+/// and for migrating a pre-phase-11 settings file ([`app_settings::migrate`]'s
+/// `upgrade_12_to_13`).
 pub const EQ_BAND_COUNT: usize = 10;
 
-/// The band centres, in Hz: the ISO one-octave series every ten-band equalizer uses, so a
-/// curve copied from another player means the same thing here.
-///
-/// They live in the shared vocabulary rather than in `audio-engine` because they are a
-/// product decision (what the settings page offers) as much as a filter parameter: the
-/// engine's own equalizer takes whatever bands it is handed, which is also what makes it
-/// testable with a single band.
+/// The band centres, in Hz: the ISO one-octave series the ten-band equalizer used, so a
+/// curve copied from another player meant the same thing here, and a preset or a
+/// migrated file still lands on the numbers a listener who used the old equalizer would
+/// recognise.
 pub const EQ_BAND_CENTRES_HZ: [f32; EQ_BAND_COUNT] = [
     31.5, 63.0, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0,
 ];
 
-/// The Q of every band's peaking filter. 1.41 makes each band about one octave wide
-/// between its -3 dB points, which is exactly the spacing of [`EQ_BAND_CENTRES_HZ`]:
-/// neighbouring bands meet rather than leaving a dip between them or piling up on top of
-/// each other. Shared by all ten, so the curve a user draws is the shape they see.
+/// The Q every one of the ten fixed centres used. 1.41 makes each band about one octave
+/// wide between its -3 dB points, which is exactly the spacing of
+/// [`EQ_BAND_CENTRES_HZ`]: neighbouring bands meet rather than leaving a dip between
+/// them or piling up on top of each other.
 pub const EQ_BAND_Q: f32 = 1.41;
 
 /// A short label for band `index` — "63 Hz", "1 kHz" — for the settings page's rows.

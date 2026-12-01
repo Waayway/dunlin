@@ -34,7 +34,7 @@ pub trait PlayerSettings: Send + Sync {
     fn set_loudness_leveling(&self, enabled: bool, target: LoudnessTarget)
     -> Result<(), CoreError>;
 
-    /// The ten-band equalizer, applied to everything the engine plays (TIDAL streams
+    /// The parametric equalizer, applied to everything the engine plays (TIDAL streams
     /// today, local files when there are any) after normalisation and before the volume
     /// slider — see the gain-staging comment on `audio_engine`'s playback worker.
     ///

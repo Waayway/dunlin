@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+eq-design = { path = "../eq-design" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
