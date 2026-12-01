@@ -475,10 +475,13 @@ impl PlayerSettings for EnginePlayer {
     }
 
     fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError> {
-        // Resolved to ten gains here rather than on the playback thread: the preset is a
+        // Resolved to points here rather than on the playback thread: the preset is a
         // settings-page concept, and the engine only ever needs to know which filters to
         // run. No cell to keep in step — nothing but the engine reads the curve.
-        self.send(Command::SetEqualizer(to_engine_curve(&equalizer)))
+        self.send(Command::SetEqualizer {
+            curve: to_engine_curve(&equalizer),
+            preamp_db: equalizer.preamp_db,
+        })
     }
 
     fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError> {
@@ -832,13 +835,22 @@ mod tests {
             |_| Box::new(PacedSink::default()),
             FixtureResolver::default(),
         );
+        let peak = app_core::EqPoint::new(app_core::BandKind::Peak, 1_000.0, 6.0, 1.41, true);
+        let low_pass =
+            app_core::EqPoint::new(app_core::BandKind::LowPass, 8_000.0, 0.0, 0.707, true);
         for equalizer in [
-            app_core::EqualizerSettings::FLAT,
-            app_core::EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Rock),
-            app_core::EqualizerSettings::FLAT.stepped(0, 6),
-            app_core::EqualizerSettings::FLAT.with_preset(app_core::EqPreset::Flat),
+            app_core::EqualizerSettings::flat(),
+            app_core::EqualizerSettings::flat().with_preset(app_core::EqPreset::Rock),
+            app_core::EqualizerSettings::flat().with_point_updated(0, peak),
+            app_core::EqualizerSettings::flat()
+                .with_point_updated(0, low_pass)
+                .with_preamp_db(-3.0),
+            app_core::EqualizerSettings::flat().with_preset(app_core::EqPreset::Flat),
         ] {
-            assert!(player.set_equalizer(equalizer).is_ok(), "{equalizer:?}");
+            assert!(
+                player.set_equalizer(equalizer.clone()).is_ok(),
+                "{equalizer:?}"
+            );
         }
     }
 
