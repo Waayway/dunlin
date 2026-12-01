@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Mirrors DunlinDarkSurface in ui/theme/Palette.kt so the window does not flash. -->
-    <color name="window_background">#FF121316</color>
-    <color name="ic_launcher_background">#FF1B2228</color>
+    <!-- The window the Activity shows before the first Compose frame: the desktop's dark
+         `background` token (crates/app-ui/src/theme.rs:142), so a cold start cannot flash a
+         colour the app does not use. DesktopTokenParityTest checks this value against
+         ui/theme/DesktopTokens.kt. -->
+    <color name="window_background">#FF121212</color>
+    <!-- The adaptive icon's plate and, in ic_launcher_foreground.xml, the bird: the
+         desktop's dark `surface` and its two accents (theme.rs:144 / :153 / :221). -->
+    <color name="ic_launcher_background">#FF181818</color>
 </resources>
