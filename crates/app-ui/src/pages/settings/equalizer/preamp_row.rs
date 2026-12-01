@@ -74,7 +74,11 @@ impl AppShell {
         } else {
             control
         };
-        let hint_color = if peak > 0.0 { theme.danger } else { theme.text_muted };
+        let hint_color = if peak > 0.0 {
+            theme.danger
+        } else {
+            theme.text_muted
+        };
         // Built by hand rather than through `setting_row`: that helper's hint is always
         // `text_muted`, and the clip warning has to stand out in `theme.danger`.
         div()

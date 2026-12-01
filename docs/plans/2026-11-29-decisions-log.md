@@ -78,3 +78,16 @@ Decided: later. English only for now.
 ## D9. Phase 9/10 scope
 
 Decided: Android (phase 9) with native Compose. iOS (phase 10) later.
+
+## D10. Equalizer: graphic/parametric, not ten fixed bands (phase 11)
+
+Decided (owner, verbatim): "i dont want 10 bands i want a graphic eq. meaning points to move around and the 3 properties of
+1. freq, 2. db +/- 3. Q (the size of the area around it) and the ability to switch to shelf or lowpass or high pass".
+
+Changes: the phase 7g ten-band equalizer (fixed ISO centres, one shared Q, peaking filters only) is replaced before its one
+release: `app_core::ParametricEq` holds 1-12 freely placed points, each with its own kind (peak, low shelf, high shelf, low-pass,
+high-pass), frequency, gain, Q and enabled flag; a pre-amp applies before the bands. The settings page draws them on a
+log-frequency/dB graph with draggable handles instead of ten -/+ rows. See `docs/equalizer.md` for the model, ranges and the
+settings-file migration (v12's ten gains become ten peak points at the same centres/Q, so an upgraded install sounds identical).
+Android UI for the equalizer is out of scope for phase 11 (the shared model is ready for it); per-device/per-track profiles and
+importing AutoEQ/Wavelet files are follow-ups, not decided against.

@@ -55,8 +55,9 @@ Dates are effort estimates for one owner plus parallel agent workers, not calend
 - 7e Crossfade (0-12 s) with equal-power ramps; respects gapless when set to 0. Engine: two decoders overlapped in the shared mixer.
   Tests with synthetic signals (energy envelope of the overlap).
 - 7f Loudness leveling for untagged tracks (EBU R128 measurement, target -14 LUFS, configurable); ReplayGain stays the first choice.
-- 7g 10-band equalizer with presets (Flat, Bass, Vocal, Acoustic, Rock, Classical, Custom), safe gain staging (no clipping above 0 dBFS,
-  automatic headroom). DSP in `audio-engine`; UI page in settings.
+- 7g ~~10-band equalizer~~ superseded by phase 11's graphic, parametric equalizer (see `docs/equalizer.md`): 1-12 freely placed
+  points (peak, low/high shelf, low/high-pass), presets (Flat, Bass, Vocal, Acoustic, Rock, Classical, Custom), a pre-amp, safe
+  gain staging (no clipping above 0 dBFS, automatic headroom). DSP in `eq-design`/`audio-engine`; graph UI page in settings.
 - 7h Playback speed (0.5-2.0) with pitch preservation optional (time-stretch later); default 1.0.
 - 7i Block artists and tracks (local filter in `app-catalog`), prefer clean album versions, keep-awake inhibitor (logind/Windows/mac),
   "My activity" page (top artists and tracks per month, from `app-history`).

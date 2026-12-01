@@ -119,12 +119,16 @@
 #                 leveling is on.".
 #   settings-loudness-on  the same two rows after turning leveling on and clicking the
 #                 target's "+" twice: -12 LUFS, with the description naming the target.
-#   settings-equalizer  the settings page scrolled to the Equalizer section with the
-#                 preset row on Flat and all ten bands at 0 dB: the bypassed state a
-#                 fresh install plays.
-#   settings-equalizer-rock  the same section after clicking the "Rock" preset: the ten
-#                 band readouts show that curve, with the preset description changing
+#   settings-equalizer  the settings page scrolled to the Equalizer section's graph
+#                 (phase 11): ten numbered points on the 0 dB line, Flat preset, point
+#                 1's panel underneath. The bypassed state a fresh install plays.
+#   settings-equalizer-rock  the same graph after clicking the "Rock" preset: the ten
+#                 points redraw on that curve, with the preset description changing
 #                 from the bypass wording to the headroom one.
+#   settings-equalizer-shelf  point 1 switched to a +6 dB low shelf and point 6 (1 kHz)
+#                 dipped -6 dB: a boosted bass shelf with a dipped mid bell.
+#   settings-equalizer-lowpass  an 11th point added near 6 kHz and switched to
+#                 Low-pass: the curve rolls off above the corner.
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
 #                 integration reports chosen by --fake-integration-state.
@@ -201,6 +205,7 @@ case "$page" in
     history-top | settings | settings-bottom | settings-crossfade | settings-crossfade-on | \
     settings-loudness | settings-loudness-on | \
     settings-equalizer | settings-equalizer-rock | \
+    settings-equalizer-shelf | settings-equalizer-lowpass | \
     settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict | \
     integrations | text-input)
     fake_login_state="logged-in"
@@ -208,7 +213,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -957,10 +962,11 @@ case "$page" in
     sleep 1
     ;;
   settings-equalizer)
-    # The Equalizer section as a fresh install has it: the preset row on Flat and all ten
-    # bands reading 0 dB. The pointer parks in the right-hand margin so no row shows a
-    # hover state. Pair with --height 900: the card is eleven rows tall and the last band
-    # sits under the player bar in an 800px window.
+    # The Equalizer section (phase 11's graphic EQ) as a fresh install has it: the
+    # preset row on Flat, ten numbered points sitting on the 0 dB line, and point 1's
+    # panel underneath (type/frequency/gain/Q/enabled/remove). The pointer parks in the
+    # right-hand margin so no row shows a hover state. Pair with --height 900: the
+    # graph plus the panel run well past an 800px window.
     DISPLAY="$display" xdotool key ctrl+comma
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
@@ -970,8 +976,9 @@ case "$page" in
     sleep 1
     ;;
   settings-equalizer-rock)
-    # As settings-equalizer, then the "Rock" preset clicked: the ten readouts show that
-    # curve and the description changes from the bypass wording to the headroom one.
+    # As settings-equalizer, then the "Rock" preset clicked: the ten points redraw on
+    # that curve and the description changes from the bypass wording to the headroom
+    # one.
     DISPLAY="$display" xdotool key ctrl+comma
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
@@ -980,6 +987,62 @@ case "$page" in
     done
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 595 141 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer-shelf)
+    # As settings-equalizer, then point 1 (31.5 Hz) switched to Low shelf and boosted
+    # +6 dB, and point 6 (1 kHz) dipped -6 dB: a boosted bass shelf with a dipped mid
+    # bell, the brief's own example curve.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    # Point 1's handle, on the 0 dB line at 31.5 Hz.
+    DISPLAY="$display" xdotool mousemove --sync 342 296 click 1
+    sleep 1
+    # The panel's Type row: "Low shelf".
+    DISPLAY="$display" xdotool mousemove --sync 387 481 click 1
+    sleep 1
+    # The Gain row's "+", 0.5 dB a click: twelve clicks is +6 dB.
+    for _ in $(seq 1 12); do
+      DISPLAY="$display" xdotool mousemove --sync 410 661 click 1
+    done
+    sleep 1
+    # Point 6's handle, still on the 0 dB line at 1 kHz (unaffected by point 1 above).
+    DISPLAY="$display" xdotool mousemove --sync 830 296 click 1
+    sleep 1
+    # The Gain row's "−": twelve clicks is -6 dB.
+    for _ in $(seq 1 12); do
+      DISPLAY="$display" xdotool mousemove --sync 287 661 click 1
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer-lowpass)
+    # As settings-equalizer, then an 11th point added near 6 kHz (double-clicking empty
+    # graph space there — away from any of the ten ISO centres, so this is a genuine
+    # add rather than landing on an existing handle) and switched to Low-pass: the
+    # curve rolls off above the corner.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    # Empty graph space at ~6 kHz, 0 dB: a double click (two clicks inside the app's own
+    # double-click window) adds a point there.
+    DISPLAY="$display" xdotool mousemove --sync 1083 296
+    DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
+    sleep 1
+    # The new (11th) point's panel: the Type row's "Low-pass".
+    DISPLAY="$display" xdotool mousemove --sync 607 481 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1

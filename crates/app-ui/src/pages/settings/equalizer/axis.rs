@@ -17,7 +17,8 @@ pub(super) fn hz_to_fraction(hz: f32) -> f32 {
 /// to the axis's own range.
 pub(super) fn fraction_to_hz(fraction: f32) -> f32 {
     let fraction = fraction.clamp(0.0, 1.0);
-    EqPoint::MIN_FREQUENCY_HZ * (EqPoint::MAX_FREQUENCY_HZ / EqPoint::MIN_FREQUENCY_HZ).powf(fraction)
+    EqPoint::MIN_FREQUENCY_HZ
+        * (EqPoint::MAX_FREQUENCY_HZ / EqPoint::MIN_FREQUENCY_HZ).powf(fraction)
 }
 
 /// Where `gain_db` falls on the y axis, as a fraction of the canvas height: 0.0 at the
@@ -51,7 +52,11 @@ pub(super) fn q_bandwidth_octaves(q: f32) -> f32 {
 /// provided it is within `max_distance` — the hit test behind clicking a handle,
 /// right-clicking it, and finding which one a wheel/shift-drag's Q change belongs to.
 /// `None` for an empty list or when nothing is close enough.
-pub(super) fn nearest(positions: &[(f32, f32)], at: (f32, f32), max_distance: f32) -> Option<usize> {
+pub(super) fn nearest(
+    positions: &[(f32, f32)],
+    at: (f32, f32),
+    max_distance: f32,
+) -> Option<usize> {
     positions
         .iter()
         .enumerate()

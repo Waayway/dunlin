@@ -18,7 +18,11 @@ pub(crate) const Q_STEP_RATIO_BIG: f32 = 1.5;
 
 /// One keyboard/stepper step of `hz`, clamped to the axis range.
 pub(crate) fn step_frequency_hz(hz: f32, up: bool, big: bool) -> f32 {
-    let ratio = if big { HALF_OCTAVE_RATIO } else { SEMITONE_RATIO };
+    let ratio = if big {
+        HALF_OCTAVE_RATIO
+    } else {
+        SEMITONE_RATIO
+    };
     let next = if up { hz * ratio } else { hz / ratio };
     next.clamp(EqPoint::MIN_FREQUENCY_HZ, EqPoint::MAX_FREQUENCY_HZ)
 }
@@ -70,7 +74,8 @@ impl AppShell {
         let before = self.eq_settings().points().points.len();
         self.edit_settings(
             |settings| {
-                settings.equalizer = std::mem::take(&mut settings.equalizer).with_point_added(point);
+                settings.equalizer =
+                    std::mem::take(&mut settings.equalizer).with_point_added(point);
             },
             cx,
         );
@@ -105,9 +110,7 @@ impl AppShell {
 
     pub(crate) fn set_eq_preamp_db(&mut self, preamp_db: f32, cx: &mut Context<Self>) {
         self.edit_settings(
-            |settings| {
-                settings.equalizer = settings.equalizer.clone().with_preamp_db(preamp_db)
-            },
+            |settings| settings.equalizer = settings.equalizer.clone().with_preamp_db(preamp_db),
             cx,
         );
     }
@@ -123,7 +126,10 @@ impl AppShell {
     /// pre-amp, distinct from clicking the Flat preset pill (which keeps the drawn
     /// curve underneath for an A/B comparison).
     pub(crate) fn reset_equalizer(&mut self, cx: &mut Context<Self>) {
-        self.edit_settings(|settings| settings.equalizer = EqualizerSettings::flat(), cx);
+        self.edit_settings(
+            |settings| settings.equalizer = EqualizerSettings::flat(),
+            cx,
+        );
         self.eq_editor.selected = 0;
         cx.notify();
     }
@@ -154,8 +160,14 @@ mod tests {
         assert_eq!(step_gain_db(0.0, true, false), 0.5);
         assert_eq!(step_gain_db(0.0, true, true), 2.0);
         assert_eq!(step_gain_db(0.0, false, false), -0.5);
-        assert_eq!(step_gain_db(EqPoint::MAX_GAIN_DB, true, true), EqPoint::MAX_GAIN_DB);
-        assert_eq!(step_gain_db(EqPoint::MIN_GAIN_DB, false, true), EqPoint::MIN_GAIN_DB);
+        assert_eq!(
+            step_gain_db(EqPoint::MAX_GAIN_DB, true, true),
+            EqPoint::MAX_GAIN_DB
+        );
+        assert_eq!(
+            step_gain_db(EqPoint::MIN_GAIN_DB, false, true),
+            EqPoint::MIN_GAIN_DB
+        );
     }
 
     #[test]

@@ -3,9 +3,9 @@ use std::rc::Rc;
 
 use app_core::{BandKind, EqPoint, EqualizerSettings};
 use gpui::{
-    Bounds, Context, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, ScrollEvent, Styled, canvas, div,
-    point, prelude::*, px, relative,
+    Bounds, Context, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PathBuilder, Pixels, Point, ScrollEvent, Styled, canvas, div, point, prelude::*,
+    px, relative,
 };
 
 use crate::app::AppShell;
@@ -74,7 +74,14 @@ impl AppShell {
                 canvas(
                     move |bounds, _window, _cx| paint_bounds.set(bounds),
                     move |bounds, _state, window, _cx| {
-                        paint_curve(bounds, &curve_points, preamp_db, fill_color, stroke_color, window);
+                        paint_curve(
+                            bounds,
+                            &curve_points,
+                            preamp_db,
+                            fill_color,
+                            stroke_color,
+                            window,
+                        );
                     },
                 )
                 .absolute()
@@ -136,30 +143,32 @@ impl AppShell {
                     }
                 }),
             )
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {
-                if !event.dragging() {
-                    return;
-                }
-                let Some(index) = this.eq_editor.drag else {
-                    return;
-                };
-                let settings = this.eq_settings();
-                let Some(current) = settings.points().points.get(index).copied() else {
-                    return;
-                };
-                let bounds = move_bounds.get();
-                let next = if event.modifiers.shift {
-                    drag_to_q(bounds, current, event.position)
-                } else {
-                    let (fx, fy) = fraction_at(bounds, event.position);
-                    EqPoint {
-                        frequency_hz: axis::fraction_to_hz(fx),
-                        gain_db: axis::fraction_to_db(fy),
-                        ..current
+            .on_mouse_move(
+                cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {
+                    if !event.dragging() {
+                        return;
                     }
-                };
-                this.update_eq_point(index, next, cx);
-            }))
+                    let Some(index) = this.eq_editor.drag else {
+                        return;
+                    };
+                    let settings = this.eq_settings();
+                    let Some(current) = settings.points().points.get(index).copied() else {
+                        return;
+                    };
+                    let bounds = move_bounds.get();
+                    let next = if event.modifiers.shift {
+                        drag_to_q(bounds, current, event.position)
+                    } else {
+                        let (fx, fy) = fraction_at(bounds, event.position);
+                        EqPoint {
+                            frequency_hz: axis::fraction_to_hz(fx),
+                            gain_db: axis::fraction_to_db(fy),
+                            ..current
+                        }
+                    };
+                    this.update_eq_point(index, next, cx);
+                }),
+            )
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _window, cx| {
                 let bounds = scroll_bounds.get();
                 let points = this.eq_settings().points().points;
@@ -286,6 +295,7 @@ fn eq_gridlines(theme: &Theme) -> impl IntoElement + use<> {
                     .absolute()
                     .bottom_0()
                     .left(px(2.0))
+                    .whitespace_nowrap()
                     .text_color(theme.text_muted)
                     .child(label),
             )
@@ -304,6 +314,15 @@ fn eq_gridlines(theme: &Theme) -> impl IntoElement + use<> {
             } else {
                 theme.border
             })
+            .child(
+                div()
+                    .absolute()
+                    .right(px(2.0))
+                    .top(px(-7.0))
+                    .whitespace_nowrap()
+                    .text_color(theme.text_muted)
+                    .child(format!("{db:+.0}")),
+            )
     });
     div()
         .absolute()
@@ -328,7 +347,12 @@ fn eq_q_shade(theme: &Theme, point: EqPoint) -> impl IntoElement + use<> {
         .bg(color.alpha(0.08))
 }
 
-fn eq_handle(theme: &Theme, index: usize, point: &EqPoint, selected: bool) -> impl IntoElement + use<> {
+fn eq_handle(
+    theme: &Theme,
+    index: usize,
+    point: &EqPoint,
+    selected: bool,
+) -> impl IntoElement + use<> {
     let size = if selected {
         theme.eq_handle_size_selected
     } else {

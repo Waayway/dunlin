@@ -32,10 +32,7 @@ impl AppShell {
         let selected = self.eq_editor.selected;
 
         let mut rows = vec![self.eq_preset_row(theme, &equalizer, cx)];
-        rows.push(
-            self.eq_graph(theme, &equalizer, cx)
-                .into_any_element(),
-        );
+        rows.push(self.eq_graph(theme, &equalizer, cx).into_any_element());
         if let Some(point) = points.get(selected).copied() {
             rows.push(
                 self.eq_point_panel(theme, selected, point, cx)

@@ -207,17 +207,48 @@ fn eq_stepper_row(
                     .text_color(theme.text)
                     .child(value.into()),
             )
-            .child(radio_row(theme, format!("{id_prefix}-up"), "+", false, on_up))
+            .child(radio_row(
+                theme,
+                format!("{id_prefix}-up"),
+                "+",
+                false,
+                on_up,
+            ))
             .into_any_element(),
     )
 }
 
-/// "63 Hz", "1.2 kHz" — the same kind of readout `app_core::eq_band_label` gave the
-/// fixed ten centres, generalised to any frequency a point can sit at.
+/// "63 Hz", "31.5 Hz", "1.2 kHz" — the same kind of readout `app_core::eq_band_label`
+/// gave the fixed ten centres, generalised to any frequency a point can sit at: a whole
+/// number where the value has no meaningful fraction, one decimal place otherwise.
 fn frequency_label(hz: f32) -> String {
     if hz >= 1_000.0 {
         format!("{:.2} kHz", hz / 1_000.0)
-    } else {
+    } else if (hz.round() - hz).abs() < 0.05 {
         format!("{hz:.0} Hz")
+    } else {
+        format!("{hz:.1} Hz")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_hertz_values_show_no_decimal() {
+        assert_eq!(frequency_label(63.0), "63 Hz");
+        assert_eq!(frequency_label(20.0), "20 Hz");
+    }
+
+    #[test]
+    fn fractional_hertz_values_show_one_decimal() {
+        assert_eq!(frequency_label(31.5), "31.5 Hz");
+    }
+
+    #[test]
+    fn kilohertz_values_show_two_decimals() {
+        assert_eq!(frequency_label(1_000.0), "1.00 kHz");
+        assert_eq!(frequency_label(16_000.0), "16.00 kHz");
     }
 }
