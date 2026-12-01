@@ -5,6 +5,7 @@ pub use null_sink::NullSink;
 pub use wav_sink::WavSink;
 
 use crate::error::SinkError;
+use crate::rates::RateSet;
 use std::time::Duration;
 
 /// An audio output. `write` applies back-pressure by returning the number of
@@ -17,6 +18,18 @@ use std::time::Duration;
 /// (AAudio/Oboe, phase 9b) plugs into without this crate changing.
 pub trait AudioSink {
     fn open(&mut self, sample_rate: u32, channels: u16) -> Result<(), SinkError>;
+
+    /// The sample rates the output can run at for `channels`, when it can tell. The engine
+    /// resamples to the rate [`RateSet::pick`](crate::RateSet::pick) chooses from this, so a
+    /// device that refuses the track's own rate (a Mac whose default output moved to a 48 kHz
+    /// only device) plays resampled instead of failing every track.
+    ///
+    /// Asked when a track loads and when the device changes, so it may query the device
+    /// afresh each time. `None` (the default) means "anything goes": file and null sinks, or a
+    /// sink that converts rates itself.
+    fn supported_rates(&mut self, _channels: u16) -> Option<RateSet> {
+        None
+    }
 
     /// Writes interleaved samples, returns how many were accepted (may be
     /// fewer than `samples.len()` under back-pressure).

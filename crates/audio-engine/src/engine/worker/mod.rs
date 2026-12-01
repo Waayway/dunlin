@@ -8,6 +8,7 @@ use super::output_rate::OutputRatePolicy;
 use crate::decoder::{Decoder, TrackFormat};
 use crate::equalizer::{EqCurve, Equalizer};
 use crate::loudness::{LevelingSettings, LoudnessMeter};
+use crate::rates::RateSet;
 use crate::resampler::Resampler;
 use crate::sink::AudioSink;
 use crate::source::TimeSeekSource;
@@ -74,6 +75,12 @@ struct Worker<F> {
     /// where the rate and channel count the samples arrive at are known).
     meter: Option<LoudnessMeter>,
     policy: OutputRatePolicy,
+    /// The rates the current output device runs at, when the sink can tell (see
+    /// [`AudioSink::supported_rates`]). Refreshed when a track loads and when the device
+    /// changes, and only then: everything that needs "the rate for this format" asks
+    /// [`Worker::output_rate_for`], which must give the same answer for as long as one track
+    /// plays, whatever a gapless boundary or a speed change recomputes in between.
+    supported: Option<RateSet>,
     output_rate: u32,
     output_channels: u16,
     /// The format of the track being decoded, which is what the UI's quality
@@ -126,6 +133,7 @@ pub(super) fn run<F>(
         measure: false,
         meter: None,
         policy,
+        supported: None,
         output_rate: 0,
         output_channels: 0,
         source_format: None,
@@ -254,7 +262,7 @@ where
             return;
         }
         let sink_fits = self.next.as_ref().is_some_and(|next| {
-            self.policy.output_rate_for(next.format.sample_rate) == self.output_rate
+            self.output_rate_for(next.format.sample_rate) == self.output_rate
                 && next.format.channels == self.output_channels
         });
         if !sink_fits {
@@ -343,7 +351,7 @@ where
     /// reopen (the smallest gap this crate can offer without a real
     /// double-buffered device path) otherwise.
     fn continue_gaplessly(&mut self, next: QueuedTrack) {
-        let target_rate = self.policy.output_rate_for(next.format.sample_rate);
+        let target_rate = self.output_rate_for(next.format.sample_rate);
         if target_rate != self.output_rate || next.format.channels != self.output_channels {
             self.sink.close();
             if let Err(e) = self.sink.open(target_rate, next.format.channels) {

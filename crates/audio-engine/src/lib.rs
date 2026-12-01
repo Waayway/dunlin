@@ -15,9 +15,11 @@ pub mod speed;
 
 mod biquad;
 mod decoder;
+mod rates;
 mod resampler;
 
 pub use decoder::{AudioBuffer, Decoder, TrackFormat};
 pub use error::{AudioError, SinkError};
+pub use rates::RateSet;
 pub use resampler::Resampler;
 pub use speed::{MAX_SPEED, MIN_SPEED, NORMAL_SPEED, clamp_speed};

@@ -1,3 +1,4 @@
+use audio_engine::RateSet;
 use audio_engine::SinkError;
 use audio_engine::sink::AudioSink;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -54,6 +55,19 @@ fn pick_device(name: Option<&str>) -> Result<cpal::Device, SinkError> {
 }
 
 impl AudioSink for CpalSink {
+    /// The rate ranges the device (the chosen one, or the system default as it is right now)
+    /// lists for `channels`. Asked afresh every time: on a Mac the default output moves
+    /// between a speaker, a DAC and Bluetooth headphones, and they do not offer the same rates.
+    fn supported_rates(&mut self, channels: u16) -> Option<RateSet> {
+        let device = pick_device(self.device_name.as_deref()).ok()?;
+        let configs = device.supported_output_configs().ok()?;
+        RateSet::new(
+            configs
+                .filter(|config| config.channels() == channels)
+                .map(|config| (config.min_sample_rate(), config.max_sample_rate())),
+        )
+    }
+
     fn open(&mut self, sample_rate: u32, channels: u16) -> Result<(), SinkError> {
         let device = pick_device(self.device_name.as_deref())?;
         let config = cpal::StreamConfig {

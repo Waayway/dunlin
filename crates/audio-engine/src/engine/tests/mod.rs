@@ -1,6 +1,7 @@
 mod basic;
 mod crossfade;
 mod dash;
+mod device_rates;
 mod equalizer;
 mod gapless;
 mod loudness;

@@ -117,7 +117,18 @@ where
         self.meter = None;
         self.measure = self.should_measure(&gain);
 
-        let output_rate = self.policy.output_rate_for(format.sample_rate);
+        self.refresh_supported_rates(format.channels);
+        let output_rate = self.output_rate_for(format.sample_rate);
+        let wanted_rate = self.policy.output_rate_for(format.sample_rate);
+        if output_rate != wanted_rate {
+            // The line that turns "every track failed with `Sample rate 44100 Hz is not
+            // supported`" into one readable sentence in the log.
+            tracing::info!(
+                wanted = wanted_rate,
+                picked = output_rate,
+                "the output device does not run the wanted sample rate; resampling"
+            );
+        }
         self.sink.close();
         if let Err(e) = self.sink.open(output_rate, format.channels) {
             self.emit(EngineEvent::Error(format!("failed to open sink: {e}")));
@@ -144,8 +155,45 @@ where
     /// at any other speed it is the conversion that makes the track play faster or slower
     /// (see [`Resampler::with_speed`]).
     pub(super) fn resampler_for(&self, format: crate::decoder::TrackFormat) -> Option<Resampler> {
-        let output_rate = self.policy.output_rate_for(format.sample_rate);
+        let output_rate = self.output_rate_for(format.sample_rate);
         Resampler::with_speed(format.sample_rate, output_rate, format.channels, self.speed).ok()
+    }
+
+    /// The rate the sink is opened at for a track decoded at `native`: what the
+    /// [`OutputRatePolicy`](super::OutputRatePolicy) wants, moved to the nearest rate the
+    /// device actually runs when it cannot run that one.
+    pub(super) fn output_rate_for(&self, native: u32) -> u32 {
+        let wanted = self.policy.output_rate_for(native);
+        match &self.supported {
+            Some(rates) => rates.pick(wanted),
+            None => wanted,
+        }
+    }
+
+    /// Asks the sink which rates the device runs at.
+    pub(super) fn refresh_supported_rates(&mut self, channels: u16) {
+        self.supported = self.sink.supported_rates(channels);
+    }
+
+    /// Moves the output to `rate` mid-track (the new device runs a different set of rates).
+    /// Position is counted in output frames, so the count is rescaled to keep the same track
+    /// time, and the resamplers that were built for the old rate are rebuilt.
+    fn retarget_output_rate(&mut self, rate: u32, format: crate::decoder::TrackFormat) {
+        if self.output_rate != 0 {
+            self.frames_written =
+                (self.frames_written as f64 * rate as f64 / self.output_rate as f64) as u64;
+        }
+        self.output_rate = rate;
+        self.resampler = self.resampler_for(format);
+        // A pre-opened next track was resampled for the old rate, and so was the tail of a
+        // crossfade in progress; neither can be reused.
+        if let Some(format) = self.next.as_ref().map(|next| next.format) {
+            let resampler = self.resampler_for(format);
+            if let Some(next) = self.next.as_mut() {
+                next.resampler = resampler;
+            }
+        }
+        self.fade = None;
     }
 
     /// Pre-opens the next track now (so a bad URL/corrupt file surfaces as
@@ -350,9 +398,19 @@ where
     fn set_device(&mut self, name: Option<String>) {
         self.sink.close();
         self.sink = (self.sink_factory)(name.as_deref());
-        if self.output_rate != 0
-            && let Err(e) = self.sink.open(self.output_rate, self.output_channels)
-        {
+        if self.output_rate == 0 {
+            return;
+        }
+        // The new device may run a different set of rates than the old one did: choose again
+        // for the track that is playing, or the reopen below fails on the old rate.
+        self.refresh_supported_rates(self.output_channels);
+        if let Some(format) = self.source_format {
+            let rate = self.output_rate_for(format.sample_rate);
+            if rate != self.output_rate {
+                self.retarget_output_rate(rate, format);
+            }
+        }
+        if let Err(e) = self.sink.open(self.output_rate, self.output_channels) {
             self.emit(EngineEvent::Error(format!("failed to open device: {e}")));
         }
     }
