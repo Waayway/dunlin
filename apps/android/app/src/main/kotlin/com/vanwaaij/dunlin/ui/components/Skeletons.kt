@@ -34,9 +34,9 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
  */
 @Composable
 fun TrackListSkeleton(
+    modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     rows: Int = SKELETON_ROWS,
-    modifier: Modifier = Modifier,
 ) {
     val shimmer = rememberShimmer()
     Column(modifier.fillMaxWidth().padding(contentPadding)) {
@@ -73,9 +73,9 @@ fun TrackRowSkeleton(shimmer: Shimmer, modifier: Modifier = Modifier) {
  */
 @Composable
 fun CardShelvesSkeleton(
+    modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     shelves: Int = SKELETON_SHELVES,
-    modifier: Modifier = Modifier,
 ) {
     val shimmer = rememberShimmer()
     Column(
@@ -112,9 +112,9 @@ fun CardShelvesSkeleton(
 /** Lyrics, while they are on their way: lines of text, of uneven length, like lyrics. */
 @Composable
 fun LinesSkeleton(
+    modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     lines: Int = SKELETON_LINES,
-    modifier: Modifier = Modifier,
 ) {
     val shimmer = rememberShimmer()
     Column(

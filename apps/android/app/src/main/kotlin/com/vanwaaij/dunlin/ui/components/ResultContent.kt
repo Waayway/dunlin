@@ -57,9 +57,9 @@ fun <T> ResultContent(
 ) {
     when (result) {
         BackendResult.Loading -> when (loadingShape) {
-            LoadingShape.Rows -> TrackListSkeleton(contentPadding, modifier = modifier)
-            LoadingShape.Cards -> CardShelvesSkeleton(contentPadding, modifier = modifier)
-            LoadingShape.Lines -> LinesSkeleton(contentPadding, modifier = modifier)
+            LoadingShape.Rows -> TrackListSkeleton(modifier, contentPadding)
+            LoadingShape.Cards -> CardShelvesSkeleton(modifier, contentPadding)
+            LoadingShape.Lines -> LinesSkeleton(modifier, contentPadding)
         }
 
         is BackendResult.Failed -> CenteredMessage(modifier) {
