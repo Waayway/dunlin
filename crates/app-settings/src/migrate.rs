@@ -56,7 +56,7 @@ use crate::settings::Settings;
 ///   is also the only answer available: no earlier version stored a curve, so there is
 ///   nothing to convert and inventing one would re-voice someone's whole library. Hence
 ///   no `upgrade_10_to_11`, only the version bump.
-/// - **12** — today: `shortcuts` exists, the keyboard shortcuts the user rebound or
+/// - **12** — `shortcuts` exists, the keyboard shortcuts the user rebound or
 ///   cleared ([`crate::ShortcutOverrides`]). Additive, and additive in a way that matters
 ///   more than usual: the table holds **only** the user's own changes, so an older file
 ///   gets an empty one and keeps exactly the keyboard it had — every default, including
@@ -64,7 +64,15 @@ use crate::settings::Settings;
 ///   let the keyboard be changed at all), so there is no `upgrade_11_to_12`, only the
 ///   version bump. A chord in the table that is not a chord costs its own entry and
 ///   nothing else, which is `ShortcutOverrides`' own reader rather than a step here.
-pub const CURRENT_VERSION: u32 = 12;
+/// - **13** — today: the ten-band equalizer's `equalizer.custom` (ten whole-dB gains,
+///   one per fixed ISO centre) becomes [`app_core::ParametricEq`]'s `points` list, and
+///   `equalizer.preamp_db` exists next to it. `upgrade_12_to_13` turns each of the ten
+///   old gains into a peak point at that centre and the old shared Q, so a v12 custom
+///   curve plays exactly as it did (the new point list designs the same ten filters);
+///   the pre-amp has nothing to come from, so it starts at 0 dB. The six named presets
+///   needed no data migration — [`app_core::EqPreset::points`] already resolves them to
+///   the same ten centres — only the version bump their own shape rides along with.
+pub const CURRENT_VERSION: u32 = 13;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -92,6 +100,9 @@ pub fn migrate(document: Value) -> Option<Settings> {
     }
     if version < 3 {
         upgrade_2_to_3(&mut object);
+    }
+    if version < 13 {
+        upgrade_12_to_13(&mut object);
     }
     object.insert("version".to_string(), Value::from(CURRENT_VERSION));
 
@@ -149,6 +160,51 @@ fn upgrade_2_to_3(object: &mut Map<String, Value>) {
         }
     }
     object.insert("integrations".to_string(), Value::Object(tables));
+}
+
+/// Through v12 `equalizer.custom` was ten whole-dB gains, one per fixed ISO centre,
+/// sharing one Q of 1.41 ([`app_core::EQ_BAND_CENTRES_HZ`], [`app_core::EQ_BAND_Q`]). From
+/// v13 it is [`app_core::ParametricEq`]'s `points` list, so each of the ten gains
+/// becomes a peak point at that same centre and Q — the identical ten filters, just
+/// spelled out as points rather than an implicit index. `equalizer.preamp_db` is new in
+/// v13 too; nothing before it had a pre-amp to carry over, so it starts at 0 dB
+/// (`#[serde(default)]` would already give a missing field 0.0, but it is written
+/// explicitly here so a file that round-trips through this upgrade is complete on its
+/// own).
+fn upgrade_12_to_13(object: &mut Map<String, Value>) {
+    const CENTRES_HZ: [f64; 10] = [
+        31.5, 63.0, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0,
+    ];
+    const Q: f64 = 1.41;
+
+    let Some(Value::Object(mut equalizer)) = object.get("equalizer").cloned() else {
+        return;
+    };
+    let Some(Value::Array(gains)) = equalizer.get("custom").cloned() else {
+        return;
+    };
+    let points: Vec<Value> = gains
+        .iter()
+        .zip(CENTRES_HZ)
+        .filter_map(|(gain, frequency_hz)| {
+            let gain_db = gain.as_f64()?;
+            Some(serde_json::json!({
+                "kind": "peak",
+                "frequency_hz": frequency_hz,
+                "gain_db": gain_db,
+                "q": Q,
+                "enabled": true,
+            }))
+        })
+        .collect();
+    equalizer.insert(
+        "custom".to_string(),
+        serde_json::json!({ "points": points }),
+    );
+    equalizer
+        .entry("preamp_db")
+        .or_insert_with(|| Value::from(0.0));
+    object.insert("equalizer".to_string(), Value::Object(equalizer));
 }
 
 #[cfg(test)]
@@ -473,7 +529,7 @@ mod tests {
             let settings = parse(text).expect("an old file is old, not corrupt");
             assert_eq!(
                 settings.equalizer,
-                app_core::EqualizerSettings::FLAT,
+                app_core::EqualizerSettings::flat(),
                 "{text}"
             );
             assert!(settings.equalizer.is_flat(), "{text}");
@@ -491,8 +547,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(settings.equalizer.preset, app_core::EqPreset::Custom);
-        assert_eq!(settings.equalizer.bands().gain_db(0), 6.0);
-        assert_eq!(settings.equalizer.bands().gain_db(9), -3.0);
+        assert_eq!(settings.equalizer.points().points[0].gain_db, 6.0);
+        assert_eq!(settings.equalizer.points().points[9].gain_db, -3.0);
         assert!(!settings.equalizer.is_flat());
 
         // A named preset is kept as the preset, with the drawn curve underneath it.
@@ -505,10 +561,10 @@ mod tests {
         .unwrap();
         assert_eq!(named.equalizer.preset, app_core::EqPreset::Rock);
         assert_eq!(
-            named.equalizer.bands(),
-            app_core::EqPreset::Rock.gains().unwrap()
+            named.equalizer.points(),
+            app_core::EqPreset::Rock.points().unwrap()
         );
-        assert_eq!(named.equalizer.custom.gain_db(0), 6.0);
+        assert_eq!(named.equalizer.custom.points[0].gain_db, 6.0);
     }
 
     /// v12 added `shortcuts`. Every older file has to land on "nothing overridden", which
@@ -634,13 +690,13 @@ mod tests {
         assert_eq!(v10.loudness_target, app_core::LoudnessTarget::new(-18));
         assert_eq!(
             v10.equalizer,
-            app_core::EqualizerSettings::FLAT,
+            app_core::EqualizerSettings::flat(),
             "a file from before the equalizer plays flat"
         );
         assert_eq!(v11.loudness_target, app_core::LoudnessTarget::new(-18));
         assert_eq!(v11.equalizer.preset, app_core::EqPreset::Custom);
-        assert_eq!(v11.equalizer.bands().gain_db(0), 4.0);
-        assert_eq!(v11.equalizer.bands().gain_db(9), -2.0);
+        assert_eq!(v11.equalizer.points().points[0].gain_db, 4.0);
+        assert_eq!(v11.equalizer.points().points[9].gain_db, -2.0);
         for (version, settings) in [(7, &v7), (8, &v8), (9, &v9), (10, &v10), (11, &v11)] {
             assert!(
                 settings.shortcuts.is_empty(),
@@ -737,6 +793,41 @@ mod tests {
                 "{}",
                 at("a ListenBrainz flag")
             );
+        }
+    }
+
+    /// A real pre-phase-11 file: the ten-band equalizer's own on-disk shape, "Rock"
+    /// drawn over with one hand-moved band. The migrated curve has to design the exact
+    /// same ten filters — same centres, same Q, same gains — just as points instead of
+    /// an implicit index, and the pre-amp it never had starts at 0 dB.
+    #[test]
+    fn a_v12_equalizer_curve_migrates_to_the_same_ten_filters_as_points() {
+        let settings = parse(
+            r#"{
+                "version": 12,
+                "equalizer": {
+                    "preset": "custom",
+                    "custom": [5, 4, 1, -2, -2, -1, 2, 4, 5, 4]
+                }
+            }"#,
+        )
+        .expect("a v12 file is old, not corrupt");
+        assert_eq!(settings.version, CURRENT_VERSION);
+        assert_eq!(settings.equalizer.preset, app_core::EqPreset::Custom);
+        assert_eq!(settings.equalizer.preamp_db, 0.0);
+
+        let points = settings.equalizer.points().points;
+        assert_eq!(points.len(), 10, "the old file drew all ten bands");
+        let old_gains = [5.0, 4.0, 1.0, -2.0, -2.0, -1.0, 2.0, 4.0, 5.0, 4.0];
+        for (point, (centre, gain)) in points
+            .iter()
+            .zip(app_core::EQ_BAND_CENTRES_HZ.into_iter().zip(old_gains))
+        {
+            assert_eq!(point.kind, app_core::BandKind::Peak);
+            assert_eq!(point.frequency_hz, centre);
+            assert_eq!(point.gain_db, gain);
+            assert_eq!(point.q, app_core::EQ_BAND_Q);
+            assert!(point.enabled);
         }
     }
 
