@@ -38,6 +38,21 @@ pub fn response_db(
             .sum::<f64>()
 }
 
+/// Where a point's own handle should sit on the y axis: for a kind that reads gain
+/// this is exactly `gain_db` (the handle shows what was dialled in, by definition on
+/// the curve for an isolated point), but a low-pass/high-pass has no gain to show —
+/// its handle instead sits at that point's own response at its own frequency, the
+/// same `eq_design::design` the curve and the engine use, so it lands exactly on the
+/// line it draws (flat at the Butterworth default, a resonant bump above it) rather
+/// than at a stale `gain_db` the UI never let the owner edit in the first place.
+pub fn point_handle_db(point: &EqPoint, sample_rate: u32) -> f64 {
+    if point.kind.uses_gain() {
+        point.gain_db as f64
+    } else {
+        point_response_db(point, point.frequency_hz, sample_rate)
+    }
+}
+
 fn point_response_db(point: &EqPoint, frequency_hz: f32, sample_rate: u32) -> f64 {
     if point.is_flat() {
         return 0.0;
@@ -223,6 +238,34 @@ mod tests {
             EqPoint::new(BandKind::Peak, 1_200.0, 15.0, 1.41, true),
         ]);
         assert_eq!(auto_preamp_db(&loud), crate::PREAMP_MIN_DB);
+    }
+
+    #[test]
+    fn a_peak_handle_reads_its_own_gain_exactly() {
+        let point = EqPoint::new(BandKind::Peak, 1_000.0, 6.0, 1.41, true);
+        assert_eq!(point_handle_db(&point, RATE), 6.0);
+    }
+
+    #[test]
+    fn a_low_pass_handle_ignores_a_stale_gain_and_sits_at_its_own_response() {
+        let point = EqPoint {
+            gain_db: -1.0,
+            ..EqPoint::new(BandKind::LowPass, 1_000.0, 0.0, 0.707, true)
+        };
+        // Q = 0.707 is the flat Butterworth corner: exactly -3 dB there by
+        // definition, regardless of the stored (inapplicable) gain of -1.0 dB.
+        let handle = point_handle_db(&point, RATE);
+        assert!((handle - -3.0).abs() < 0.1, "handle was {handle}, not ~-3");
+    }
+
+    #[test]
+    fn a_resonant_low_pass_handle_sits_at_its_own_bump_not_at_zero() {
+        let point = EqPoint::new(BandKind::LowPass, 1_000.0, 0.0, 5.0, true);
+        let handle = point_handle_db(&point, RATE);
+        assert!(
+            handle > 1.0,
+            "a high-Q low-pass should bump above 0: {handle}"
+        );
     }
 
     #[test]

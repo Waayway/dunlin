@@ -86,7 +86,8 @@ pub use eq_bands::{EQ_BAND_CENTRES_HZ, EQ_BAND_COUNT, EQ_BAND_Q, eq_band_label};
 pub use eq_point::{BandKind, EqPoint};
 pub use eq_preset::EqPreset;
 pub use eq_response::{
-    GRAPH_POINTS, GRAPH_SAMPLE_RATE, auto_preamp_db, log_spaced_hz, peak_boost_db, response_db,
+    GRAPH_POINTS, GRAPH_SAMPLE_RATE, auto_preamp_db, log_spaced_hz, peak_boost_db, point_handle_db,
+    response_db,
 };
 pub use equalizer_settings::{EqualizerSettings, PREAMP_MAX_DB, PREAMP_MIN_DB};
 pub use error::CoreError;
