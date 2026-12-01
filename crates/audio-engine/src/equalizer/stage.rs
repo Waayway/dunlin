@@ -1,8 +1,8 @@
 use super::curve::EqCurve;
 use crate::biquad::Biquad;
 
-/// The equalizer as the playback worker holds it: one cascade of peaking sections per
-/// channel, and the headroom this curve needs at this sample rate.
+/// The equalizer as the playback worker holds it: one cascade of sections per channel,
+/// and the headroom this curve needs at this sample rate.
 ///
 /// Per channel because a biquad's state is the last two samples it saw: sharing one chain
 /// between left and right would feed each channel the other's history, which is audible
@@ -46,6 +46,33 @@ impl Equalizer {
     /// is only true if nothing is multiplied at all.
     pub fn is_bypass(&self) -> bool {
         self.chains.iter().all(|chain| chain.is_empty())
+    }
+
+    /// Rebuilds this stage's coefficients for `curve` at the sample rate it already runs
+    /// at, without resetting any section's running state — see this crate's "Changing
+    /// the curve while it plays" module docs. Bands are matched to the existing chain by
+    /// position: a band whose parameters changed keeps its history and only its
+    /// coefficients move; a band added past the old length starts fresh (there is no
+    /// history to carry over); a band removed drops its slot.
+    pub fn retune(&mut self, curve: &EqCurve) {
+        let sections: Vec<Biquad> = curve
+            .bands()
+            .iter()
+            .filter_map(|band| band.biquad(self.sample_rate))
+            .collect();
+        self.headroom = if sections.is_empty() {
+            1.0
+        } else {
+            curve.headroom_scale(self.sample_rate)
+        };
+        for chain in self.chains.iter_mut() {
+            let kept = chain.len().min(sections.len());
+            for (slot, new) in chain[..kept].iter_mut().zip(&sections[..kept]) {
+                slot.retune(*new);
+            }
+            chain.truncate(kept);
+            chain.extend_from_slice(&sections[kept..]);
+        }
     }
 
     /// Whether this stage was built for the format now arriving. The filters' coefficients
@@ -171,5 +198,51 @@ mod tests {
         let mut samples = vec![0.25f32; 5];
         stage.process(&mut samples);
         assert!(samples.iter().all(|sample| sample.is_finite()));
+    }
+
+    /// `retune` with the curve it already has must be a no-op on the signal: if it reset
+    /// any section's state, this stage would start diverging from one that was simply
+    /// left alone — which is the click a live drag would otherwise produce every time it
+    /// sent a new curve.
+    #[test]
+    fn retuning_with_an_unchanged_curve_does_not_disturb_the_filters_state() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let input: Vec<f32> = (0..256).map(|i| (i as f32 * 0.1).sin() * 0.4).collect();
+
+        let mut left_running = Equalizer::new(&curve, RATE, 1);
+        let mut retuned = Equalizer::new(&curve, RATE, 1);
+
+        let mut first_half_a = input[..128].to_vec();
+        left_running.process(&mut first_half_a);
+        let mut first_half_b = input[..128].to_vec();
+        retuned.process(&mut first_half_b);
+        assert_eq!(first_half_a, first_half_b, "both start identically");
+
+        retuned.retune(&curve);
+
+        let mut second_half_a = input[128..].to_vec();
+        left_running.process(&mut second_half_a);
+        let mut second_half_b = input[128..].to_vec();
+        retuned.process(&mut second_half_b);
+        assert_eq!(
+            second_half_a, second_half_b,
+            "retuning reset the filter's memory"
+        );
+    }
+
+    /// Changing band count through `retune` (a point added or removed mid-drag) must not
+    /// panic and must still leave the stage usable.
+    #[test]
+    fn retuning_to_a_different_band_count_does_not_panic() {
+        let one_band = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let two_bands = EqCurve::new([EqBand::new(1_000.0, 6.0, Q), EqBand::new(4_000.0, 4.0, Q)]);
+        let mut stage = Equalizer::new(&one_band, RATE, 2);
+        let mut samples = vec![0.3f32; 64];
+        stage.process(&mut samples);
+        stage.retune(&two_bands);
+        stage.process(&mut samples);
+        assert!(samples.iter().all(|sample| sample.is_finite()));
+        stage.retune(&EqCurve::flat());
+        assert!(stage.is_bypass());
     }
 }

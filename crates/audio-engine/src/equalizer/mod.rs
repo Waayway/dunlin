@@ -1,4 +1,5 @@
-//! The ten-band equalizer: peaking biquads on the output, with automatic headroom.
+//! The parametric equalizer: up to twelve biquad sections on the output (peaking,
+//! shelving or a low/high-pass slope — see [`BandKind`]), with automatic headroom.
 //!
 //! It is a stage on *everything the engine plays* rather than a per-track multiplier: the
 //! playback worker runs it on each buffer on its way to the sink, so it applies to TIDAL
@@ -16,7 +17,7 @@
 //!    ([`crate::loudness::track_scale`]), so the equalizer is fed a signal that has
 //!    already been evened out and a boosted band means the same thing on a quiet track
 //!    and a loud one;
-//! 3. **the equalizer**: automatic headroom, then the peaking sections;
+//! 3. **the equalizer**: automatic headroom, then the bands;
 //! 4. **the volume slider**'s ramp ([`crate::engine`]), last, because it is the one stage
 //!    the listener is holding — it must not change what the equalizer does, and the
 //!    equalizer must not change what the slider reads.
@@ -24,6 +25,18 @@
 //! A flat curve is skipped entirely (not "applied with 0 dB gains"), so with the
 //! equalizer at Flat the samples that reach the sink are bit for bit the ones that
 //! reached it before this module existed.
+//!
+//! # Changing the curve while it plays
+//!
+//! Dragging a point sends a new curve many times a second. [`Equalizer::retune`] rebuilds
+//! only the coefficients, matched to the existing chain by position, and leaves every
+//! section's running state (its last two in/out samples) exactly where it was — the
+//! opposite of building a fresh [`Equalizer`], which starts every section at silence.
+//! Continuity is what a biquad is sensitive to: resetting it mid-note is an audible step,
+//! while a coefficient that merely changes is a far smaller, usually inaudible transient.
+//! The playback worker uses `retune` whenever a stage already exists for the current
+//! format and only falls back to a fresh build when the format itself changes or no stage
+//! exists yet (nothing has reached the sink since the curve went flat).
 //!
 //! # Headroom
 //!
@@ -44,7 +57,7 @@ mod band;
 mod curve;
 mod stage;
 
-pub use band::EqBand;
+pub use band::{BandKind, EqBand};
 pub use curve::{EqCurve, HEADROOM_MARGIN_DB};
 pub use stage::Equalizer;
 

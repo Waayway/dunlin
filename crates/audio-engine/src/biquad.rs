@@ -46,6 +46,18 @@ impl Biquad {
         [self.b0, self.b1, self.b2, self.a1, self.a2]
     }
 
+    /// Takes `new`'s coefficients, keeps this section's own history (`x1, x2, y1, y2`).
+    /// What lets a live coefficient change carry on from the signal it was already
+    /// filtering instead of restarting at silence — see [`super::equalizer`]'s
+    /// `Equalizer::retune`.
+    pub(crate) fn retune(&mut self, new: Self) {
+        self.b0 = new.b0;
+        self.b1 = new.b1;
+        self.b2 = new.b2;
+        self.a1 = new.a1;
+        self.a2 = new.a2;
+    }
+
     pub(crate) fn process(&mut self, x: f64) -> f64 {
         let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
             - self.a1 * self.y1
@@ -88,5 +100,21 @@ mod tests {
         assert_eq!(biquad.process(1.0), 1.0);
         assert_eq!(biquad.process(1.0), 1.5);
         assert_eq!(biquad.process(1.0), 1.75);
+    }
+
+    /// The whole point of `retune`: the old input/output history survives, so the next
+    /// sample is computed from where the signal actually was, not from silence.
+    #[test]
+    fn retuning_keeps_the_history_and_only_changes_the_coefficients() {
+        let mut biquad = Biquad::new(1.0, 0.0, 0.0, 0.0, 0.0);
+        biquad.process(2.0);
+        biquad.process(3.0);
+        // A one-sample delay line: `process` would now return `x1`, i.e. 3.0.
+        biquad.retune(Biquad::new(0.0, 1.0, 0.0, 0.0, 0.0));
+        assert_eq!(
+            biquad.process(99.0),
+            3.0,
+            "the pre-retune input history has to survive"
+        );
     }
 }

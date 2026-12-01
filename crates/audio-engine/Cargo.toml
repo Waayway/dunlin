@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 app-http = { path = "../app-http", features = ["blocking"] }
+eq-design = { path = "../eq-design" }
 symphonia = { version = "0.6.1", default-features = false, features = [
     "flac",
     "mp3",

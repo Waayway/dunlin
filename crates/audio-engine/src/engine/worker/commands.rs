@@ -28,12 +28,17 @@ where
             Command::SetDevice(name) => self.set_device(name),
             Command::SetReplayGain(settings) => self.replaygain = settings,
             Command::SetLoudness(settings) => self.leveling = settings,
-            // The stage itself is rebuilt on the next buffer, where the rate and channel
-            // count the samples actually arrive at are known — the same lazy build the
-            // loudness meter uses.
+            // A stage that already exists is retuned in place (no reset, no click — see
+            // `crate::equalizer`'s module docs); one that does not exist yet (no buffer
+            // has reached the sink since the curve went flat, or none ever has) is left
+            // to the lazy build on the next buffer, where the rate and channel count the
+            // samples actually arrive at are known — the same lazy build the loudness
+            // meter uses.
             Command::SetEqualizer(curve) => {
                 self.eq_curve = curve;
-                self.equalizer = None;
+                if let Some(stage) = self.equalizer.as_mut() {
+                    stage.retune(&self.eq_curve);
+                }
             }
             Command::SetOutputRatePolicy(policy) => self.policy = policy,
             Command::SetCrossfade(length) => {

@@ -838,6 +838,7 @@ name = "audio-engine"
 version = "0.0.0"
 dependencies = [
  "app-http",
+ "eq-design",
  "reqwest",
  "rubato",
  "symphonia",
@@ -2310,6 +2311,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "eq-design"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
