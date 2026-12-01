@@ -13,14 +13,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.ui.theme.Dimens
-import com.vanwaaij.dunlin.ui.theme.LocalDunlinColors
+import com.vanwaaij.dunlin.ui.theme.LocalDesktopPalette
 
 /** "AI": TIDAL tagged this recording as AI-generated (decision D4). */
 @Composable
 fun AiBadge(modifier: Modifier = Modifier) {
     OutlineBadge(
         text = "AI",
-        color = LocalDunlinColors.current.aiBadge,
+        color = LocalDesktopPalette.current.aiBadgeText,
         label = "AI-generated",
         modifier = modifier,
     )
@@ -31,25 +31,18 @@ fun AiBadge(modifier: Modifier = Modifier) {
 fun ExplicitBadge(modifier: Modifier = Modifier) {
     OutlineBadge(
         text = "E",
-        color = LocalDunlinColors.current.explicitBadge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         label = "Explicit",
         modifier = modifier,
     )
 }
 
-/**
- * The quality pill in a track row's fixed trailing column. Lossless and hi-res are tinted;
- * the lower tiers stay muted so a list of mixed quality reads at a glance.
- */
+/** The quality pill in a track row's fixed trailing column. */
 @Composable
 fun QualityPill(quality: Quality, modifier: Modifier = Modifier) {
     OutlineBadge(
         text = quality.label,
-        color = if (quality.isHiFi) {
-            LocalDunlinColors.current.qualityHiRes
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         label = "Quality ${quality.label}",
         modifier = modifier,
     )
