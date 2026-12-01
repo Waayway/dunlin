@@ -1,0 +1,62 @@
+/// What the Equalizer section's graph is in the middle of: session-only, never
+/// persisted — what is persisted is the curve itself.
+#[derive(Debug, Default)]
+pub(crate) struct EqEditorState {
+    /// The point the detail panel below the graph shows, and that the keyboard and the
+    /// Remove button act on. Clamped back into range by the settings page itself
+    /// whenever the point count changes under it.
+    pub(crate) selected: usize,
+    /// The point a mouse-down on a handle is dragging, if any. Whether the drag moves
+    /// frequency/gain or Q is not stored here — it is read straight off the current
+    /// move event's Shift key, so letting go of Shift mid-drag switches back
+    /// immediately instead of waiting for a new drag to start.
+    pub(crate) drag: Option<usize>,
+}
+
+impl EqEditorState {
+    /// Keeps the selection inside `0..point_count`, for after a point was added or
+    /// removed out from under it. A selection past the end lands on the last point
+    /// rather than on 0, so removing the point after the selected one does not jump the
+    /// panel back to the start of the list.
+    pub(crate) fn clamp_selection(&mut self, point_count: usize) {
+        if point_count == 0 {
+            self.selected = 0;
+        } else if self.selected >= point_count {
+            self.selected = point_count - 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fresh_editor_has_nothing_selected_past_the_first_point_and_is_not_dragging() {
+        let editor = EqEditorState::default();
+        assert_eq!(editor.selected, 0);
+        assert_eq!(editor.drag, None);
+    }
+
+    #[test]
+    fn clamping_pulls_a_stale_selection_back_to_the_last_point() {
+        let mut editor = EqEditorState {
+            selected: 5,
+            drag: None,
+        };
+        editor.clamp_selection(3);
+        assert_eq!(editor.selected, 2);
+        editor.clamp_selection(0);
+        assert_eq!(editor.selected, 0);
+    }
+
+    #[test]
+    fn clamping_leaves_an_in_range_selection_alone() {
+        let mut editor = EqEditorState {
+            selected: 1,
+            drag: None,
+        };
+        editor.clamp_selection(3);
+        assert_eq!(editor.selected, 1);
+    }
+}

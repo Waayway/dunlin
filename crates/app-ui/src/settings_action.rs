@@ -42,7 +42,7 @@ impl AppShell {
             player.set_output_rate_policy(settings.output_rate_policy),
             player.set_replay_gain(settings.replay_gain, settings.effective_pre_amp_db()),
             player.set_loudness_leveling(settings.loudness_leveling, settings.loudness_target),
-            player.set_equalizer(settings.equalizer),
+            player.set_equalizer(settings.equalizer.clone()),
             player.set_crossfade(settings.crossfade_secs),
             self.services
                 .images

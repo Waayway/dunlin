@@ -96,12 +96,19 @@ pub struct Theme {
     /// ("-59 dB"), right-aligned, so the number changing never shifts the controls
     /// either side of it.
     pub volume_readout_width: Pixels,
-    /// The equalizer's band-name column ("31.5 Hz", "16 kHz"), right-aligned, so the ten
-    /// rows' −/+ pairs line up in one column instead of stepping with the label's width.
-    pub eq_band_label_width: Pixels,
-    /// The equalizer's per-band dB readout ("+12 dB"), centred, so clicking − or + never
-    /// moves the button under the pointer.
-    pub eq_band_value_width: Pixels,
+    /// The equalizer graph's height; it is otherwise as wide as the settings card.
+    pub eq_graph_height: Pixels,
+    /// One point's round handle: its diameter at rest.
+    pub eq_handle_size: Pixels,
+    /// The selected point's handle, a little larger so it reads as "this one" even
+    /// before its border and number are read.
+    pub eq_handle_size_selected: Pixels,
+    /// The equalizer's per-field stepper readout ("1.2 kHz", "+6.0 dB", "1.41"),
+    /// centred, so clicking − or + never moves the button under the pointer.
+    pub eq_field_value_width: Pixels,
+    /// A colour per point, cycled by index — enough distinct hues that two adjacent
+    /// points are never confused, cycling back round past 8.
+    pub eq_point_colors: [Rgba; 8],
     /// The Keyboard section's chord column ("Ctrl+Shift+N", "Press the keys…"): fixed,
     /// so the Change/Clear/Reset buttons line up down the list instead of stepping with
     /// each chord's own width.
@@ -191,8 +198,20 @@ impl Theme {
             volume_slider_width: px(80.0),
             volume_slider_width_narrow: px(40.0),
             volume_readout_width: px(58.0),
-            eq_band_label_width: px(64.0),
-            eq_band_value_width: px(56.0),
+            eq_graph_height: px(220.0),
+            eq_handle_size: px(14.0),
+            eq_handle_size_selected: px(18.0),
+            eq_field_value_width: px(72.0),
+            eq_point_colors: [
+                rgb(0x3ba7e0),
+                rgb(0xe0953b),
+                rgb(0x4cc274),
+                rgb(0xe05fa8),
+                rgb(0xd8cf3f),
+                rgb(0xa478e8),
+                rgb(0x3be0c4),
+                rgb(0xe0594f),
+            ],
             shortcut_chord_width: px(160.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),
@@ -259,8 +278,20 @@ impl Theme {
             volume_slider_width: px(80.0),
             volume_slider_width_narrow: px(40.0),
             volume_readout_width: px(58.0),
-            eq_band_label_width: px(64.0),
-            eq_band_value_width: px(56.0),
+            eq_graph_height: px(220.0),
+            eq_handle_size: px(14.0),
+            eq_handle_size_selected: px(18.0),
+            eq_field_value_width: px(72.0),
+            eq_point_colors: [
+                rgb(0x0f6fa3),
+                rgb(0xb5650a),
+                rgb(0x1f8a4c),
+                rgb(0xb52c80),
+                rgb(0x8a7a00),
+                rgb(0x6c3fc4),
+                rgb(0x0a8c75),
+                rgb(0x9c2b22),
+            ],
             shortcut_chord_width: px(160.0),
             row_favorite_width: px(28.0),
             row_quality_width: px(64.0),

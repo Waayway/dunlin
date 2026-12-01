@@ -8,6 +8,8 @@ pub mod brand;
 pub mod components;
 mod current_track_menu;
 mod dispatch;
+mod eq_editor_state;
+mod equalizer_action;
 mod favorite_action;
 mod favorite_message;
 mod favorite_pending;

@@ -119,7 +119,9 @@ impl AppShell {
             ActionId::SetEqualizerPreset => {
                 if let ActionArg::EqualizerPreset(preset) = arg {
                     self.edit_settings(
-                        |settings| settings.equalizer = settings.equalizer.with_preset(preset),
+                        |settings| {
+                            settings.equalizer = settings.equalizer.clone().with_preset(preset)
+                        },
                         cx,
                     );
                 }

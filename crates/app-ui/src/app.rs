@@ -173,6 +173,13 @@ pub struct AppShell {
     /// and which rebinding is waiting on a "Replace" (`keyboard_state.rs`). What the user
     /// settles on goes into the settings; none of this does.
     pub(crate) keyboard: KeyboardEditor,
+    /// The Equalizer section's graph: which point the detail panel shows, and which one
+    /// a drag is moving (`eq_editor_state.rs`). Session-only, like `keyboard` above.
+    pub(crate) eq_editor: crate::eq_editor_state::EqEditorState,
+    /// The graph's own focus, so its arrow-key nudge reaches it without taking the
+    /// arrow keys away from the seek shortcuts on the rest of the shell — the same
+    /// reason `volume_focus` exists.
+    pub(crate) eq_graph_focus: FocusHandle,
 }
 
 impl AppShell {
@@ -255,6 +262,8 @@ impl AppShell {
             palette: None,
             palette_recent: Vec::new(),
             keyboard: KeyboardEditor::default(),
+            eq_editor: crate::eq_editor_state::EqEditorState::default(),
+            eq_graph_focus: cx.focus_handle(),
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);

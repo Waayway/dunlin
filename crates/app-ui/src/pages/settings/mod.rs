@@ -23,7 +23,7 @@ use gpui::{Context, IntoElement, Styled, div, prelude::*};
 use crate::app::AppShell;
 use crate::theme::Theme;
 
-pub(crate) use controls::{section, setting_row, toggle_row};
+pub(crate) use controls::{button, radio_group, radio_row, section, setting_row, toggle_row};
 
 impl AppShell {
     pub(crate) fn render_settings(
