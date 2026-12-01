@@ -23,6 +23,52 @@ fn retry_delay(attempt: u32) -> Option<Duration> {
         .copied()
 }
 
+/// One of the best-effort favourite lists: its items, or nothing plus a logged, user-readable
+/// note (`"artists: <reason>"`) in `skipped` when TIDAL refused it.
+fn tolerate<T>(what: &str, result: Result<Vec<T>, CoreError>, skipped: &mut Vec<String>) -> Vec<T> {
+    match result {
+        Ok(items) => items,
+        Err(err) => {
+            tracing::warn!(
+                target: "app_ui::favorites",
+                list = what,
+                error = %error_chain(&err),
+                "a favorite list failed to load; the others still count"
+            );
+            skipped.push(format!("{what}: {}", short_reason(&err.to_string())));
+            Vec::new()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tolerate_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_list_is_empty_and_noted_not_fatal() {
+        let mut skipped = Vec::new();
+        let items = tolerate::<u32>(
+            "artists",
+            Err(CoreError::Other("HTTP 400 Bad Request".to_string())),
+            &mut skipped,
+        );
+        assert!(items.is_empty());
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0].starts_with("artists: "));
+    }
+
+    #[test]
+    fn a_good_list_passes_through_untouched() {
+        let mut skipped = Vec::new();
+        assert_eq!(
+            tolerate("albums", Ok(vec![1, 2, 3]), &mut skipped),
+            vec![1, 2, 3]
+        );
+        assert!(skipped.is_empty());
+    }
+}
+
 impl AppShell {
     /// Loads every favorite id once per session. Called from the top of `Render::render`
     /// (favorites are needed across nearly every page, unlike e.g. Home's data, which
@@ -53,43 +99,47 @@ impl AppShell {
         let runtime = self.services.background.clone();
         cx.spawn(async move |this, cx| {
             let result = run_through_background(runtime, async move {
+                // The tracks are what the track hearts need, so their failure IS the load's
+                // failure. The other three lists are best effort: one of them being refused
+                // (TIDAL once rejected the artists page size) must not blank every heart.
                 let tracks = library
                     .favorite_tracks()
                     .await?
                     .into_iter()
                     .map(|t| t.id)
                     .collect();
-                let albums = library
-                    .favorite_albums()
-                    .await?
+                let mut skipped = Vec::new();
+                let albums = tolerate("albums", library.favorite_albums().await, &mut skipped)
                     .into_iter()
                     .map(|a| a.id)
                     .collect();
-                let artists = library
-                    .favorite_artists()
-                    .await?
+                let artists = tolerate("artists", library.favorite_artists().await, &mut skipped)
                     .into_iter()
                     .map(|a| a.id)
                     .collect();
-                let playlists = library
-                    .playlists()
-                    .await?
+                let playlists = tolerate("playlists", library.playlists().await, &mut skipped)
                     .into_iter()
                     .map(|p| p.id)
                     .collect();
-                Ok(FavoriteIds {
-                    tracks,
-                    albums,
-                    artists,
-                    playlists,
-                })
+                Ok((
+                    FavoriteIds {
+                        tracks,
+                        albums,
+                        artists,
+                        playlists,
+                    },
+                    skipped,
+                ))
             })
             .await;
             let _ = this.update(cx, |shell, cx| {
                 match result {
-                    Ok(ids) => {
+                    Ok((ids, skipped)) => {
                         shell.favorite_ids = Loadable::Ready(ids);
                         shell.pending_favorites.clear_all();
+                        if let Some(first) = skipped.first() {
+                            shell.show_error_toast(favorite_load_failure_toast(first), cx);
+                        }
                     }
                     Err(err) => shell.favorite_load_failed(&err, attempt, cx),
                 }

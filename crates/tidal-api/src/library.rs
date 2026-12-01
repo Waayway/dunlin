@@ -13,6 +13,16 @@ use crate::mapping;
 const PAGE_CAP: usize = 500;
 const PAGE_SIZE: u32 = 100;
 
+/// The page size for the favourite ARTISTS, which TIDAL caps lower than every other list here.
+/// It refuses 100 with `HTTP 400 {"description":"getArtistsInFolder.limit: must be less than or
+/// equal to 50", "error":"BAD_REQUEST"}` (seen on the owner's phone and desktop, 2026-12-01), and
+/// that one refusal used to fail the whole favourites load and blank every heart. The artists
+/// call pages by cursor, so a smaller page only means more requests, not missing artists.
+const ARTISTS_PAGE_SIZE: u32 = 50;
+
+// A compile-time guard: nobody raises it back over what TIDAL accepts.
+const _: () = assert!(ARTISTS_PAGE_SIZE <= 50);
+
 /// `app_core::Library` over `tidlers`, sharing a `ClientHandle` with `TidalSession`
 /// (and `TidalCatalog`) so it always sees the session's current access token.
 pub struct TidalLibrary {
@@ -94,7 +104,11 @@ impl Library for TidalLibrary {
                     .handle
                     .call(|client| {
                         let cursor = cursor.clone();
-                        async move { client.get_collection_artists(PAGE_SIZE, cursor).await }
+                        async move {
+                            client
+                                .get_collection_artists(ARTISTS_PAGE_SIZE, cursor)
+                                .await
+                        }
                     })
                     .await?;
                 tracing::debug!(count = page.items.len(), "tidal favorite artists page");
