@@ -1,6 +1,5 @@
 package com.vanwaaij.dunlin.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,11 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.vanwaaij.dunlin.ui.motion.pressScaleClickable
 import com.vanwaaij.dunlin.ui.player.TransportState
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
@@ -32,6 +29,10 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
  * Takes the narrow [TransportState] and a [progress] lambda rather than the whole player
  * snapshot: it sits in the shell's `bottomBar`, so recomposing it on every position tick
  * recomposed the bottom bar with it.
+ *
+ * [rowModifier] is where the shell puts the drag gesture that expands Now Playing
+ * (`ui/player/NowPlayingSheet.kt`); it defaults to nothing, so this composable still reads
+ * as what it is on its own.
  */
 @Composable
 fun MiniPlayer(
@@ -41,6 +42,7 @@ fun MiniPlayer(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    rowModifier: Modifier = Modifier,
 ) {
     val track = transport.current ?: return
     Surface(
@@ -51,10 +53,10 @@ fun MiniPlayer(
         Column {
             TimelineBar(fraction = progress)
             Row(
-                modifier = Modifier
+                modifier = rowModifier
                     .fillMaxWidth()
                     .height(Dimens.miniPlayerHeight)
-                    .clickable(onClick = onOpen)
+                    .pressScaleClickable(onOpen)
                     .padding(horizontal = Dimens.gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -80,13 +82,10 @@ fun MiniPlayer(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onPlayPause) {
-                    Icon(
-                        imageVector = if (transport.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (transport.isPlaying) "Pause" else "Play",
-                    )
+                PressableIconButton(onClick = onPlayPause) {
+                    PlayPauseIcon(transport.isPlaying)
                 }
-                IconButton(onClick = onNext) {
+                PressableIconButton(onClick = onNext) {
                     Icon(Icons.Filled.SkipNext, contentDescription = "Next track")
                 }
             }

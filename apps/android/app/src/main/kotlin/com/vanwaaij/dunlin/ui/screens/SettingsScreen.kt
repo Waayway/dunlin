@@ -51,6 +51,7 @@ fun SettingsScreen(
     onOpenNotificationSettings: () -> Unit = {},
     onOpenBatterySettings: () -> Unit = {},
     onShowFrameStatsChange: (Boolean) -> Unit = {},
+    onReduceMotionChange: (Boolean) -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -95,6 +96,18 @@ fun SettingsScreen(
             selected = settings.quality,
             label = { it.label },
             onSelect = onQualityChange,
+        )
+
+        HorizontalDivider()
+
+        SwitchRow(
+            title = "Reduce motion",
+            body = "Turns off this app's springs, cross-fades and the moving bits that " +
+                "loop on their own — the equalizer on the playing row, the shimmer on a " +
+                "loading list. Nothing moves except what has to. If your phone's own " +
+                "\"Remove animations\" is on, all of this is already off.",
+            checked = settings.reduceMotion,
+            onCheckedChange = onReduceMotionChange,
         )
 
         HorizontalDivider()

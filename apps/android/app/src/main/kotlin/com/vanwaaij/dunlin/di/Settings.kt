@@ -48,4 +48,13 @@ data class Settings(
      * never asks twice: see `notify/NotificationPermission`.
      */
     val notificationDenied: Boolean = false,
+    /**
+     * "Reduce motion" (Settings, default OFF). Springs and cross-fades become one frame and
+     * every ambient loop — the equalizer bars, the shimmer, the breathing empty states —
+     * stops. It is the app's own switch and sits *on top of* the system animator duration
+     * scale, which Compose already applies to every spec in
+     * [com.vanwaaij.dunlin.ui.motion.Motion]: a phone with "remove animations" on needs
+     * none of this, and this is for the phone that does not.
+     */
+    val reduceMotion: Boolean = false,
 )

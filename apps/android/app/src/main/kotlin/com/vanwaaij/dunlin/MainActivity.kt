@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.ui.DunlinApp
 import com.vanwaaij.dunlin.ui.LocalCoverLoader
+import com.vanwaaij.dunlin.ui.motion.LocalReduceMotion
 import com.vanwaaij.dunlin.ui.theme.DunlinTheme
 
 /**
@@ -39,7 +40,13 @@ class MainActivity : ComponentActivity() {
             // gate, because it is a property of the process and not of a screen: every
             // `CoverArt` in the app reads it, including the ones on the login screen's
             // shell once a session appears.
-            CompositionLocalProvider(LocalCoverLoader provides container.covers) {
+            // "Reduce motion" is provided beside it, and for the same reason: every
+            // animation in the app reads it, including the ones on the sign-in screen, and
+            // nothing should have to be handed it as a parameter.
+            CompositionLocalProvider(
+                LocalCoverLoader provides container.covers,
+                LocalReduceMotion provides settings.reduceMotion,
+            ) {
                 DunlinTheme(choice = settings.theme) {
                     DunlinApp(container = container)
                 }

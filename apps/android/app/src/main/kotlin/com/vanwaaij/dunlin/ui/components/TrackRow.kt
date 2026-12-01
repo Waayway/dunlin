@@ -1,6 +1,5 @@
 package com.vanwaaij.dunlin.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.domain.DurationFormat
 import com.vanwaaij.dunlin.domain.Track
+import com.vanwaaij.dunlin.ui.motion.pressScaleClickable
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /**
@@ -57,7 +57,7 @@ fun TrackRow(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.rowHeight)
-            .clickable(onClick = onClick)
+            .pressScaleClickable(onClick)
             .padding(horizontal = Dimens.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {

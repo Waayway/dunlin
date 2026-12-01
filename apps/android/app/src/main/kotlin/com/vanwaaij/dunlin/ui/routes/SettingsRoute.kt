@@ -49,6 +49,7 @@ fun SettingsRoute(
         onAllowAiChange = viewModel::setAllowAiTracks,
         onQualityChange = viewModel::setQuality,
         onThemeChange = viewModel::setTheme,
+        onReduceMotionChange = viewModel::setReduceMotion,
         onOpenCarSettings = { navController.navigate(Routes.CAR_SETTINGS) },
         showFrameStatsSwitch = PerfTools.available,
         onShowFrameStatsChange = viewModel::setShowFrameStats,

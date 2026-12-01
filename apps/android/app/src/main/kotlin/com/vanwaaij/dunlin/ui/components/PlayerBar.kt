@@ -1,6 +1,5 @@
 package com.vanwaaij.dunlin.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.vanwaaij.dunlin.ui.motion.pressScaleClickable
 import com.vanwaaij.dunlin.ui.player.PlaybackPosition
 import com.vanwaaij.dunlin.ui.player.TransportState
 import com.vanwaaij.dunlin.ui.theme.Dimens
@@ -44,7 +44,7 @@ fun PlayerBar(
             Timeline(position = position, onSeek = actions.onSeek)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    modifier = Modifier.weight(1f).clickable(onClick = onOpen),
+                    modifier = Modifier.weight(1f).pressScaleClickable(onOpen),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CoverArt(

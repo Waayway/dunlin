@@ -1,6 +1,5 @@
 package com.vanwaaij.dunlin.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.domain.Artist
+import com.vanwaaij.dunlin.ui.motion.pressScaleClickable
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /** An artist in a list: round picture placeholder, name, follower count. */
@@ -30,7 +30,7 @@ fun ArtistRow(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.rowHeight)
-            .clickable(onClick = onClick)
+            .pressScaleClickable(onClick)
             .padding(horizontal = Dimens.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {

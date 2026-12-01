@@ -1,6 +1,5 @@
 package com.vanwaaij.dunlin.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.vanwaaij.dunlin.domain.Album
 import com.vanwaaij.dunlin.images.CoverSize
+import com.vanwaaij.dunlin.ui.motion.Motion
+import com.vanwaaij.dunlin.ui.motion.pressScaleClickable
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /** A card on a Home shelf or in a grid: square cover, title, artist. */
@@ -25,7 +26,7 @@ fun AlbumCard(
     Column(
         modifier = modifier
             .width(Dimens.albumCard)
-            .clickable(onClick = onClick)
+            .pressScaleClickable(onClick, Motion.Scale.CARD_PRESS)
             .padding(Dimens.gapTiny),
     ) {
         CoverArt(

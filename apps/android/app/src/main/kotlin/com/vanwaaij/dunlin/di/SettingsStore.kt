@@ -32,6 +32,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
 
     fun setShowFrameStats(show: Boolean) = write(current.copy(showFrameStats = show))
 
+    /** The app's own "Reduce motion"; see [Settings.reduceMotion]. */
+    fun setReduceMotion(reduce: Boolean) = write(current.copy(reduceMotion = reduce))
+
     /**
      * Debug and staging only (see [com.vanwaaij.dunlin.perf.PerfTools]). Takes effect on
      * the next app start: the backend is built once per process and swapping it under a
@@ -59,6 +62,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putString(KEY_QUALITY, settings.quality.name)
             .putString(KEY_THEME, settings.theme.name)
             .putBoolean(KEY_FRAME_STATS, settings.showFrameStats)
+            .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
             .putString(KEY_BACKEND, settings.backend.id)
             .putString(KEY_LOGIN_SCENARIO, settings.loginScenario.id)
             .putString(KEY_RESUME_CHOICE, settings.resume.choice.name)
@@ -85,6 +89,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
                 ?.let { name -> ThemeChoice.entries.firstOrNull { it.name == name } }
                 ?: defaults.theme,
             showFrameStats = prefs.getBoolean(KEY_FRAME_STATS, defaults.showFrameStats),
+            reduceMotion = prefs.getBoolean(KEY_REDUCE_MOTION, defaults.reduceMotion),
             backend = BackendChoice.of(prefs.getString(KEY_BACKEND, null) ?: defaults.backend.id),
             loginScenario = LoginScenario.of(
                 prefs.getString(KEY_LOGIN_SCENARIO, null) ?: defaults.loginScenario.id,
@@ -106,6 +111,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_QUALITY = "quality"
         const val KEY_THEME = "theme"
         const val KEY_FRAME_STATS = "show_frame_stats"
+        const val KEY_REDUCE_MOTION = "reduce_motion"
         const val KEY_BACKEND = "backend_choice"
         const val KEY_LOGIN_SCENARIO = "login_scenario"
         const val KEY_RESUME_CHOICE = "resume_choice"

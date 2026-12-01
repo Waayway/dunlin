@@ -1,6 +1,5 @@
 package com.vanwaaij.dunlin.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +19,7 @@ import com.vanwaaij.dunlin.domain.Playlist
 import com.vanwaaij.dunlin.images.CoverKind
 import com.vanwaaij.dunlin.images.CoverSize
 import com.vanwaaij.dunlin.images.PlaylistMosaics
+import com.vanwaaij.dunlin.ui.motion.pressScaleClickable
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
 /** A playlist in a list. Falls back to the 2x2 mosaic when there is no cover. */
@@ -33,7 +33,7 @@ fun PlaylistRow(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.rowHeight)
-            .clickable(onClick = onClick)
+            .pressScaleClickable(onClick)
             .padding(horizontal = Dimens.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {

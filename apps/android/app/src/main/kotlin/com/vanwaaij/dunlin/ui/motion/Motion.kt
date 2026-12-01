@@ -1,5 +1,12 @@
 package com.vanwaaij.dunlin.ui.motion
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.spring as springOf
+import androidx.compose.animation.core.tween as tweenOf
 import com.vanwaaij.dunlin.ui.nav.Routes
 
 /**
@@ -11,20 +18,41 @@ import com.vanwaaij.dunlin.ui.nav.Routes
 enum class MotionKind { TopLevel, DrillDown, NowPlaying }
 
 /**
- * Every duration and distance the navigation motion uses. Nothing animates for longer than
- * [MAX_DURATION_MS]: a screen change the owner called slow must never feel like one again.
+ * Every animation in this app, as a named spec. **The four principles, which the rest of
+ * `ui/` is written to keep:**
  *
- * The numbers follow the Material motion durations for a phone: a *fade-through* for a
- * top-level switch (the two screens are siblings, so nothing should slide), a short
- * *forward* slide plus fade for a drill-down (which direction the user went is the point),
- * and a vertical slide for Now Playing (it comes up over everything).
+ * **1. Fast.** Interaction feedback settles inside [FEEDBACK_MAX_MS] (150 ms) and no
+ * transition runs longer than [MAX_DURATION_MS] (300 ms). Ambient loops ([Loop]) are slow
+ * and cheap. The owner's complaint was that transitions were slow; the ceiling is the
+ * answer, and `MotionSpecTest` measures every spring and tween against it rather than
+ * trusting the numbers to look small.
  *
- * Plain Kotlin on purpose — `MotionTest` checks these numbers on the JVM.
+ * **2. Never at the cost of smoothness.** An animated value is read only inside a
+ * `graphicsLayer` / `drawBehind` / `Modifier.offset { }` lambda, or in a leaf composable
+ * whose whole body is one icon. No screen-level composable reads a frame value, so no
+ * screen recomposes per frame. (That is why [Spring] and [Tween] are specs rather than
+ * ready-made `animate*AsState` helpers: the call site decides where the read happens.)
+ *
+ * **3. "Remove animations" is respected, twice over.** Every spec here is an ordinary
+ * Compose spec, so Compose scales it by `MotionDurationScale`, which the platform fills in
+ * from the system animator duration scale — a phone with animations off runs none of this.
+ * On top of that, the app's own "Reduce motion" switch ([LocalReduceMotion]) turns springs
+ * and loops into [Tween.instant], and [ambientMotionAllowed] stops every loop when the
+ * scale is 0, when the app is not resumed, or when the composable leaves the screen.
+ *
+ * **4. No magic numbers in screens.** Every duration, scale and spring the app animates is
+ * named here. A screen that wants a new one adds it here first, where the test can see it.
+ *
+ * The navigation constants below are phase 9b's and unchanged: they are what replaced
+ * Navigation Compose's 700 ms default cross-fade.
  */
 object Motion {
 
-    /** The ceiling for any single animation in the app. */
+    /** The ceiling for any single transition in the app. */
     const val MAX_DURATION_MS = 300
+
+    /** The ceiling for feedback on a touch: a press, a toggle, a tint. */
+    const val FEEDBACK_MAX_MS = 150
 
     /** Fade-through: the outgoing screen leaves first, quickly. */
     const val TOP_LEVEL_EXIT_MS = 90
@@ -70,7 +98,16 @@ object Motion {
      */
     const val LOGIN_CHECKING_SPINNER_DELAY_MS = 250
 
-    /** Every animation duration in the app, for the test that none of them is long. */
+    /** Play to pause and back: a rotate-crossfade, which is one spec and no icon path. */
+    const val MORPH_MS = 180
+
+    /** How far the outgoing glyph turns while it fades, in degrees. */
+    const val MORPH_ROTATION_DEG = 90f
+
+    /** A skeleton giving way to the real rows. Short: the content is the point. */
+    const val SKELETON_FADE_MS = 120
+
+    /** Every transition duration in the app, for the test that none of them is long. */
     val durationsMs: List<Int> = listOf(
         TOP_LEVEL_EXIT_MS,
         TOP_LEVEL_ENTER_MS,
@@ -79,10 +116,149 @@ object Motion {
         NOW_PLAYING_EXIT_MS,
         LOGIN_STEP_MS,
         CROSSFADE_MS,
+        MORPH_MS,
+        SKELETON_FADE_MS,
     )
 
     /** A fade-through is sequential, so its total is what the user waits for. */
     const val TOP_LEVEL_TOTAL_MS = TOP_LEVEL_EXIT_MS + TOP_LEVEL_ENTER_MS
+
+    /** How far a surface scales while it is held, popped or parked. */
+    object Scale {
+        /** A row or a control: enough to feel, not enough to shift the text under a thumb. */
+        const val PRESS = 0.94f
+
+        /** A card, which is bigger, so the same 6 % would read as a jump. */
+        const val CARD_PRESS = 0.97f
+
+        /** The heart's pop when a like lands. */
+        const val HEART_POP = 1.25f
+
+        /** How far the ring burst grows past the heart, as a multiple of its radius. */
+        const val HEART_RING = 2.2f
+
+        /** Now Playing's cover while paused — Apple Music's "the record stopped". */
+        const val PAUSED_COVER = 0.92f
+
+        /** The seek thumb while it is held. */
+        const val SEEK_THUMB = 1.6f
+    }
+
+    /**
+     * The springs. A spring is the right shape for anything a finger started, because its
+     * duration follows the distance; `MotionSpecTest` asserts each one's *settling* time,
+     * which is the number the owner actually waits for.
+     */
+    object Spring {
+        /** Pressing down: critically damped, so nothing wobbles under the finger. */
+        val press: SpringSpec<Float> = springOf(dampingRatio = 1f, stiffness = 2000f)
+
+        /** Letting go: a light overshoot, which is what reads as springy rather than slow. */
+        val release: SpringSpec<Float> = springOf(dampingRatio = 0.62f, stiffness = 1400f)
+
+        /** A pop meant to be noticed once: the heart, the queue badge's count. */
+        val pop: SpringSpec<Float> = springOf(dampingRatio = 0.5f, stiffness = 2600f)
+
+        /** A value settling to a new resting place: the paused cover, the seek thumb. */
+        val settle: SpringSpec<Float> = springOf(dampingRatio = 0.85f, stiffness = 900f)
+
+        /**
+         * The drag sheet finding its anchor after a flick. No overshoot (it has edges), a
+         * half-pixel visibility threshold (it animates an offset in pixels, not a 0..1
+         * fraction, so the default 0.01 would keep it "running" for a tenth of a second
+         * after it had visibly stopped) and stiff enough that a whole-screen travel still
+         * lands inside [MAX_DURATION_MS] — which is what `MotionSpecTest` asserts.
+         */
+        val sheet: SpringSpec<Float> =
+            springOf(dampingRatio = 1f, stiffness = 1400f, visibilityThreshold = 0.5f)
+    }
+
+    /** The tweens, for everything a finger did not start. */
+    object Tween {
+        /** How long a tint or an alpha takes to answer a tap. */
+        const val FEEDBACK_MS = FEEDBACK_MAX_MS - 30
+
+        /** One frame at 60 Hz: what "Reduce motion" turns every spec into. */
+        const val INSTANT_MS = 16
+
+        /** A tint or an alpha answering a tap. */
+        val feedback: TweenSpec<Float> = tweenOf(FEEDBACK_MS, easing = LinearOutSlowInEasing)
+
+        /**
+         * [feedback]'s timing for a value that is not a `Float` — a `Color`, a `Dp` — since
+         * a `TweenSpec` is typed and `animateColorAsState` wants its own.
+         */
+        fun <T> feedbackOf(): TweenSpec<T> = tweenOf(FEEDBACK_MS, easing = LinearOutSlowInEasing)
+
+        /** [instant]'s timing, for the same reason. */
+        fun <T> instantOf(): TweenSpec<T> = tweenOf(INSTANT_MS, easing = LinearEasing)
+
+        /** The play/pause rotate-crossfade. */
+        val morph: TweenSpec<Float> = tweenOf(MORPH_MS, easing = FastOutSlowInEasing)
+
+        /** Cover art, a skeleton giving way to content, a gradient changing track. */
+        val crossfade: TweenSpec<Float> = tweenOf(CROSSFADE_MS, easing = LinearEasing)
+
+        /** The ring burst behind the heart, and the sleep timer's draining ring. */
+        val burst: TweenSpec<Float> = tweenOf(MAX_DURATION_MS - 80, easing = LinearOutSlowInEasing)
+
+        /** A list item arriving on the first screenful. */
+        val stagger: TweenSpec<Float> = tweenOf(Stagger.ITEM_MS, easing = LinearOutSlowInEasing)
+
+        /**
+         * What every spec above becomes when "Reduce motion" is on: one frame at 60 Hz, so
+         * the value still *animates* (no call site has to branch on a nullable spec) but
+         * nobody can see that it did.
+         */
+        val instant: TweenSpec<Float> = tweenOf(INSTANT_MS, easing = LinearEasing)
+    }
+
+    /**
+     * Ambient loops: the only animations here that nobody asked for, so they are the slow,
+     * cheap ones, they all draw inside `drawBehind`, and every one of them is gated on
+     * [ambientMotionAllowed].
+     */
+    object Loop {
+        /** One full cycle of the three equalizer bars on the playing row. */
+        const val EQUALIZER_MS = 900
+
+        /** How long the shimmer takes to cross a skeleton once. */
+        const val SHIMMER_MS = 1200
+
+        /** The empty-state illustration's breath. Slow enough to be ignorable. */
+        const val BREATHE_MS = 4000
+
+        /** Every loop period, for the test that an ambient loop is never a fast one. */
+        val periodsMs: List<Int> = listOf(EQUALIZER_MS, SHIMMER_MS, BREATHE_MS)
+    }
+
+    /**
+     * How many rows at the top of a first-ever list load slide in, and by how much.
+     *
+     * Only the first screenful, and only on first composition: a stagger that runs again on
+     * every scroll is the thing that makes a list feel slow instead of alive.
+     */
+    object Stagger {
+        /** How many rows at the top of the list arrive one after another. */
+        const val ROWS = 8
+
+        /** The delay between one row and the next. */
+        const val STEP_MS = 18
+
+        /** How long one row takes to arrive. */
+        const val ITEM_MS = 160
+
+        /** How far a row slides up, as a fraction of its own height. */
+        const val SLIDE_FRACTION = 0.35f
+
+        /**
+         * When the last of the [ROWS] has finished — the number that has to stay under
+         * [MAX_DURATION_MS], because it is what the user waits for before the list is
+         * still. A stagger that takes longer than a screen transition is a stagger that
+         * makes the app feel slower, which is the opposite of the point.
+         */
+        const val TOTAL_MS = (ROWS - 1) * STEP_MS + ITEM_MS
+    }
 
     /**
      * Which motion to use between [from] and [to].

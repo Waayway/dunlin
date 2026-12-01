@@ -34,6 +34,8 @@ class SettingsViewModel(
 
     fun setShowFrameStats(show: Boolean) = store.setShowFrameStats(show)
 
+    fun setReduceMotion(reduce: Boolean) = store.setReduceMotion(reduce)
+
     fun setBackend(choice: BackendChoice) = store.setBackendChoice(choice)
 
     /**

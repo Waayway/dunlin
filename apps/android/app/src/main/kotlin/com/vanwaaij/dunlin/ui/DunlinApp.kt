@@ -43,6 +43,7 @@ import com.vanwaaij.dunlin.ui.components.DunlinSnackbarHost
 import com.vanwaaij.dunlin.ui.components.MiniPlayer
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerBar
+import com.vanwaaij.dunlin.ui.components.QueueButton
 import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
 import com.vanwaaij.dunlin.ui.feedback.ActionFeedbackHost
 import com.vanwaaij.dunlin.ui.login.CheckingSplash
@@ -185,11 +186,14 @@ private fun SignedInShell(
                             TopAppBar(
                                 title = { Text(titleFor(route)) },
                                 actions = {
-                                    androidx.compose.material3.IconButton(
+                                    // The queue is collected *here*, inside the actions
+                                    // slot, so the badge's count changing invalidates one
+                                    // button and not the shell around it.
+                                    val queue by player.queue.collectAsStateWithLifecycle()
+                                    QueueButton(
+                                        count = queue.userQueue.size + queue.contextQueue.size,
                                         onClick = { navController.navigate(Routes.QUEUE) },
-                                    ) {
-                                        Icon(Icons.Filled.QueueMusic, contentDescription = "Queue")
-                                    }
+                                    )
                                 },
                             )
                         }
