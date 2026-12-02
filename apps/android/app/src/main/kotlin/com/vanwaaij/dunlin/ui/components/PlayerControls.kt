@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -34,6 +35,18 @@ data class PlayerActions(
     val onCycleShuffle: () -> Unit,
     val onCycleRepeat: () -> Unit,
     val onOpenSleepTimer: () -> Unit,
+    /**
+     * Settings → Equalizer, from here (phase 18). Null leaves the button out, which is
+     * what the player *bar* wants: its row is 64 dp tall beside a cover and a title, and
+     * the equalizer is a settings screen, not a transport control. Now Playing has the
+     * room and is where a listener notices the sound is wrong.
+     *
+     * An icon button in this row rather than an overflow menu: Now Playing has no overflow
+     * menu to add an item to, and building one for a single destination would be a new
+     * control, a new anchor and a new dismiss rule — which is not the "small addition" the
+     * brief made this conditional on.
+     */
+    val onOpenEqualizer: (() -> Unit)? = null,
 )
 
 /**
@@ -109,6 +122,11 @@ fun PlayerControls(
                     contentDescription = "Sleep timer",
                     active = transport.sleepTimer != SleepTimer.Off,
                 )
+            }
+            actions.onOpenEqualizer?.let { open ->
+                PressableIconButton(onClick = open) {
+                    Icon(Icons.Filled.Tune, contentDescription = "Equalizer")
+                }
             }
         }
     }

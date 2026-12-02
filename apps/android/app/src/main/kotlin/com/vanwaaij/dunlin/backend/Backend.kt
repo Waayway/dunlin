@@ -6,6 +6,7 @@ import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
+import com.vanwaaij.dunlin.domain.EqPoint
 import com.vanwaaij.dunlin.domain.EqualizerSettings
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
@@ -119,6 +120,16 @@ interface Backend {
      * callback. Live state, not persisted — synchronous, so a callback can call it directly.
      */
     fun setActiveOutput(output: OutputInfo?)
+
+    /**
+     * The points `settings` resolves to: a named preset's own ten, or the drawn custom
+     * curve. One draggable handle per entry.
+     *
+     * Not the same list as `EqualizerSettings.customPoints`, which is the curve kept
+     * *behind* a named preset so that Flat stays an A/B switch — see
+     * `Core::eq_points` (phase 18).
+     */
+    fun eqPoints(settings: EqualizerSettings): List<EqPoint>
 
     /** The response curve `settings` draws, at `count` log-spaced frequencies, at `sampleRateHz`. */
     fun eqResponseCurve(settings: EqualizerSettings, sampleRateHz: Int, count: Int): List<Double>

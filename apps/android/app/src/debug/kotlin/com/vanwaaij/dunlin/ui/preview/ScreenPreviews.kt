@@ -158,6 +158,7 @@ private fun SettingsPreview() {
             onQualityChange = {},
             onThemeChange = {},
             onOpenCarSettings = {},
+            onOpenEqualizer = {},
         )
     }
 }

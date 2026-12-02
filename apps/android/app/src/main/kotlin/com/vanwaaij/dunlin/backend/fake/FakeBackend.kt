@@ -12,6 +12,7 @@ import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
+import com.vanwaaij.dunlin.domain.EqPoint
 import com.vanwaaij.dunlin.domain.EqPreset
 import com.vanwaaij.dunlin.domain.EqualizerSettings
 import com.vanwaaij.dunlin.domain.HistoryEntry
@@ -312,22 +313,26 @@ class FakeBackend(
         currentOutput = output
     }
 
+    override fun eqPoints(settings: EqualizerSettings): List<EqPoint> = FakeEqualizer.points(settings)
+
     /**
-     * No real DSP behind the fake: a flat line shifted by the preamp is close enough for
-     * a screen that is only ever previewed against this backend, never shipped on it.
+     * A shape, not the DSP: see [FakeEqualizer]. `sampleRateHz` is ignored — the fake has
+     * no Nyquist to fold a band against, because it designs no filters.
      */
     override fun eqResponseCurve(settings: EqualizerSettings, sampleRateHz: Int, count: Int): List<Double> =
-        List(count) { settings.preampDb.toDouble() }
+        FakeEqualizer.responseCurve(settings, count)
 
-    override fun eqPeakBoostDb(settings: EqualizerSettings): Double = settings.customPoints
-        .filter { it.enabled }
-        .maxOfOrNull { it.gainDb.toDouble() }
-        ?.coerceAtLeast(0.0)
-        ?: 0.0
+    override fun eqPeakBoostDb(settings: EqualizerSettings): Double = FakeEqualizer.peakBoostDb(settings)
 
-    override fun eqAutoPreampDb(settings: EqualizerSettings): Float {
-        val peak = eqPeakBoostDb(settings)
-        return if (peak <= 0.0) 0f else (-peak).toFloat().coerceIn(-15f, 6f)
+    override fun eqAutoPreampDb(settings: EqualizerSettings): Float = FakeEqualizer.autoPreampDb(settings)
+
+    /**
+     * Settings > Developer > Pretend output (phase 18). The fake has no `AudioManager`
+     * route to follow, so this is how the per-output EQ can be walked through without a
+     * car: picking an output here is the same call `ActiveOutputs` makes on the real thing.
+     */
+    fun applyFakeOutput(output: OutputInfo?) {
+        setActiveOutput(output)
     }
 
     override suspend fun setAllowAiTracks(allow: Boolean): BackendResult<Unit> = mutex.withLock {

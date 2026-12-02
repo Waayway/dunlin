@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Diagnostics
 import com.vanwaaij.dunlin.di.Settings
@@ -37,6 +38,7 @@ fun SettingsScreen(
     onQualityChange: (Quality) -> Unit,
     onThemeChange: (ThemeChoice) -> Unit,
     onOpenCarSettings: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     /** Who is signed in, or null; drives Settings > Account. */
@@ -46,6 +48,7 @@ fun SettingsScreen(
     showFrameStatsSwitch: Boolean = false,
     onBackendChange: (BackendChoice) -> Unit = {},
     onLoginScenarioChange: (LoginScenario) -> Unit = {},
+    onFakeOutputChange: (FakeOutput) -> Unit = {},
     diagnostics: Diagnostics = Diagnostics.of(BackendChoice.DEFAULT, BackendChoice.DEFAULT),
     onCopyDiagnostics: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
@@ -87,6 +90,18 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedButton(onClick = onOpenCarSettings) { Text("Open") }
+
+        HorizontalDivider()
+
+        Text("Equalizer", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "A graphic, parametric EQ — points you drag, with a type, a frequency, " +
+                "a gain and a Q each — plus a pre-amp. It can keep a separate curve per " +
+                "output, so the car and your headphones need not be equalized the same way.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onOpenEqualizer) { Text("Open") }
 
         HorizontalDivider()
 
@@ -195,6 +210,32 @@ fun SettingsScreen(
                     )
                     Text(
                         text = scenario.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Dimens.gapSmall),
+                    )
+                }
+            }
+
+            Text("Pretend output", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Only the Kotlin fake obeys this. It is how the per-output " +
+                    "equalizer can be walked through with no car and no headphones: " +
+                    "picking one reports it to the backend exactly as the real route " +
+                    "callback would, so Settings > Equalizer switches profile straight " +
+                    "away. On the Rust backends the real output is used instead.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FakeOutput.entries.forEach { output ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = settings.fakeOutput == output,
+                        onClick = { onFakeOutputChange(output) },
+                        label = { Text(output.label) },
+                    )
+                    Text(
+                        text = output.summary,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = Dimens.gapSmall),

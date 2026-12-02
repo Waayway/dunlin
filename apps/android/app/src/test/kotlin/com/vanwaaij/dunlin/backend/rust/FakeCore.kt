@@ -5,12 +5,17 @@ import uniffi.dunlin_ffi.ArtistDetail
 import uniffi.dunlin_ffi.CoreInfo
 import uniffi.dunlin_ffi.DunlinCoreInterface
 import uniffi.dunlin_ffi.DunlinException
+import uniffi.dunlin_ffi.EqEditTarget
+import uniffi.dunlin_ffi.EqPoint
+import uniffi.dunlin_ffi.EqualizerSettings
 import uniffi.dunlin_ffi.HistoryEntry
 import uniffi.dunlin_ffi.HomeFeed
 import uniffi.dunlin_ffi.LibraryPage
 import uniffi.dunlin_ffi.LoginStatus
 import uniffi.dunlin_ffi.Lyrics
 import uniffi.dunlin_ffi.NoHandle
+import uniffi.dunlin_ffi.OutputInfo
+import uniffi.dunlin_ffi.OutputProfile
 import uniffi.dunlin_ffi.PlaySource
 import uniffi.dunlin_ffi.PlayerListener
 import uniffi.dunlin_ffi.PlayerSnapshot
@@ -145,4 +150,86 @@ internal open class FakeCore(
         errors = 0uL,
         lastError = null,
     )
+
+    // ---- equalizer, and a profile per output ----
+    //
+    // In-memory, with the core's own resolution: `effectiveEqualizer` is the current
+    // output's profile or the default, `targetEqualizer` falls back the same way, and
+    // `setTargetEqualizer` on an output with no profile is a no-op (`Settings::
+    // set_target_equalizer`). Writing that out rather than returning constants is what
+    // lets [RustBackendTest] prove the adapter passes each call to the right place.
+
+    var defaultEq: EqualizerSettings = FfiFixtures.flatEqualizer()
+    val profiles = linkedMapOf<String, OutputProfile>()
+    var liveOutput: OutputInfo? = null
+
+    override fun effectiveEqualizer(): EqualizerSettings = answer(
+        "effectiveEqualizer",
+        liveOutput?.let { profiles[it.key]?.settings } ?: defaultEq,
+    )
+
+    override fun defaultEqualizer(): EqualizerSettings = answer("defaultEqualizer", defaultEq)
+
+    override fun outputProfiles(): List<OutputProfile> =
+        answer("outputProfiles", profiles.values.toList())
+
+    override fun targetEqualizer(target: EqEditTarget): EqualizerSettings = answer(
+        "targetEqualizer:${target.describe()}",
+        when (target) {
+            is EqEditTarget.Default -> defaultEq
+            is EqEditTarget.Output -> profiles[target.key]?.settings ?: defaultEq
+        },
+    )
+
+    override suspend fun setTargetEqualizer(target: EqEditTarget, settings: EqualizerSettings) =
+        answer("setTargetEqualizer:${target.describe()}", Unit).also {
+            when (target) {
+                is EqEditTarget.Default -> defaultEq = settings
+                is EqEditTarget.Output ->
+                    profiles[target.key]?.let { profiles[target.key] = it.copy(settings = settings) }
+            }
+        }
+
+    override suspend fun createOutputProfile(output: OutputInfo) =
+        answer("createOutputProfile:${output.key}", Unit).also {
+            profiles.getOrPut(output.key) {
+                OutputProfile(output.key, output.label, output.kind, defaultEq)
+            }
+        }
+
+    override suspend fun removeOutputProfile(key: String) =
+        answer("removeOutputProfile:$key", Unit).also { profiles.remove(key) }
+
+    override fun setActiveOutput(output: OutputInfo?) {
+        calls += "setActiveOutput:${output?.key}"
+        liveOutput = output
+    }
+
+    override fun eqPoints(settings: EqualizerSettings): List<EqPoint> =
+        answer("eqPoints", settings.customPoints.ifEmpty { listOf(FfiFixtures.flatPoint()) })
+
+    override fun eqResponseCurve(
+        settings: EqualizerSettings,
+        sampleRate: UInt,
+        count: UInt,
+    ): List<Double> = answer(
+        "eqResponseCurve:$sampleRate:$count",
+        List(count.toInt()) { settings.preampDb.toDouble() },
+    )
+
+    override fun eqPeakBoostDb(settings: EqualizerSettings): Double =
+        answer("eqPeakBoostDb", peakBoost(settings))
+
+    override fun eqAutoPreampDb(settings: EqualizerSettings): Float =
+        answer("eqAutoPreampDb", -peakBoost(settings).toFloat())
+
+    private fun peakBoost(settings: EqualizerSettings): Double =
+        settings.customPoints.filter { it.enabled }.maxOfOrNull { it.gainDb.toDouble() }
+            ?.coerceAtLeast(0.0) ?: 0.0
+
+    /** `EqEditTarget` has no `toString` worth putting in a call log. */
+    private fun EqEditTarget.describe(): String = when (this) {
+        is EqEditTarget.Default -> "default"
+        is EqEditTarget.Output -> key
+    }
 }

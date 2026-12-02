@@ -16,6 +16,7 @@ import com.vanwaaij.dunlin.ui.routes.AlbumRoute
 import com.vanwaaij.dunlin.ui.routes.ArtistRoute
 import com.vanwaaij.dunlin.ui.routes.CarSettingsRoute
 import com.vanwaaij.dunlin.ui.routes.CollectionRoute
+import com.vanwaaij.dunlin.ui.routes.EqualizerRoute
 import com.vanwaaij.dunlin.ui.routes.HistoryRoute
 import com.vanwaaij.dunlin.ui.routes.HomeRoute
 import com.vanwaaij.dunlin.ui.routes.NowPlayingRoute
@@ -72,6 +73,9 @@ fun DunlinNavHost(
         composable(Routes.CAR_SETTINGS) {
             CarSettingsRoute(container, contentPadding)
         }
+        composable(Routes.EQUALIZER) {
+            EqualizerRoute(container, contentPadding)
+        }
         composable(Routes.QUEUE) {
             QueueRoute(player, contentPadding)
         }
@@ -81,6 +85,7 @@ fun DunlinNavHost(
                 player = player,
                 widthClass = widthClass,
                 onBack = { navController.popBackStack() },
+                onOpenEqualizer = { navController.navigate(Routes.EQUALIZER) },
             )
         }
         composable(Routes.ALBUM) { entry ->

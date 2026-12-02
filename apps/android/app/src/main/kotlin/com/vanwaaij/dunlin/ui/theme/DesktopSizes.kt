@@ -58,4 +58,19 @@ object DesktopSizes {
      */
     val lyricsText = 24.dp
     val lyricsLineGap = 14.dp
+
+    /**
+     * The equalizer graph and its handles (theme.rs:212-218). The phone draws the same
+     * graph the desktop page does, so these are the desktop's own numbers — except that a
+     * finger needs a bigger target than a 14 px dot, which is why [Dimens.eqHandleTouch]
+     * exists beside [eqHandleSize] rather than replacing it: the dot stays the desktop's
+     * size and the *gesture* area around it is the phone's.
+     */
+    val eqGraphHeight = 220.dp
+    val eqHandleSize = 14.dp
+    val eqHandleSizeSelected = 18.dp
+    val eqFieldValueWidth = 72.dp
+    val eqFieldSliderWidth = 200.dp
+    val eqHandleFontSize = 11.dp
+    val eqHandleFontSizeSmall = 9.dp
 }

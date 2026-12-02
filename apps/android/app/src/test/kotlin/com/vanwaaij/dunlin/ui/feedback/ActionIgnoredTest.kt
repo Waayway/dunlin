@@ -31,6 +31,10 @@ class ActionIgnoredTest {
         "setFavorite", "play", "resume", "pause", "seek", "next", "previous",
         "enqueue", "removeFromQueue", "setShuffle", "setRepeat", "setVolumePosition",
         "setSleepTimer", "setAllowAiTracks", "logout",
+        // Phase 18: the equalizer's three writes. `setActiveOutput` is deliberately not
+        // here — it answers with Unit, not a BackendResult, because it is a live hint a
+        // route callback pushes rather than an action a user started.
+        "setTargetEqualizer", "createOutputProfile", "removeOutputProfile",
     )
 
     private val callsACommand = Regex(

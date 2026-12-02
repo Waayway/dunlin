@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.di
 
 import android.content.SharedPreferences
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeChoice
@@ -45,6 +46,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
     /** Debug and staging only; [AppContainer] pushes it into the Kotlin fake immediately. */
     fun setLoginScenario(scenario: LoginScenario) = write(current.copy(loginScenario = scenario))
 
+    /** Debug and staging only; [AppContainer] pushes it into the Kotlin fake immediately. */
+    fun setFakeOutput(output: FakeOutput) = write(current.copy(fakeOutput = output))
+
     fun setResumeChoice(choice: ResumeChoice) = write(current.copy(resume = current.resume.copy(choice = choice)))
 
     fun setResumePlaylistId(id: String) = write(current.copy(resume = current.resume.copy(playlistId = id)))
@@ -65,6 +69,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
             .putString(KEY_BACKEND, settings.backend.id)
             .putString(KEY_LOGIN_SCENARIO, settings.loginScenario.id)
+            .putString(KEY_FAKE_OUTPUT, settings.fakeOutput.id)
             .putString(KEY_RESUME_CHOICE, settings.resume.choice.name)
             .putString(KEY_RESUME_PLAYLIST, settings.resume.playlistId)
             .putInt(KEY_RESUME_WINDOW, settings.resume.withinHours)
@@ -94,6 +99,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             loginScenario = LoginScenario.of(
                 prefs.getString(KEY_LOGIN_SCENARIO, null) ?: defaults.loginScenario.id,
             ),
+            fakeOutput = FakeOutput.of(prefs.getString(KEY_FAKE_OUTPUT, null) ?: defaults.fakeOutput.id),
             resume = ResumeSettings(
                 choice = prefs.getString(KEY_RESUME_CHOICE, null)
                     ?.let { name -> ResumeChoice.entries.firstOrNull { it.name == name } }
@@ -114,6 +120,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_REDUCE_MOTION = "reduce_motion"
         const val KEY_BACKEND = "backend_choice"
         const val KEY_LOGIN_SCENARIO = "login_scenario"
+        const val KEY_FAKE_OUTPUT = "fake_output"
         const val KEY_RESUME_CHOICE = "resume_choice"
         const val KEY_RESUME_PLAYLIST = "resume_playlist_id"
         const val KEY_RESUME_WINDOW = "resume_within_hours"

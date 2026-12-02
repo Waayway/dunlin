@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.di
 
 import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeSettings
@@ -37,6 +38,12 @@ data class Settings(
      * account. Unlike [backend] it applies immediately: the fake's session resets.
      */
     val loginScenario: LoginScenario = LoginScenario.DEFAULT,
+    /**
+     * Which output the Kotlin fake pretends is playing — Settings > Developer, debug and
+     * staging only, and the only way to exercise the per-output equalizer on this host.
+     * See [com.vanwaaij.dunlin.backend.FakeOutput]; ignored by the Rust backends.
+     */
+    val fakeOutput: FakeOutput = FakeOutput.DEFAULT,
     /**
      * "What to resume" — Settings > Android Auto and car. Applies when Android Auto, a
      * Bluetooth button or the system asks this app to resume; see

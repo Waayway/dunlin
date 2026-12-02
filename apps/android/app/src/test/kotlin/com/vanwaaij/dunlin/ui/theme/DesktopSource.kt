@@ -55,4 +55,22 @@ object DesktopSource {
     fun sizes(name: String): Map<String, Float> = body(name).lineSequence()
         .mapNotNull { SIZE.matchEntire(it) }
         .associate { it.groupValues[1] to it.groupValues[2].toFloat() }
+
+    private val ARRAY_COLOUR = Regex("""rgb\(0x([0-9a-fA-F]{6})\)""")
+
+    /**
+     * The `rgb(0x......)` entries of one `field: [ ... ]` array of `Theme::<name>()`, in
+     * order — `eq_point_colors`, which is the only array token and so is not matched by
+     * [colours]' own line regex (its entries have no `field:` in front of them).
+     */
+    fun colourArray(name: String, field: String): List<String> {
+        val body = body(name)
+        val start = body.indexOf("$field: [")
+        if (start < 0) return emptyList()
+        val end = body.indexOf("],", start)
+        if (end < start) return emptyList()
+        return ARRAY_COLOUR.findAll(body.substring(start, end))
+            .map { it.groupValues[1].lowercase() }
+            .toList()
+    }
 }

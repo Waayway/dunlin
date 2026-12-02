@@ -7,12 +7,15 @@ import androidx.compose.runtime.Stable
 import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
 import com.vanwaaij.dunlin.BuildConfig
+import com.vanwaaij.dunlin.audio.ActiveOutputState
 import com.vanwaaij.dunlin.audio.AndroidPcmOutput
 import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.backend.BackendResult
+import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.backend.fake.FakeBackend
+import com.vanwaaij.dunlin.backend.fake.FakeEqualizer
 import com.vanwaaij.dunlin.backend.rust.CoreConfigs
 import com.vanwaaij.dunlin.backend.rust.CoreFactory
 import com.vanwaaij.dunlin.backend.rust.CoreStatus
@@ -21,6 +24,7 @@ import com.vanwaaij.dunlin.backend.rust.RustCalls
 import com.vanwaaij.dunlin.backend.rust.RustCore
 import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.car.LogcatCarLog
+import com.vanwaaij.dunlin.domain.OutputInfo
 import com.vanwaaij.dunlin.domain.isSignedIn
 import com.vanwaaij.dunlin.images.CoverLoaders
 import com.vanwaaij.dunlin.notify.NotificationAccess
@@ -112,6 +116,13 @@ class AppContainer private constructor(
     val favorites: FavoriteState = FavoriteState(backend, feedback, scope)
 
     /**
+     * Which output is playing, as this app told the core (phase 18). Written by
+     * `playback.ActiveOutputs` from the media service and by the fake's developer switch
+     * below; read by the equalizer screen. One per process, because there is one route.
+     */
+    val activeOutput: ActiveOutputState = ActiveOutputState()
+
+    /**
      * The diagnostics block as it is *now*, rather than as it was when the container was
      * built: the core's state, the sign-in state, the audio counters and the error log all
      * change while the app runs, and the whole value of this screen is that the owner reads
@@ -187,6 +198,18 @@ class AppContainer private constructor(
                     .reportFailure(feedback, UserAction.SetAiFilter)
             }
         }
+        // Settings > Developer > Pretend output, the fake's stand-in for an AudioManager
+        // route. Only the Kotlin fake has one to stand in for: on the Rust backends the
+        // real route is pushed by `playback.ActiveOutputs` and must not be fought over.
+        if (fake != null) {
+            scope.launch {
+                settings.state.collect { current ->
+                    val output = outputFor(current.fakeOutput)
+                    fake.applyFakeOutput(output)
+                    activeOutput.report(output)
+                }
+            }
+        }
         // ...and start watching for the first play, which is what starts the media service.
         playbackLink?.start()
     }
@@ -201,6 +224,13 @@ class AppContainer private constructor(
      */
     suspend fun applyLoginScenario(scenario: LoginScenario) {
         (backend as? FakeBackend)?.applyLoginScenario(scenario)
+    }
+
+    /** Settings > Developer > Pretend output, as an [OutputInfo] the fake can report. */
+    private fun outputFor(choice: FakeOutput): OutputInfo? = when (choice) {
+        FakeOutput.None -> null
+        FakeOutput.Car -> FakeEqualizer.CAR
+        FakeOutput.Headphones -> FakeEqualizer.HEADPHONES
     }
 
     companion object {

@@ -26,6 +26,7 @@ fun NowPlayingRoute(
     player: PlayerViewModel,
     widthClass: WidthClass,
     onBack: () -> Unit,
+    onOpenEqualizer: () -> Unit,
 ) {
     val viewModel: NowPlayingViewModel = viewModel(
         factory = ContainerViewModelFactory(container) { NowPlayingViewModel(it.backend) },
@@ -42,7 +43,7 @@ fun NowPlayingRoute(
     // Follow the current track: the lyrics request is keyed on it, so skipping reloads them.
     LaunchedEffect(currentTrackId) { viewModel.loadLyrics(currentTrackId) }
 
-    val actions = remember(player) {
+    val actions = remember(player, onOpenEqualizer) {
         PlayerActions(
             onPlayPause = player::playPause,
             onNext = player::next,
@@ -51,6 +52,7 @@ fun NowPlayingRoute(
             onCycleShuffle = player::cycleShuffle,
             onCycleRepeat = player::cycleRepeat,
             onOpenSleepTimer = { sleepOpen = true },
+            onOpenEqualizer = onOpenEqualizer,
         )
     }
 

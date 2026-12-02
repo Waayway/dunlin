@@ -8,6 +8,7 @@ import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
+import com.vanwaaij.dunlin.domain.EqPoint
 import com.vanwaaij.dunlin.domain.EqPreset
 import com.vanwaaij.dunlin.domain.EqualizerSettings
 import com.vanwaaij.dunlin.domain.HistoryEntry
@@ -249,6 +250,14 @@ class RustBackend(
     override fun setActiveOutput(output: OutputInfo?) {
         val core = ready ?: return
         RustCalls.readOr(Unit) { core.setActiveOutput(output?.let { EqualizerMapping.outputInfo(it) }) }
+    }
+
+    override fun eqPoints(settings: EqualizerSettings): List<EqPoint> {
+        val core = ready ?: return emptyList()
+        return RustCalls.readOr(emptyList()) {
+            core.eqPoints(EqualizerMapping.equalizerSettings(settings))
+                .map { EqualizerMapping.eqPoint(it) }
+        }
     }
 
     override fun eqResponseCurve(settings: EqualizerSettings, sampleRateHz: Int, count: Int): List<Double> {

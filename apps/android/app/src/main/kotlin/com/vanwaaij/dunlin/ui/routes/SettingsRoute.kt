@@ -51,10 +51,12 @@ fun SettingsRoute(
         onThemeChange = viewModel::setTheme,
         onReduceMotionChange = viewModel::setReduceMotion,
         onOpenCarSettings = { navController.navigate(Routes.CAR_SETTINGS) },
+        onOpenEqualizer = { navController.navigate(Routes.EQUALIZER) },
         showFrameStatsSwitch = PerfTools.available,
         onShowFrameStatsChange = viewModel::setShowFrameStats,
         onBackendChange = viewModel::setBackend,
         onLoginScenarioChange = viewModel::setLoginScenario,
+        onFakeOutputChange = viewModel::setFakeOutput,
         diagnostics = container.diagnosticsNow(),
         onCopyDiagnostics = {
             val text = container.diagnosticsNow().asText()

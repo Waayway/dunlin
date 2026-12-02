@@ -64,6 +64,7 @@ class PlaybackService : MediaLibraryService() {
     private var idleStop: Job? = null
     private var wakeLocks: PlaybackWakeLocks? = null
     private var renewal: Job? = null
+    private var outputs: ActiveOutputs? = null
     private lateinit var log: CarLog
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -160,6 +161,16 @@ class PlaybackService : MediaLibraryService() {
         }
 
         registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+
+        // Which output is playing, for the per-output equalizer (phase 18). Here and not on
+        // a screen: the car case is a phone in a pocket with no activity alive. See
+        // [ActiveOutputs].
+        outputs = ActiveOutputs(
+            audioManager = getSystemService(AudioManager::class.java),
+            backend = container.backend,
+            active = container.activeOutput,
+            log = ServiceLog::info,
+        ).also { it.start() }
 
         // Stop the service when it has nothing to do, and keep the CPU and the radio awake
         // while it has. The player's own state is the only honest signal, so it is the one
@@ -309,6 +320,8 @@ class PlaybackService : MediaLibraryService() {
         PlaybackReport.cpuLock = "not held"
         PlaybackReport.wifiLock = "not held"
         unregisterReceiver(noisyReceiver)
+        outputs?.stop()
+        outputs = null
         environment?.abandonAudioFocus()
         session?.release()
         session = null

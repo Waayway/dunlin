@@ -49,6 +49,21 @@ enum class UserAction(
 
     /** Settings > "Allow AI-generated tracks": a write that reaches the core. */
     SetAiFilter(phrase = "apply the AI-track setting"),
+
+    /**
+     * Settings > Equalizer: a curve, a preset, the pre-amp or the headroom switch. One
+     * action for all of them — a drag sends many writes and a per-control sentence would
+     * mean five near-identical strings for one failure the owner cannot act on
+     * differently. Idempotent: the write is the whole settings record, so sending it again
+     * is sending the same thing.
+     */
+    SetEqualizer(phrase = "change the equalizer"),
+
+    /** "Use a separate EQ for <output>": creates that output's own profile. */
+    CreateOutputProfile(phrase = "give", tail = "its own EQ", subjectFallback = "that output"),
+
+    /** "Use the default EQ for <output>", and the Remove buttons in the outputs list. */
+    RemoveOutputProfile(phrase = "put", tail = "back on the default EQ", subjectFallback = "that output"),
     ;
 
     companion object {

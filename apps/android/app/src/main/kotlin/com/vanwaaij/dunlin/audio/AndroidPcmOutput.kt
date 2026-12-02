@@ -1,9 +1,13 @@
 package com.vanwaaij.dunlin.audio
 
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioRouting
 import android.media.AudioTimestamp
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import uniffi.dunlin_ffi.SinkException
 
 /**
@@ -33,6 +37,7 @@ import uniffi.dunlin_ffi.SinkException
 internal class AndroidPcmOutput : PcmOutput {
 
     private var track: AudioTrack? = null
+    private var routing: AudioRouting.OnRoutingChangedListener? = null
     private val timestamp = AudioTimestamp()
 
     override fun minBufferBytes(format: PcmFormat): Int =
@@ -66,6 +71,7 @@ internal class AndroidPcmOutput : PcmOutput {
             throw SinkException.NoDevice("AudioTrack came up in state ${built.state}")
         }
         track = built
+        watchRouting(built)
     }
 
     override fun start() {
@@ -104,9 +110,34 @@ internal class AndroidPcmOutput : PcmOutput {
     }
 
     override fun release() {
-        track?.release()
+        track?.let { current ->
+            routing?.let { current.removeOnRoutingChangedListener(it) }
+            current.release()
+        }
+        routing = null
         track = null
+        RoutedOutput.changed(null)
     }
+
+    /**
+     * Publishes the device this track is really going to, now and on every change
+     * (`AudioRouting.OnRoutingChangedListener`), so the equalizer follows the *actual*
+     * route rather than the best guess from the connected-device list. See [RoutedOutput].
+     *
+     * The listener runs on the main looper (`Handler(null)` would need a looper this thread
+     * has not got — the engine calls `open` from its own worker), which is also where
+     * `ActiveOutputs` wants to be told.
+     */
+    private fun watchRouting(current: AudioTrack) {
+        RoutedOutput.changed(current.routedDevice?.asRouteDevice())
+        val listener = AudioRouting.OnRoutingChangedListener { routed ->
+            RoutedOutput.changed((routed as? AudioTrack)?.routedDevice?.asRouteDevice())
+        }
+        routing = listener
+        current.addOnRoutingChangedListener(listener, Handler(Looper.getMainLooper()))
+    }
+
+    private fun AudioDeviceInfo.asRouteDevice() = RouteDevice(type, productName?.toString())
 
     /**
      * `AudioTrack.write` answers with either a count or a negative error code, and the two

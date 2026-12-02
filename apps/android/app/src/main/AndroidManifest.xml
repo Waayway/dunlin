@@ -10,10 +10,25 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Deliberately NOT here: any Bluetooth permission, companion-device pairing,
-         battery-optimisation exemption or phone-state permission. Resumption needs none
-         of them: Android Auto, the system UI and a media button all reach the app through
-         its media session (see playback/PlaybackService.kt). -->
+    <!-- Phase 18, and the *only* Bluetooth permission here. It buys exactly one thing:
+         the name of the Bluetooth output that is playing, so a car and a pair of
+         headphones can keep separate equalizer curves. Without it API 31+ answers
+         AudioDeviceInfo.getProductName() with this phone's model, every Bluetooth output
+         arrives as plain "Bluetooth" and they share one profile - which still works.
+         `usesPermissionFlags="neverForLocation"` because Dunlin never scans and never
+         derives a location from a device; it reads the name of the route already in use.
+         It is requested from Settings > Equalizer and nowhere else, never at app start:
+         see ui/screens/equalizer/EqOutputNaming.kt. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_CONNECT"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="31" />
+
+    <!-- Deliberately NOT here: BLUETOOTH_SCAN or any older BLUETOOTH/BLUETOOTH_ADMIN
+         permission, companion-device pairing, a battery-optimisation exemption or a
+         phone-state permission. Resumption needs none of them: Android Auto, the system UI
+         and a media button all reach the app through its media session (see
+         playback/PlaybackService.kt). -->
 
     <!-- Resolving the Android Auto settings deep link from Settings > Android Auto and
          car needs to see that package; without a <queries> entry package visibility hides

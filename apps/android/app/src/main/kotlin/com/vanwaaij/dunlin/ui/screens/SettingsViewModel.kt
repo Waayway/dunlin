@@ -3,6 +3,7 @@ package com.vanwaaij.dunlin.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vanwaaij.dunlin.backend.BackendChoice
+import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.di.SettingsStore
@@ -50,4 +51,11 @@ class SettingsViewModel(
             onSessionReset()
         }
     }
+
+    /**
+     * Settings > Developer > Pretend output. Only the store is written: [AppContainer]
+     * collects it and pushes it into the Kotlin fake, so there is one writer of that live
+     * state rather than two racing (the same reasoning the backend switch uses).
+     */
+    fun setFakeOutput(output: FakeOutput) = store.setFakeOutput(output)
 }

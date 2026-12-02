@@ -2,11 +2,18 @@ package com.vanwaaij.dunlin.backend.rust
 
 import uniffi.dunlin_ffi.Album
 import uniffi.dunlin_ffi.Artist
+import uniffi.dunlin_ffi.BandKind
+import uniffi.dunlin_ffi.EqPoint
+import uniffi.dunlin_ffi.EqPreset
+import uniffi.dunlin_ffi.EqualizerSettings
 import uniffi.dunlin_ffi.HistoryEntry
 import uniffi.dunlin_ffi.HomeItem
 import uniffi.dunlin_ffi.LibraryPage
 import uniffi.dunlin_ffi.Lyrics
 import uniffi.dunlin_ffi.LyricsLine
+import uniffi.dunlin_ffi.OutputInfo
+import uniffi.dunlin_ffi.OutputKind
+import uniffi.dunlin_ffi.OutputProfile
 import uniffi.dunlin_ffi.PlaybackStatus
 import uniffi.dunlin_ffi.PlayerSnapshot
 import uniffi.dunlin_ffi.Playlist
@@ -134,4 +141,35 @@ internal object FfiFixtures {
         contextLabel = "Low Water",
         error = error,
     )
+
+    /** One peak point at 1 kHz and 0 dB — `app_core::EqPoint::default`'s own values. */
+    fun flatPoint() = EqPoint(
+        kind = BandKind.PEAK,
+        frequencyHz = 1_000f,
+        gainDb = 0f,
+        q = 1.41f,
+        enabled = true,
+    )
+
+    /** The equalizer an install starts with: Flat, no drawn curve, no pre-amp. */
+    fun flatEqualizer() = EqualizerSettings(
+        preset = EqPreset.FLAT,
+        customPoints = emptyList(),
+        preampDb = 0f,
+        autoHeadroom = false,
+    )
+
+    /** A profile for `output`, so a test can set one up without calling the fake's writer. */
+    fun outputProfile(
+        key: String = "bluetooth:Car",
+        label: String = "Car (Bluetooth)",
+        kind: OutputKind = OutputKind.BLUETOOTH,
+        settings: EqualizerSettings = flatEqualizer(),
+    ) = OutputProfile(key = key, label = label, kind = kind, settings = settings)
+
+    fun outputInfo(
+        key: String = "bluetooth:Car",
+        label: String = "Car (Bluetooth)",
+        kind: OutputKind = OutputKind.BLUETOOTH,
+    ) = OutputInfo(key = key, label = label, kind = kind)
 }

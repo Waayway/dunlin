@@ -73,6 +73,11 @@ class DesktopTokenParityTest {
                 // Pointer-driven or window-only chrome a phone has none of; the reasons are
                 // in DesktopSizes' own doc comment and in docs/theme-parity.md.
                 "sidebar_width",
+                // The desktop grows a track row's number column per extra digit so a
+                // 12,000-track list lines up; a phone row shows no number at all
+                // (`ui/components/TrackRow.kt` leads with the cover), so there is no
+                // column to widen.
+                "row_number_extra_char_width",
                 "palette_width",
                 "palette_list_height",
                 "palette_top_gap",
@@ -80,8 +85,6 @@ class DesktopTokenParityTest {
                 "volume_slider_width",
                 "volume_slider_width_narrow",
                 "volume_readout_width",
-                "eq_band_label_width",
-                "eq_band_value_width",
                 "shortcut_chord_width",
                 "player_bar_breakpoint_wide",
                 "player_bar_breakpoint_medium",
@@ -180,5 +183,40 @@ class DesktopTokenParityTest {
         "now_playing_cover_max" to DesktopSizes.nowPlayingCoverMax,
         "lyrics_text" to DesktopSizes.lyricsText,
         "lyrics_line_gap" to DesktopSizes.lyricsLineGap,
+        // Phase 18: the phone draws the same equalizer graph the desktop page does, so
+        // these stopped being desktop-only. `eq_band_label_width`/`eq_band_value_width`
+        // were the *ten-band* equalizer's row widths and phase 11 removed them from
+        // theme.rs, which is why they are no longer in the exemption list above.
+        "eq_graph_height" to DesktopSizes.eqGraphHeight,
+        "eq_handle_size" to DesktopSizes.eqHandleSize,
+        "eq_handle_size_selected" to DesktopSizes.eqHandleSizeSelected,
+        "eq_field_value_width" to DesktopSizes.eqFieldValueWidth,
+        "eq_field_slider_width" to DesktopSizes.eqFieldSliderWidth,
+        "eq_handle_font_size" to DesktopSizes.eqHandleFontSize,
+        "eq_handle_font_size_small" to DesktopSizes.eqHandleFontSizeSmall,
     )
+
+    @Test
+    fun `the equalizer handle colours are the desktop's eight, in order`() {
+        assumeTrue(DesktopSource.themeRs != null)
+        mapOf("dark" to DesktopEqPointColors.Dark, "light" to DesktopEqPointColors.Light)
+            .forEach { (name, ours) ->
+                val theirs = DesktopSource.colourArray(name, "eq_point_colors")
+                assertEquals("theme.rs: $name eq_point_colors parsed to nothing", 8, theirs.size)
+                assertEquals("$name eq_point_colors has a different length", theirs.size, ours.size)
+                theirs.forEachIndexed { index, hex ->
+                    assertEquals("$name eq_point_colors[$index]", "ff$hex", hex(ours[index]))
+                }
+            }
+    }
+
+    @Test
+    fun `point colours wrap the way the desktop's index modulo length does`() {
+        val colours = DesktopEqPointColors.Dark
+        assertEquals(colours[0], DesktopEqPointColors.of(colours, 0))
+        assertEquals(colours[7], DesktopEqPointColors.of(colours, 7))
+        // Twelve points, eight colours: point 9 is colour 1 again, on both machines.
+        assertEquals(colours[0], DesktopEqPointColors.of(colours, 8))
+        assertEquals(colours[3], DesktopEqPointColors.of(colours, 11))
+    }
 }

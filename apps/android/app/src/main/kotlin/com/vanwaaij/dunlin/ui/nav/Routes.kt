@@ -14,6 +14,9 @@ object Routes {
 
     /** Settings > Android Auto and car; a drill-down from Settings, like an album is. */
     const val CAR_SETTINGS = "car-settings"
+
+    /** Settings > Equalizer, also reached from Now Playing's overflow menu. */
+    const val EQUALIZER = "equalizer"
     const val NOW_PLAYING = "now-playing"
 
     private const val ALBUM_BASE = "album"
