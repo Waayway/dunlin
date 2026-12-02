@@ -144,12 +144,12 @@ Dunlin*, or the failure reason in place of that text.
 
 ## Known gaps on macOS, stated up front
 
-- **No Windows-style media controls here either, but for Windows.** macOS media controls
-  shipped in phase 12 (see the checklist above); `SystemMediaTransportControls` for
-  Windows did not, deliberately, so as not to block the macOS work on an equally
-  untestable second platform. `souvlaki`'s Windows backend exists and would reuse the
-  same `OsMediaControls` trait; the follow-up is getting an `HWND` from gpui's `Window`
-  via `raw_window_handle::HasWindowHandle` and wiring up `docs/windows-build.md`'s own
+- **Windows still has no media controls (SMTC).** macOS media controls shipped in
+  phase 12 (see the checklist above); `SystemMediaTransportControls` for Windows did
+  not, deliberately, so as not to block the macOS work on an equally untestable second
+  platform. `souvlaki`'s Windows backend exists and would reuse the same
+  `OsMediaControls` trait; the follow-up is getting an `HWND` from gpui's `Window` via
+  `raw_window_handle::HasWindowHandle` and wiring up `docs/windows-build.md`'s own
   checklist the same way this one was.
 - **Cover art depends on the cache.** `souvlaki` loads art from a URL on a background
   queue; Dunlin passes the same `file://` URL (or TIDAL's own resource URL if nothing is
