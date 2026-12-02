@@ -47,7 +47,8 @@ pub struct Theme {
     pub gap: Pixels,
     pub gap_small: Pixels,
     pub padding: Pixels,
-    /// A track row's leading number column: wide enough for 3 digits, right-aligned,
+    /// A track row's leading number column: wide enough for 4 digits (a 1,144-track favourites
+    /// list wrapped "1000" onto two lines at the old 3-digit width), right-aligned,
     /// the same width on every page so track titles line up across them.
     pub row_number_width: Pixels,
     /// Small square covers: sidebar playlist entries and "Add to playlist" submenu rows.
@@ -182,7 +183,7 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
-            row_number_width: px(32.0),
+            row_number_width: px(42.0),
             small_cover_size: px(28.0),
             field_width: px(360.0),
 
@@ -265,7 +266,7 @@ impl Theme {
             gap: px(12.0),
             gap_small: px(6.0),
             padding: px(16.0),
-            row_number_width: px(32.0),
+            row_number_width: px(42.0),
             small_cover_size: px(28.0),
             field_width: px(360.0),
 

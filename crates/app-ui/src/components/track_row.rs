@@ -193,6 +193,7 @@ impl AppShell {
                 div()
                     .w(theme.row_number_width)
                     .flex_shrink_0()
+                    .whitespace_nowrap()
                     .text_right()
                     .font_features(tabular_figures())
                     .text_color(theme.text_muted)
