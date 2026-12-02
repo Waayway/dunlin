@@ -156,6 +156,36 @@ the owner's own TIDAL account (see `reports/phase-14.md` for the fix and tests):
   to stop paging (with headroom — the pager stops once `offset` has passed `total` by more than one
   page), never as an exact count to match against what came back.
 
+### (j) The same paging bug, in the catalog endpoints too (phase 15)
+
+Phase 14 fixed the *list of playlists* (`list_playlists_page`) and favourites, but flagged
+`crates/tidal-api/src/catalog.rs` as sharing the identical `page_len < PAGE_SIZE || len >=
+PAGE_CAP` loop for a playlist's own *contents*, an album's tracklist, an artist's albums, and an
+artist's top tracks. Phase 15 routed all four through the same `paging::paginate` helper (see
+`reports/phase-15.md`).
+
+- **Verified, by reading the vendored `tidlers` source, not assumed:** `get_album_items`,
+  `get_artist_albums`, `get_artist_tracks` and `get_playlist_items_with_etag` (`client/api/
+  album.rs`, `artist.rs`, `collection/playlist.rs`) each check `limit > 100` and return
+  `TidalError::InvalidArgument` *before sending the request* if it is. 100 is therefore a
+  known-good ceiling for all four, same as favourites/albums/playlists already used; none of them
+  has been seen (in source or otherwise) to refuse 100 the way favourite artists refuses anything
+  over 50. `tidal-api`'s `PAGE_SIZE` for all four stays at 100.
+- **Assumed, not verified against a real account:** that TIDAL's actual runtime behaviour at these
+  endpoints matches favourites' two quirks above (a short page not meaning the end, `total`
+  counting hidden items). The agent host that made this fix has no TIDAL account and no network;
+  the local-server tests in `tests/album_paging.rs` and `tests/playlist_paging.rs` prove the pager
+  handles both known explanations correctly, not that either explanation is what TIDAL actually
+  does for these four endpoints specifically.
+- **A playlist's `numberOfTracks` header can now be checked against what was actually loaded.**
+  `TidalCatalog::playlist()` compares the two after paging finishes and `tracing::warn!`s with both
+  numbers (plus how many entries were knowingly skipped, e.g. videos) when they differ by more than
+  that known-skip count — so a `RUST_LOG=tidal_api=warn` run against the real account will show
+  whether TIDAL hides playlist tracks the same way it hides favourites.
+- `get_artist_albums`/`get_artist_tracks` share the identical pager but are only unit-tested via
+  `paging.rs`'s own tests, not end to end with a local server — `playlist`/`album` were the
+  owner-visible cases the brief asked for; see `reports/phase-15.md` for that call.
+
 ## What is NOT covered by this spike
 
 - Never called any TIDAL endpoint for real (no network, no account on this host) — everything
