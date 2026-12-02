@@ -12,6 +12,8 @@
 //! is invented for this test.
 #![allow(dead_code)] // Each test binary that includes this module uses a part of it.
 
+pub mod paging_server;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
