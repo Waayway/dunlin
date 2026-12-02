@@ -29,6 +29,17 @@ pub struct Page<Raw> {
     pub total: Option<u32>,
 }
 
+/// What [`paginate`] collected.
+pub struct Paged<Mapped> {
+    pub items: Vec<Mapped>,
+    /// How many raw items `try_map` turned into `None` — already logged per item as it
+    /// happened, handed back here too because a caller that expects some of its own
+    /// (e.g. a playlist's videos, real items TIDAL counts separately from
+    /// `numberOfTracks`) needs it to tell an explained gap from the server having
+    /// silently hidden items it should not have.
+    pub skipped: u32,
+}
+
 /// Fetches every page of a TIDAL list and maps each item, tolerating what has been seen
 /// in practice: a short page that is not the end of the list, a `total` that counts
 /// hidden items, and a server that repeats a page instead of honouring `offset`.
@@ -44,7 +55,7 @@ pub async fn paginate<Raw, Mapped, Key, Fetch, Fut>(
     mut fetch_page: Fetch,
     mut key_of: impl FnMut(&Raw) -> Key,
     mut try_map: impl FnMut(Raw) -> Option<Mapped>,
-) -> Result<Vec<Mapped>, CoreError>
+) -> Result<Paged<Mapped>, CoreError>
 where
     Fetch: FnMut(u32, u32) -> Fut,
     Fut: Future<Output = Result<Page<Raw>, CoreError>>,
@@ -136,7 +147,7 @@ where
         skipped,
         "paging: list loaded"
     );
-    Ok(items)
+    Ok(Paged { items, skipped })
 }
 
 #[cfg(test)]
@@ -228,7 +239,8 @@ mod tests {
             key_of,
             try_map,
         ))
-        .unwrap();
+        .unwrap()
+        .items;
         let mut ids: Vec<u32> = items.clone();
         ids.sort_unstable();
         ids.dedup();
@@ -248,7 +260,8 @@ mod tests {
             key_of,
             try_map,
         ))
-        .unwrap();
+        .unwrap()
+        .items;
         assert_eq!(items.len(), 1200 - 1200 / 10);
     }
 
@@ -264,7 +277,8 @@ mod tests {
             key_of,
             try_map,
         ))
-        .unwrap();
+        .unwrap()
+        .items;
         let mut sorted = items.clone();
         sorted.sort_unstable();
         assert_eq!(sorted, (0..250).collect::<Vec<_>>());
@@ -280,7 +294,8 @@ mod tests {
             key_of,
             try_map,
         ))
-        .unwrap();
+        .unwrap()
+        .items;
         let mut sorted = items.clone();
         sorted.sort_unstable();
         assert_eq!(sorted, (0..1200).collect::<Vec<_>>());
@@ -296,7 +311,8 @@ mod tests {
             key_of,
             try_map,
         ))
-        .unwrap();
+        .unwrap()
+        .items;
         assert!(items.is_empty());
         assert_eq!(server.requests.lock().unwrap().len(), 1);
     }
@@ -321,8 +337,9 @@ mod tests {
                 total: Some(5),
             })
         }
-        let items = block_on(paginate("test", 100, fetch, key_of, try_map)).unwrap();
-        assert_eq!(items, vec![0, 1, 3, 4]);
+        let paged = block_on(paginate("test", 100, fetch, key_of, try_map)).unwrap();
+        assert_eq!(paged.items, vec![0, 1, 3, 4]);
+        assert_eq!(paged.skipped, 1, "the one unmappable item is counted");
     }
 
     #[test]
@@ -334,7 +351,9 @@ mod tests {
                 total: Some(1000),
             })
         }
-        let items = block_on(paginate("test", 10, fetch, key_of, try_map)).unwrap();
+        let items = block_on(paginate("test", 10, fetch, key_of, try_map))
+            .unwrap()
+            .items;
         assert_eq!(items, (0..10).collect::<Vec<_>>());
     }
 
@@ -359,7 +378,8 @@ mod tests {
             key_of,
             try_map,
         ))
-        .unwrap();
+        .unwrap()
+        .items;
         assert_eq!(items, (0..30).collect::<Vec<_>>());
     }
 
@@ -371,7 +391,9 @@ mod tests {
                 .collect();
             Ok(Page { items, total: None })
         }
-        let items = block_on(paginate("test", 100, fetch, key_of, try_map)).unwrap();
+        let items = block_on(paginate("test", 100, fetch, key_of, try_map))
+            .unwrap()
+            .items;
         assert_eq!(items.len(), SAFETY_CEILING);
     }
 }

@@ -8,10 +8,16 @@ use tidlers::client::models::search::config::SearchConfig;
 
 use crate::client_handle::ClientHandle;
 use crate::mapping;
+use crate::paging::{self, Page};
 
-/// Never load an unbounded list: stop paging once a response has fewer items than
-/// the page size (exhausted) or once this many items have been collected.
-const PAGE_CAP: usize = 500;
+/// The page size every list endpoint in this file pages with. Verified against the
+/// vendored `tidlers` source (`client/api/album.rs`, `artist.rs`,
+/// `collection/playlist.rs`): `get_album_items`, `get_artist_albums`,
+/// `get_artist_tracks` and `get_playlist_items` each refuse a `limit` over 100 with
+/// `TidalError::InvalidArgument` before the request is even sent, and none of the
+/// four has been seen to refuse 100 the way favourite artists refuses over 50 (see
+/// `library.rs`'s `ARTISTS_PAGE_SIZE`). Real TIDAL behaviour at this limit is
+/// otherwise unproven here — no account, no network on this host.
 const PAGE_SIZE: u32 = 100;
 /// `playlist_preview_tracks` only needs enough of the first page to find 4 distinct
 /// covers for a mosaic — one small request, not the whole playlist.
@@ -62,33 +68,34 @@ impl Catalog for TidalCatalog {
                 .await?;
             let album = mapping::album::map_album_response(&response);
 
-            let mut tracks = Vec::new();
-            let mut offset = 0u32;
-            loop {
-                let page = self
-                    .handle
-                    .call(|client| {
-                        let album_id = album_id.clone();
-                        async move {
-                            client
-                                .get_album_items(album_id, Some(PAGE_SIZE), Some(offset))
-                                .await
-                        }
-                    })
-                    .await?;
-                let page_len = page.items.len();
-                tracing::debug!(album_id = %album_id, offset, page_len, "tidal get_album_items page");
-                tracks.extend(
-                    page.items
-                        .iter()
-                        .map(|entry| mapping::track::map_track(&entry.item)),
-                );
-                offset += page_len as u32;
-                if page_len < PAGE_SIZE as usize || tracks.len() >= PAGE_CAP {
-                    break;
-                }
-            }
-            tracks.truncate(PAGE_CAP);
+            let tracks = paging::paginate(
+                "album_items",
+                PAGE_SIZE,
+                |limit, offset| {
+                    let album_id = album_id.clone();
+                    async move {
+                        let page = self
+                            .handle
+                            .call(move |client| {
+                                let album_id = album_id.clone();
+                                async move {
+                                    client
+                                        .get_album_items(album_id, Some(limit), Some(offset))
+                                        .await
+                                }
+                            })
+                            .await?;
+                        Ok(Page {
+                            items: page.items,
+                            total: u32::try_from(page.total_number_of_items).ok(),
+                        })
+                    }
+                },
+                |entry| entry.item.id,
+                |entry| Some(mapping::track::map_track(&entry.item)),
+            )
+            .await?
+            .items;
 
             Ok(AlbumDetail { album, tracks })
         })
@@ -107,47 +114,63 @@ impl Catalog for TidalCatalog {
                 .await?;
             let artist = mapping::artist::map_artist_response(&response);
 
-            let mut albums = Vec::new();
-            let mut offset = 0u32;
-            loop {
-                let page = self
-                    .handle
-                    .call(|client| {
-                        let artist_id = artist_id.clone();
-                        async move {
-                            client
-                                .get_artist_albums(artist_id, Some(PAGE_SIZE), Some(offset))
-                                .await
-                        }
-                    })
-                    .await?;
-                let page_len = page.items.len();
-                tracing::debug!(artist_id = %artist_id, offset, page_len, "tidal get_artist_albums page");
-                albums.extend(page.items.iter().map(mapping::album::map_artist_album));
-                offset += page_len as u32;
-                if page_len < PAGE_SIZE as usize || albums.len() >= PAGE_CAP {
-                    break;
-                }
-            }
-            albums.truncate(PAGE_CAP);
-
-            let top_tracks_page = self
-                .handle
-                .call(|client| {
+            let albums = paging::paginate(
+                "artist_albums",
+                PAGE_SIZE,
+                |limit, offset| {
                     let artist_id = artist_id.clone();
-                    async move { client.get_artist_tracks(artist_id, Some(50), Some(0)).await }
-                })
-                .await?;
-            tracing::debug!(
-                artist_id = %artist_id,
-                count = top_tracks_page.items.len(),
-                "tidal get_artist_tracks"
-            );
-            let top_tracks = top_tracks_page
-                .items
-                .iter()
-                .map(mapping::track::map_track)
-                .collect();
+                    async move {
+                        let page = self
+                            .handle
+                            .call(move |client| {
+                                let artist_id = artist_id.clone();
+                                async move {
+                                    client
+                                        .get_artist_albums(artist_id, Some(limit), Some(offset))
+                                        .await
+                                }
+                            })
+                            .await?;
+                        Ok(Page {
+                            items: page.items,
+                            total: Some(page.total_number_of_items),
+                        })
+                    }
+                },
+                |album| album.id,
+                |album| Some(mapping::album::map_artist_album(&album)),
+            )
+            .await?
+            .items;
+
+            let top_tracks = paging::paginate(
+                "artist_top_tracks",
+                PAGE_SIZE,
+                |limit, offset| {
+                    let artist_id = artist_id.clone();
+                    async move {
+                        let page = self
+                            .handle
+                            .call(move |client| {
+                                let artist_id = artist_id.clone();
+                                async move {
+                                    client
+                                        .get_artist_tracks(artist_id, Some(limit), Some(offset))
+                                        .await
+                                }
+                            })
+                            .await?;
+                        Ok(Page {
+                            items: page.items,
+                            total: Some(page.total_number_of_items),
+                        })
+                    }
+                },
+                |track| track.id,
+                |track| Some(mapping::track::map_track(&track)),
+            )
+            .await?
+            .items;
 
             Ok(ArtistDetail {
                 artist,
@@ -170,35 +193,58 @@ impl Catalog for TidalCatalog {
                 .await?;
             let mut playlist = mapping::playlist::map_playlist(&response);
 
-            let mut tracks = Vec::new();
-            let mut offset = 0u32;
-            loop {
-                let page = self
-                    .handle
-                    .call(|client| {
-                        let playlist_id = playlist_id.clone();
-                        async move {
-                            client
-                                .get_playlist_items(
-                                    playlist_id,
-                                    Some(PAGE_SIZE),
-                                    Some(offset),
-                                    None,
-                                    None,
-                                )
-                                .await
-                        }
-                    })
-                    .await?;
-                let page_len = page.items.len();
-                tracing::debug!(playlist_id = %playlist_id, offset, page_len, "tidal get_playlist_items page");
-                tracks.extend(mapping::playlist::map_playlist_items(&page.items));
-                offset += page_len as u32;
-                if page_len < PAGE_SIZE as usize || tracks.len() >= PAGE_CAP {
-                    break;
-                }
+            let paged = paging::paginate(
+                "playlist_items",
+                PAGE_SIZE,
+                |limit, offset| {
+                    let playlist_id = playlist_id.clone();
+                    async move {
+                        let page = self
+                            .handle
+                            .call(move |client| {
+                                let playlist_id = playlist_id.clone();
+                                async move {
+                                    client
+                                        .get_playlist_items(
+                                            playlist_id,
+                                            Some(limit),
+                                            Some(offset),
+                                            None,
+                                            None,
+                                        )
+                                        .await
+                                }
+                            })
+                            .await?;
+                        Ok(Page {
+                            items: page.items,
+                            total: u32::try_from(page.total_number_of_items).ok(),
+                        })
+                    }
+                },
+                mapping::playlist::playlist_item_key,
+                |entry| mapping::playlist::map_playlist_item(&entry),
+            )
+            .await?;
+            let tracks = paged.items;
+
+            // `response.number_of_tracks` is the playlist header's own count (what the
+            // owner sees as e.g. "105 tracks"). A gap no bigger than `paged.skipped`
+            // (entries we knowingly dropped, e.g. videos, which the header counts
+            // separately) is expected; a bigger one means TIDAL hid real tracks.
+            let header_count = response.number_of_tracks;
+            let received = tracks.len() as u64;
+            let diff = header_count.abs_diff(received);
+            if diff > u64::from(paged.skipped) {
+                tracing::warn!(
+                    playlist_id = %playlist_id,
+                    header_count,
+                    received,
+                    skipped = paged.skipped,
+                    "tidal get_playlist_items: track count does not match the playlist header"
+                );
             }
-            tracks.truncate(PAGE_CAP);
+
             playlist.track_ids = tracks.iter().map(|track| track.id.clone()).collect();
             playlist.creator = self.handle.resolve_creator_name(response.creator.id).await;
 

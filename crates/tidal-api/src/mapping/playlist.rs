@@ -65,18 +65,29 @@ pub fn map_created_playlist(entry: &CollectionPlaylistEntry) -> Playlist {
     }
 }
 
+/// A stable identity for a playlist item across pages. A track and a video can share
+/// the same numeric id, so which kind an entry is is part of the key.
+pub fn playlist_item_key(entry: &PlaylistItem) -> (bool, u64) {
+    match &entry.item {
+        PlaylistMedia::Track(track) => (false, track.id),
+        PlaylistMedia::Video(video) => (true, video.id),
+    }
+}
+
+/// Maps one playlist entry to a track, skipping videos (not modeled yet).
+pub fn map_playlist_item(entry: &PlaylistItem) -> Option<Track> {
+    match &entry.item {
+        PlaylistMedia::Track(track) => Some(map_track(track)),
+        PlaylistMedia::Video(_) => {
+            tracing::debug!("skipping playlist video item: videos are not modeled yet");
+            None
+        }
+    }
+}
+
 /// Maps a page of playlist items to tracks, skipping videos (not modeled yet).
 pub fn map_playlist_items(items: &[PlaylistItem]) -> Vec<Track> {
-    items
-        .iter()
-        .filter_map(|entry| match &entry.item {
-            PlaylistMedia::Track(track) => Some(map_track(track)),
-            PlaylistMedia::Video(_) => {
-                tracing::debug!("skipping playlist video item: videos are not modeled yet");
-                None
-            }
-        })
-        .collect()
+    items.iter().filter_map(map_playlist_item).collect()
 }
 
 #[cfg(test)]

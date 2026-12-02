@@ -69,6 +69,7 @@ impl Library for TidalLibrary {
                 |entry| Some(mapping::track::map_favorite_track(&entry)),
             )
             .await
+            .map(|paged| paged.items)
         })
     }
 
@@ -105,6 +106,7 @@ impl Library for TidalLibrary {
                 |entry| Some(mapping::album::map_favorite_album(&entry.item)),
             )
             .await
+            .map(|paged| paged.items)
         })
     }
 
@@ -174,6 +176,7 @@ impl Library for TidalLibrary {
                 |entry| Some(mapping::playlist::map_playlist(&entry)),
             )
             .await
+            .map(|paged| paged.items)
         })
     }
 
