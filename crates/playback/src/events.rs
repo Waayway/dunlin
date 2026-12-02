@@ -183,7 +183,13 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
             // the key is that same name. Android's sink never reports one (its route
             // comes from `Player::set_output_hint` instead), so this arm never fires
             // there — see `AudioSink::output_name`'s own doc comment.
-            let info = name.map(|name| OutputInfo::new(app_core::OutputKey::new(name.clone()), name, OutputKind::Other));
+            let info = name.map(|name| {
+                OutputInfo::new(
+                    app_core::OutputKey::new(name.clone()),
+                    name,
+                    OutputKind::Other,
+                )
+            });
             hub.mutate(|inner| inner.state.current_output = info.clone());
             let (default, output_equalizers) = deps.eq_profiles.get();
             let resolved = app_core::active_equalizer(

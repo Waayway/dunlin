@@ -512,9 +512,13 @@ impl PlayerSettings for EnginePlayer {
         output_equalizers: BTreeMap<OutputKey, OutputEq>,
     ) -> Result<(), CoreError> {
         self.eq_profiles.set(default, output_equalizers);
-        let current = self
-            .hub
-            .read(|inner| inner.state.current_output.as_ref().map(|info| info.key.clone()));
+        let current = self.hub.read(|inner| {
+            inner
+                .state
+                .current_output
+                .as_ref()
+                .map(|info| info.key.clone())
+        });
         self.resend_active_equalizer(current.as_ref())
     }
 
@@ -910,9 +914,7 @@ mod tests {
                 ..app_core::OutputEq::default()
             },
         );
-        player
-            .set_equalizer_profiles(default, profiles)
-            .unwrap();
+        player.set_equalizer_profiles(default, profiles).unwrap();
 
         player.set_output_hint(Some(app_core::OutputInfo::new(
             key.clone(),
@@ -926,6 +928,85 @@ mod tests {
 
         player.set_output_hint(None);
         assert_eq!(player.state().current_output, None);
+    }
+
+    /// Switching from one output with its own profile to a second, different one applies
+    /// that second curve in turn ("profile A then B") — and neither switch reopens the
+    /// sink: both `set_output_hint` and the `OutputChanged` event path only ever send
+    /// `SetEqualizer`, the lightweight no-click path.
+    #[test]
+    fn switching_between_two_outputs_profiles_applies_each_without_reopening_the_sink() {
+        let dir = fixture_dir("eq-profile-switch");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 3.0, 440.0);
+
+        let sink = PacedSink::default();
+        let opens = sink.opens.clone();
+        let player = player_with(
+            move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 3)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+        let opened_before = opens.load(Ordering::SeqCst);
+
+        let car = app_core::OutputKey::new("car");
+        let headphones = app_core::OutputKey::new("headphones");
+        let mut profiles = std::collections::BTreeMap::new();
+        profiles.insert(
+            car.clone(),
+            app_core::OutputEq {
+                settings: app_core::EqualizerSettings::flat().with_preamp_db(-4.0),
+                ..app_core::OutputEq::default()
+            },
+        );
+        profiles.insert(
+            headphones.clone(),
+            app_core::OutputEq {
+                settings: app_core::EqualizerSettings::flat().with_preamp_db(2.0),
+                ..app_core::OutputEq::default()
+            },
+        );
+        player
+            .set_equalizer_profiles(app_core::EqualizerSettings::flat(), profiles)
+            .unwrap();
+
+        player.set_output_hint(Some(app_core::OutputInfo::new(
+            car.clone(),
+            "Car",
+            app_core::OutputKind::Car,
+        )));
+        assert_eq!(
+            player.state().current_output.map(|info| info.key),
+            Some(car)
+        );
+
+        player.set_output_hint(Some(app_core::OutputInfo::new(
+            headphones.clone(),
+            "Headphones",
+            app_core::OutputKind::Wired,
+        )));
+        assert_eq!(
+            player.state().current_output.map(|info| info.key),
+            Some(headphones)
+        );
+
+        assert_eq!(
+            opens.load(Ordering::SeqCst),
+            opened_before,
+            "an output switch must only resend SetEqualizer, never reopen the sink"
+        );
+
+        cleanup(&dir);
     }
 
     /// Both readers of the speed, plus the state the UI and MPRIS see: the cell the

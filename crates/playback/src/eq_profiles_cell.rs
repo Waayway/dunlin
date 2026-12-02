@@ -16,7 +16,11 @@ pub(crate) struct EqProfilesCell {
 }
 
 impl EqProfilesCell {
-    pub(crate) fn set(&self, default: EqualizerSettings, output_equalizers: BTreeMap<OutputKey, OutputEq>) {
+    pub(crate) fn set(
+        &self,
+        default: EqualizerSettings,
+        output_equalizers: BTreeMap<OutputKey, OutputEq>,
+    ) {
         *self.lock() = (default, output_equalizers);
     }
 
@@ -24,7 +28,9 @@ impl EqProfilesCell {
         self.lock().clone()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, (EqualizerSettings, BTreeMap<OutputKey, OutputEq>)> {
+    fn lock(
+        &self,
+    ) -> std::sync::MutexGuard<'_, (EqualizerSettings, BTreeMap<OutputKey, OutputEq>)> {
         match self.inner.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
