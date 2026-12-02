@@ -27,10 +27,20 @@ gpui = { package = "gpui-kit", version = "0.11" }
 integrations = { path = "../integrations" }
 playback = { path = "../playback" }
 pollster = "0.4"
+thiserror = "2"
 tidal-api = { path = "../tidal-api" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# `souvlaki`'s macOS backend wraps `MPRemoteCommandCenter`/`MPNowPlayingInfoCenter` in a
+# safe API (see `src/os_media/macos.rs` for why this and not direct `objc2` bindings:
+# those are all `unsafe fn`, which this workspace forbids). `default-features = false`
+# drops `use_dbus`, which pulls Linux-only `dbus`/`dbus-crossroads` that this target would
+# never build anyway (souvlaki's own Cargo.toml gates them to
+# `cfg(unix, not(macos/ios/android))`) — kept off just to say so rather than rely on it.
+[target.'cfg(target_os = "macos")'.dependencies]
+souvlaki = { version = "0.9.3", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

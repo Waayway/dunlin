@@ -13,6 +13,7 @@ use integrations::presence::app_id_from_env;
 use integrations::{IntegrationState, IntegrationsHandle, SecretStore, keys};
 
 use crate::integrations_runtime::lock;
+use crate::os_media::OsMediaStatus;
 
 /// `app_core::IntegrationsControl` over the real `integrations` crate: the statuses the
 /// settings page shows, and the four actions it offers (check a ListenBrainz token,
@@ -40,6 +41,11 @@ struct Inner {
     /// token is what identifies the user, and asking the service again is one HTTP call
     /// the user triggers with the button.
     listenbrainz_account: Mutex<Option<String>>,
+    /// On macOS, what `os_media::install` found at startup — overrides the Mpris row's
+    /// status below, since that integration never actually runs there (see
+    /// `os_media_report`). `NotApplicable` everywhere else, which leaves the row exactly
+    /// as `integrations::IntegrationsHandle` already reports it (Linux's real MPRIS).
+    os_media: OsMediaStatus,
 }
 
 impl AppIntegrationsControl {
@@ -48,6 +54,7 @@ impl AppIntegrationsControl {
         secrets: Arc<dyn SecretStore>,
         settings: Arc<SettingsHub>,
         runtime: tokio::runtime::Handle,
+        os_media: OsMediaStatus,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -57,6 +64,7 @@ impl AppIntegrationsControl {
                 runtime,
                 lastfm_request_token: Mutex::new(None),
                 listenbrainz_account: Mutex::new(None),
+                os_media,
             }),
         }
     }
@@ -122,7 +130,12 @@ impl Inner {
                     IntegrationKind::Discord => {
                         report.env_ready = app_id_from_env(&config.presence).is_ok();
                     }
-                    IntegrationKind::Mpris => {}
+                    IntegrationKind::Mpris => {
+                        if let Some((health, detail)) = os_media_report(&self.os_media) {
+                            report.health = health;
+                            report.detail = detail;
+                        }
+                    }
                 }
                 report
             })
@@ -184,6 +197,26 @@ fn needs_setup_detail(kind: IntegrationKind, message: &str) -> String {
         }
         #[allow(unreachable_patterns, reason = "kept honest if a kind is added")]
         _ => message.to_string(),
+    }
+}
+
+/// Overrides the Mpris row's health and detail with what `os_media::install` found, on
+/// the OSes where that is what actually runs media keys and the Now Playing widget —
+/// `integrations::IntegrationsHandle` itself always reports that integration
+/// `Unsupported` there, regardless of the toggle, because it has no D-Bus to try.
+/// `None` on every other OS, which leaves `running_detail`/`needs_setup_detail`'s own
+/// Mpris text (Linux's real MPRIS status) untouched.
+fn os_media_report(status: &OsMediaStatus) -> Option<(Health, String)> {
+    match status {
+        OsMediaStatus::NotApplicable => None,
+        OsMediaStatus::Registered => Some((
+            Health::Running,
+            "Active: media keys, headset buttons and Control Center can control Dunlin".to_string(),
+        )),
+        OsMediaStatus::Failed(reason) => Some((
+            Health::Failed,
+            format!("OS media controls could not be registered: {reason}"),
+        )),
     }
 }
 
@@ -331,6 +364,7 @@ mod tests {
                 app_settings::MemoryStore::new(),
             ))),
             runtime.handle().clone(),
+            OsMediaStatus::NotApplicable,
         )
     }
 
@@ -434,5 +468,47 @@ mod tests {
             needs_setup_detail(IntegrationKind::Mpris, "mpris: no session bus")
                 .contains("session bus")
         );
+    }
+
+    #[test]
+    fn not_applicable_leaves_the_mpris_row_as_integrations_reports_it() {
+        assert_eq!(os_media_report(&OsMediaStatus::NotApplicable), None);
+    }
+
+    #[test]
+    fn a_registered_os_media_controls_row_reads_active() {
+        let (health, detail) = os_media_report(&OsMediaStatus::Registered).unwrap();
+        assert_eq!(health, Health::Running);
+        assert!(detail.contains("Active"));
+    }
+
+    #[test]
+    fn a_failed_registration_names_the_reason_instead_of_session_bus_wording() {
+        let (health, detail) =
+            os_media_report(&OsMediaStatus::Failed("no main-thread owner".to_string())).unwrap();
+        assert_eq!(health, Health::Failed);
+        assert!(detail.contains("no main-thread owner"));
+        assert!(!detail.contains("session bus"));
+    }
+
+    #[test]
+    fn a_registered_backend_overrides_the_mpris_row_in_a_full_report() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a current-thread runtime needs no reactor here");
+        let runtime = Box::leak(Box::new(runtime));
+        let control = AppIntegrationsControl::new(
+            Arc::new(Mutex::new(IntegrationsHandle::default())),
+            Arc::new(MemorySecretStore::new()),
+            Arc::new(app_settings::SettingsHub::load(Box::new(
+                app_settings::MemoryStore::new(),
+            ))),
+            runtime.handle().clone(),
+            OsMediaStatus::Registered,
+        );
+        let reports = control.reports();
+        let mpris = &reports[IntegrationKind::Mpris.index()];
+        assert_eq!(mpris.health, Health::Running);
+        assert!(mpris.detail.contains("Active"));
     }
 }
