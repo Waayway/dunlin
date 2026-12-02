@@ -3,9 +3,10 @@
 //!
 //! Split into one file per piece, all driven by the same `EqualizerSettings` read fresh
 //! off the hub: `graph.rs` (the canvas and its handles), `point_panel.rs` (the selected
-//! point's exact fields), `preset_row.rs` and `preamp_row.rs`. `axis.rs` is the pure,
-//! unit-tested frequency/dB/hit-test maths the graph is built on.
+//! point's exact fields), `preset_row.rs`, `preamp_row.rs` and `auto_headroom_row.rs`.
+//! `axis.rs` is the pure, unit-tested frequency/dB/hit-test maths the graph is built on.
 
+mod auto_headroom_row;
 mod axis;
 mod curve;
 mod field_slider;
@@ -44,6 +45,7 @@ impl AppShell {
             );
         }
         rows.push(self.eq_preamp_row(theme, &equalizer, cx));
+        rows.push(self.eq_auto_headroom_row(theme, &equalizer, cx));
 
         section(
             theme,

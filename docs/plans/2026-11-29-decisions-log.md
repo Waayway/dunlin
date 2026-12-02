@@ -91,3 +91,18 @@ log-frequency/dB graph with draggable handles instead of ten -/+ rows. See `docs
 settings-file migration (v12's ten gains become ten peak points at the same centres/Q, so an upgraded install sounds identical).
 Android UI for the equalizer is out of scope for phase 11 (the shared model is ready for it); per-device/per-track profiles and
 importing AutoEQ/Wavelet files are follow-ups, not decided against.
+
+## D11. Equalizer headroom: opt-in, backed by a limiter (phase 13)
+
+Owner report (verbatim): "it works perfectly, only it gets quieter when i push eq up."
+
+Cause: the automatic headroom turned the whole signal down by the curve's own peak boost plus a margin, unconditionally, so
+boosting any band also turned everything else down to make room for it.
+
+Decided: the automatic headroom becomes `EqualizerSettings::auto_headroom`, off by default (and for every settings file from
+before this field existed) — see `docs/equalizer.md`'s "Headroom and the limiter" section for the engine side. Off, a boosted
+band keeps its own gain; a new lookahead peak limiter (`audio_engine::equalizer::Limiter`, ceiling −0.3 dBFS) catches whatever
+that lets through, so a full-scale track boosted past 0 dBFS is still transparent rather than clipped. On, the engine
+reproduces the exact pre-phase-13 behaviour. One toggle, "Automatic headroom", sits under the pre-amp row in the settings
+page; the pre-amp's own clip hint reads one of two ways depending on the flag (see the same doc section for the exact
+wording). Settings file bumped to v14, purely additive.

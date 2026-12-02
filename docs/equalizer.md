@@ -17,9 +17,10 @@ size of the area around it) and the ability to switch to shelf or lowpass or hig
   the settings page's own edits; `clamped()` is the hand-edited-file safety net, including the 1-point floor (an empty list
   becomes one flat point, so the settings page always has at least one handle to show and drag).
 - `app_core::EqualizerSettings`: `preset` (`EqPreset`), `custom` (the `ParametricEq` behind `EqPreset::Custom`), `preamp_db`
-  (−15 to +6 dB, default 0, independent of the preset — switching presets never moves it). `points()` resolves to the preset's
-  points or the custom ones; `is_flat()` is true only when every point is flat (or disabled) and the pre-amp is 0 dB — the one
-  case the engine is required to pass through bit for bit.
+  (−15 to +6 dB, default 0, independent of the preset — switching presets never moves it), `auto_headroom` (phase 13, default
+  `false` — see "Headroom and the limiter" below). `points()` resolves to the preset's points or the custom ones; `is_flat()`
+  is true only when every point is flat (or disabled) and the pre-amp is 0 dB — the one case the engine is required to pass
+  through bit for bit, whatever `auto_headroom` says (there is nothing for it to attenuate either way).
 - `app_core::EqPreset`: `Flat`, `Bass`, `Vocal`, `Acoustic`, `Rock`, `Classical`, `Custom`. Every named preset (Flat included)
   resolves to ten peak points at the old ten-band equalizer's ISO centres (31.5 Hz … 16 kHz) and its shared Q of 1.41 — the
   exact shape a ten-band equalizer always drew, now spelled out as points a listener can also drag off those centres.
@@ -59,19 +60,55 @@ build, which starts every section at silence. The playback worker's `Command::Se
 stage already exists for the current output format. This does not remove the small transient a coefficient change itself
 causes — only the much larger click a full state reset would add on top of it.
 
-**The pre-amp** (`Command::SetEqualizer { curve, preamp_db }`) is folded into the same linear multiplier as the automatic
-headroom (`Equalizer::combined_scale`), applied once, before the bands. It is not one of the bands, so it still reaches the
-sink with a flat curve and no points moved — the worker's bypass gate checks `eq_curve.is_flat() && preamp_db == 0.0`, not the
-curve alone.
+**The pre-amp** (`Command::SetEqualizer { curve, preamp_db, auto_headroom }`) is folded into the same linear multiplier as the
+automatic headroom (`Equalizer::combined_scale`), applied once, before the bands. It is not one of the bands, so it still
+reaches the sink with a flat curve and no points moved — the worker's bypass gate checks `eq_curve.is_flat() && preamp_db ==
+0.0`, not the curve alone (and is unaffected by `auto_headroom`, which only decides whether the *automatic* half of that
+multiplier is 1.0 or `EqCurve::headroom_scale`).
+
+## Headroom and the limiter (phase 13)
+
+Owner report, verbatim: "it works perfectly, only it gets quieter when i push eq up." The automatic headroom above is why: it
+turned the whole signal down by the curve's own peak boost plus a margin, unconditionally, so pushing any band up also turned
+everything else down to make room for it — the opposite of what an equalizer is for.
+
+`EqualizerSettings::auto_headroom` (default `false`, and for any settings file saved before this field existed) makes that
+attenuation opt-in. `Equalizer::new`/`Equalizer::retune` take it as a parameter and feed it straight into `combined_scale`:
+`true` reproduces the exact pre-phase-13 behaviour (`EqCurve::headroom_scale` applied as before); `false` skips the automatic
+half of the multiplier entirely and leaves only the user's own pre-amp, so a boosted band keeps its own gain.
+
+Because a boosted band can then genuinely push a full-scale signal over 0 dBFS, `audio_engine::equalizer::Limiter` runs after
+the bands whenever the equalizer stage is active at all (flat curve, no pre-amp: no limiter either, the same bit-exact bypass
+as always). It is a lookahead peak limiter — `LOOKAHEAD_MS` (2 ms) of forward visibility, a ceiling at `CEILING_DB` (−0.3
+dBFS), an attack that is effectively instant (the lookahead already removed the surprise) and a `RELEASE_MS` (100 ms) one-pole
+climb back to unity so the gain cannot ride up and down fast enough to modulate a bass note into distortion. One gain per
+frame, not one per channel, so a stereo peak cannot shift the image. A signal that never asks for gain reduction reaches the
+far end bit for bit, apart from the constant lookahead delay.
+
+That delay is self-accounting for position/duration: `Worker::write_to_sink`'s `frames_written` only counts frames that have
+left the limiter, so a lookahead buffer holding frames back never inflates it the way a sink's own output latency does (which
+*is* subtracted). The two places this needed deliberate handling: a seek or a fresh `Load` discards whatever the limiter is
+still holding (stale audio from a position that no longer plays, the same reason the resampler is rebuilt there), and a real
+end of track (no `QueueNext`-ed next track) flushes it so the last couple of milliseconds are not silently dropped. A gapless
+or crossfade boundary does neither — the limiter is a stage on the output, like the equalizer it follows, and keeps running
+across it.
+
+The settings page's equalizer section gained one toggle, "Automatic headroom", under the pre-amp row
+(`auto_headroom_row.rs`) — off by default, with a one-line explanation of the trade-off. The pre-amp's own "may clip" hint
+(`preamp_row.rs`) now reads one of two ways depending on the flag: on, the old "may clip: lower the preamp" warning (the
+bands' own headroom is already handled; it is the pre-amp stacked on top that is not); off, "peaks above full scale will be
+limited" in muted text rather than `theme.danger`, since the limiter — not the owner — is what is doing the catching.
 
 ## Settings-file migration (`app-settings::migrate`)
 
-Version 13. Through v12, `equalizer.custom` was ten whole-dB gains, one per fixed ISO centre, sharing one Q of 1.41.
+Version 14. Through v12, `equalizer.custom` was ten whole-dB gains, one per fixed ISO centre, sharing one Q of 1.41.
 `upgrade_12_to_13` turns each of the ten numbers into a peak point at that same centre and Q — the identical ten filters the
 old file already designed, just spelled out as points — and adds `equalizer.preamp_db` at 0 dB (nothing before v13 had a
 pre-amp to carry over). The six named presets needed no data migration (`EqPreset::points` already resolves them to the same
 ten centres); only the version bump rides along with their new shape. See `migrate.rs`'s own test
-`a_v12_equalizer_curve_migrates_to_the_same_ten_filters_as_points`, which loads a real pre-phase-11 file.
+`a_v12_equalizer_curve_migrates_to_the_same_ten_filters_as_points`, which loads a real pre-phase-11 file. v14 adds
+`equalizer.auto_headroom`, purely additive (`false` from `Default` for any older file, including a v13 one) — no
+`upgrade_13_to_14` step, only the version bump.
 
 ## The settings page (`app-ui`, `crates/app-ui/src/pages/settings/equalizer/`)
 
@@ -91,8 +128,8 @@ Below the graph, the selected point's exact fields: type (a five-way segmented c
 Low-pass"/"ignored by High-pass" when the kind does not read it), Q, an enabled toggle and Remove. The preset row keeps its
 seven pills and adds a **Reset** button, which goes further than picking Flat: Flat keeps the drawn curve and the pre-amp
 underneath for an A/B comparison, Reset throws both away. The pre-amp has its own −/value/+ row with the bands' own peak boost
-shown underneath it, turning into a `theme.danger`-coloured "may clip: lower the preamp" warning (with a one-click
-**Auto preamp**) exactly when that boost is positive.
+shown underneath it (with a one-click **Auto preamp**) and, under that, the "Automatic headroom" toggle — see "Headroom and
+the limiter" below for what each says and why.
 
 `axis.rs` holds the pure, unit-tested maths — frequency↔x, dB↔y (both log/linear 0.0..=1.0 fractions of the canvas,
 independent of gpui) and the nearest-handle hit test shared by click-to-select, drag, right-click-remove and the Q wheel.

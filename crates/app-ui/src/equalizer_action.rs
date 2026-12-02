@@ -115,6 +115,15 @@ impl AppShell {
         );
     }
 
+    pub(crate) fn set_eq_auto_headroom(&mut self, auto_headroom: bool, cx: &mut Context<Self>) {
+        self.edit_equalizer(
+            |settings| {
+                settings.equalizer = settings.equalizer.clone().with_auto_headroom(auto_headroom)
+            },
+            cx,
+        );
+    }
+
     /// The one-click fix for the clip warning: pulls the pre-amp down by exactly the
     /// bands' own peak boost.
     pub(crate) fn auto_eq_preamp(&mut self, cx: &mut Context<Self>) {
