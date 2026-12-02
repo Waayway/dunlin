@@ -30,11 +30,11 @@ impl AppShell {
                     .items_center()
                     .justify_between()
                     .gap(theme.gap_small)
-                    .child(
-                        div()
-                            .text_color(theme.text)
-                            .child(format!("{} ({})", profile.label, profile.kind.label())),
-                    )
+                    .child(div().text_color(theme.text).child(format!(
+                        "{} ({})",
+                        profile.label,
+                        profile.kind.label()
+                    )))
                     .child(button(
                         theme,
                         format!("eq-remove-output-{}", key.as_str()),

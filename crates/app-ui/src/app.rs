@@ -214,10 +214,9 @@ impl AppShell {
         let has_profile = current_output_key
             .as_ref()
             .is_some_and(|key| settings.current().output_equalizers.contains_key(key));
-        let eq_editor = crate::eq_editor_state::EqEditorState::new(app_core::EqEditTarget::initial(
-            current_output_key.as_ref(),
-            has_profile,
-        ));
+        let eq_editor = crate::eq_editor_state::EqEditorState::new(
+            app_core::EqEditTarget::initial(current_output_key.as_ref(), has_profile),
+        );
         let mut shell = Self {
             root_focus: cx.focus_handle(),
             nav: NavHistory::default(),

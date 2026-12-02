@@ -48,7 +48,9 @@ impl AppShell {
         {
             self.eq_editor.edit_target = EqEditTarget::Default;
         }
-        let equalizer = settings.target_equalizer(&self.eq_editor.edit_target).clone();
+        let equalizer = settings
+            .target_equalizer(&self.eq_editor.edit_target)
+            .clone();
         let points = equalizer.points().points;
         self.eq_editor.clamp_selection(points.len());
         let selected = self.eq_editor.selected;

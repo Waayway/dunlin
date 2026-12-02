@@ -78,7 +78,12 @@ impl AppShell {
             )
         };
 
-        let mut editing = div().flex().flex_col().gap(theme.gap_small).child(selector).child(toggle);
+        let mut editing = div()
+            .flex()
+            .flex_col()
+            .gap(theme.gap_small)
+            .child(selector)
+            .child(toggle);
         if is_default && has_profile {
             editing = editing.child(div().text_color(theme.text_muted).child(format!(
                 "{} has its own EQ, so this one is not in use right now.",

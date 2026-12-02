@@ -42,7 +42,10 @@ impl AppShell {
         self.settings_error = self
             .services
             .player_settings
-            .set_equalizer_profiles(settings.equalizer.clone(), settings.output_equalizers.clone())
+            .set_equalizer_profiles(
+                settings.equalizer.clone(),
+                settings.output_equalizers.clone(),
+            )
             .err()
             .map(|err| err.to_string());
         self.persist_settings_soon(cx);

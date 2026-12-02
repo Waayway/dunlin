@@ -49,7 +49,9 @@ impl AppShell {
     /// control reads its own slice.
     pub(crate) fn eq_settings(&self) -> EqualizerSettings {
         let settings = self.settings.current();
-        settings.target_equalizer(&self.eq_editor.edit_target).clone()
+        settings
+            .target_equalizer(&self.eq_editor.edit_target)
+            .clone()
     }
 
     pub(crate) fn select_eq_point(&mut self, index: usize, cx: &mut Context<Self>) {
