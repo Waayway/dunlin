@@ -20,6 +20,7 @@ mod error;
 mod event;
 #[cfg(test)]
 mod fake;
+mod last_event;
 #[cfg(target_os = "macos")]
 mod macos;
 mod metadata;
@@ -29,6 +30,7 @@ mod status;
 
 pub use error::OsMediaError;
 pub use event::OsMediaEvent;
+pub use last_event::LastEventTracker;
 pub use metadata::{NowPlaying, PlaybackReport};
 pub use runtime::install;
 pub use status::OsMediaStatus;

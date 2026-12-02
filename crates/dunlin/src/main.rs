@@ -327,6 +327,7 @@ fn start_integrations(
     window: Arc<dyn integrations::WindowControl>,
     bridge: Option<Arc<TokioRuntimeBridge>>,
     os_media_status: os_media::OsMediaStatus,
+    os_media_last_event: Arc<os_media::LastEventTracker>,
 ) -> (
     IntegrationsRuntime,
     Option<Arc<dyn app_core::IntegrationsControl>>,
@@ -371,6 +372,7 @@ fn start_integrations(
         Arc::clone(settings),
         bridge.handle(),
         os_media_status,
+        os_media_last_event,
     ));
     (runtime, Some(control))
 }
@@ -536,8 +538,11 @@ fn main() {
             // and the keep-awake watcher are, below: a screenshot run must touch nothing
             // real. Done before `start_integrations` so its settings-row status is ready
             // the moment `AppIntegrationsControl` exists.
-            let os_media_status = if cli.fake && !cli.fake_integrations {
-                os_media::OsMediaStatus::NotApplicable
+            let (os_media_status, os_media_last_event) = if cli.fake && !cli.fake_integrations {
+                (
+                    os_media::OsMediaStatus::NotApplicable,
+                    Arc::new(os_media::LastEventTracker::new()),
+                )
             } else {
                 let art = Arc::new(art_urls::CachedArtUrls::new(
                     Arc::clone(&services.images),
@@ -556,6 +561,7 @@ fn main() {
                 window_control,
                 bridge,
                 os_media_status,
+                os_media_last_event,
             );
             if let Some(control) = control {
                 services.integrations = control;

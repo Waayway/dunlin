@@ -20,6 +20,12 @@ impl Publisher {
         Self { last: None }
     }
 
+    /// Logs the first metadata publish and the first playback publish at INFO (so the
+    /// next owner report can see, from the log alone, that Now Playing ever reached the
+    /// OS at all, and with what); every publish after that logs at DEBUG. Metadata is
+    /// always published before playback — macOS is only documented to route media keys
+    /// to the app that most recently told `MPNowPlayingInfoCenter` it is `Playing`, and
+    /// that needs both to already be in place.
     pub(crate) fn publish(
         &mut self,
         controls: &mut dyn OsMediaControls,
@@ -27,14 +33,30 @@ impl Publisher {
         art: &dyn ArtUrlSource,
     ) {
         let next = MprisSnapshot::from_state(state, art);
+        let first = self.last.is_none();
         let changed = |differs: fn(&MprisSnapshot, &MprisSnapshot) -> bool| {
             self.last.as_ref().is_none_or(|last| differs(last, &next))
         };
         if changed(metadata_differs) {
-            controls.set_now_playing(now_playing_from(&next));
+            let now_playing = now_playing_from(&next);
+            if first {
+                tracing::info!(?now_playing, "first Now Playing metadata published");
+            } else {
+                tracing::debug!(?now_playing, "Now Playing metadata published");
+            }
+            controls.set_now_playing(now_playing);
         }
         if changed(playback_differs) {
-            controls.set_playback(playback_from(&next));
+            let playback = playback_from(&next);
+            if first {
+                tracing::info!(
+                    ?playback,
+                    "first playback state published (position included)"
+                );
+            } else {
+                tracing::debug!(?playback, "playback state published");
+            }
+            controls.set_playback(playback);
         }
         self.last = Some(next);
     }
