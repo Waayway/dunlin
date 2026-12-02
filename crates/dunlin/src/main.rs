@@ -3,13 +3,14 @@ mod integrations_control;
 mod integrations_runtime;
 mod keep_awake_runtime;
 mod menu_bar;
+mod os_media;
 mod secret_store;
 mod tokio_bridge;
 mod window_control;
 
 use std::sync::Arc;
 
-use app_core::{AlbumId, LoginState, PlayerSettings, PlaylistId, Services, Session};
+use app_core::{AlbumId, ImageSize, LoginState, PlayerSettings, PlaylistId, Services, Session};
 use app_settings::{Settings, SettingsHub, ThemeChoice};
 use app_ui::nav::NavAction;
 use app_ui::{AppAssets, AppShell, Theme, set_theme};
@@ -323,6 +324,7 @@ fn start_integrations(
     settings: &Arc<SettingsHub>,
     window: Arc<dyn integrations::WindowControl>,
     bridge: Option<Arc<TokioRuntimeBridge>>,
+    os_media_status: os_media::OsMediaStatus,
 ) -> (
     IntegrationsRuntime,
     Option<Arc<dyn app_core::IntegrationsControl>>,
@@ -366,6 +368,7 @@ fn start_integrations(
         secrets,
         Arc::clone(settings),
         bridge.handle(),
+        os_media_status,
     ));
     (runtime, Some(control))
 }
@@ -526,11 +529,32 @@ fn main() {
             start_history_recorder(&services);
             restore_saved_queue(&services, &settings_hub);
 
+            // macOS's `MPRemoteCommandCenter`/`MPNowPlayingInfoCenter` must be driven from
+            // this thread; off under plain `--fake` for the same reason the integrations
+            // and the keep-awake watcher are, below: a screenshot run must touch nothing
+            // real. Done before `start_integrations` so its settings-row status is ready
+            // the moment `AppIntegrationsControl` exists.
+            let os_media_status = if cli.fake && !cli.fake_integrations {
+                os_media::OsMediaStatus::NotApplicable
+            } else {
+                let art = Arc::new(art_urls::CachedArtUrls::new(
+                    Arc::clone(&services.images),
+                    ImageSize::W640,
+                ));
+                os_media::install(Arc::clone(&services.player), art, cx)
+            };
+
             // MPRIS's Raise and Quit arrive on the D-Bus thread and have to be run on this
             // one, so the integrations get a sender and the window gets the receiver below.
             let (window_control, window_requests) = window_control::channel();
-            let (integrations, control) =
-                start_integrations(&cli, &services, &settings_hub, window_control, bridge);
+            let (integrations, control) = start_integrations(
+                &cli,
+                &services,
+                &settings_hub,
+                window_control,
+                bridge,
+                os_media_status,
+            );
             if let Some(control) = control {
                 services.integrations = control;
             }
