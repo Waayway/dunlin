@@ -402,6 +402,10 @@ where
     }
 
     fn set_device(&mut self, name: Option<String>) {
+        if name == self.device {
+            return;
+        }
+        self.device = name.clone();
         self.sink.close();
         self.sink = (self.sink_factory)(name.as_deref());
         if self.output_rate == 0 {

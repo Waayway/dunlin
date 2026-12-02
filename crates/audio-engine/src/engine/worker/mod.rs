@@ -37,6 +37,11 @@ struct QueuedTrack {
 struct Worker<F> {
     sink_factory: F,
     sink: Box<dyn AudioSink>,
+    /// The device the sink was built for (`None` = the system default). `SetDevice` with
+    /// this same name is a no-op: the app re-sends every setting on each settings change
+    /// (an equalizer point dragged at 60 Hz is 60 of them a second), and tearing down and
+    /// reopening the output for each one is audible as the stream stuttering or dropping.
+    device: Option<String>,
     decoder: Option<Decoder>,
     resampler: Option<Resampler>,
     next: Option<QueuedTrack>,
@@ -118,6 +123,7 @@ pub(super) fn run<F>(
     let mut worker = Worker {
         sink_factory,
         sink: initial_sink,
+        device: None,
         decoder: None,
         resampler: None,
         next: None,

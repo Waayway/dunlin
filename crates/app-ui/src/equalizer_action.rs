@@ -58,7 +58,7 @@ impl AppShell {
     /// Replaces point `index` of the custom curve (switching to Custom if a named
     /// preset was showing) and keeps it selected.
     pub(crate) fn update_eq_point(&mut self, index: usize, point: EqPoint, cx: &mut Context<Self>) {
-        self.edit_settings(
+        self.edit_equalizer(
             |settings| {
                 settings.equalizer =
                     std::mem::take(&mut settings.equalizer).with_point_updated(index, point);
@@ -72,7 +72,7 @@ impl AppShell {
     /// Adds `point` to the custom curve and selects it.
     pub(crate) fn add_eq_point(&mut self, point: EqPoint, cx: &mut Context<Self>) {
         let before = self.eq_settings().points().points.len();
-        self.edit_settings(
+        self.edit_equalizer(
             |settings| {
                 settings.equalizer =
                     std::mem::take(&mut settings.equalizer).with_point_added(point);
@@ -89,7 +89,7 @@ impl AppShell {
     /// Removes point `index` from the custom curve. Does nothing if it is the last
     /// point left — [`app_core::ParametricEq::with_point_removed`]'s own floor.
     pub(crate) fn remove_eq_point(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.edit_settings(
+        self.edit_equalizer(
             |settings| {
                 settings.equalizer =
                     std::mem::take(&mut settings.equalizer).with_point_removed(index);
@@ -102,14 +102,14 @@ impl AppShell {
     }
 
     pub(crate) fn set_eq_preset(&mut self, preset: EqPreset, cx: &mut Context<Self>) {
-        self.edit_settings(
+        self.edit_equalizer(
             |settings| settings.equalizer = settings.equalizer.clone().with_preset(preset),
             cx,
         );
     }
 
     pub(crate) fn set_eq_preamp_db(&mut self, preamp_db: f32, cx: &mut Context<Self>) {
-        self.edit_settings(
+        self.edit_equalizer(
             |settings| settings.equalizer = settings.equalizer.clone().with_preamp_db(preamp_db),
             cx,
         );
@@ -126,7 +126,7 @@ impl AppShell {
     /// pre-amp, distinct from clicking the Flat preset pill (which keeps the drawn
     /// curve underneath for an A/B comparison).
     pub(crate) fn reset_equalizer(&mut self, cx: &mut Context<Self>) {
-        self.edit_settings(
+        self.edit_equalizer(
             |settings| settings.equalizer = EqualizerSettings::flat(),
             cx,
         );

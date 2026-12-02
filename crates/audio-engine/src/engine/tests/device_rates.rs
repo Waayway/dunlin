@@ -159,3 +159,38 @@ fn a_sink_that_does_not_report_its_rates_still_fails_as_it_always_did() {
         "got {seen:?}"
     );
 }
+
+/// The app re-sends every setting whenever one changes, so `SetDevice` arrives with the
+/// device the engine already has, many times a second while an equalizer point is dragged.
+/// Each one used to close the output and open a new one, which is audible as dropouts.
+#[test]
+fn setting_the_device_it_already_has_does_not_rebuild_the_output() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let builds = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&builds);
+    let (engine, _events) = Engine::new(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Box::new(crate::sink::NullSink::new())
+    });
+    let wait_for_builds = |expected: usize| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while builds.load(Ordering::SeqCst) != expected && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for_builds(1);
+
+    for device in [None, None, None, Some("b"), Some("b"), None] {
+        send(&engine, Command::SetDevice(device.map(str::to_owned)));
+    }
+    wait_for_builds(3);
+    // Give a wrongly rebuilt output time to show up before judging the count.
+    std::thread::sleep(Duration::from_millis(200));
+
+    assert_eq!(
+        builds.load(Ordering::SeqCst),
+        3,
+        "initial + switch to b + back to default; repeats rebuild nothing"
+    );
+}

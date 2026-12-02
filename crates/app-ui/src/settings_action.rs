@@ -28,6 +28,27 @@ impl AppShell {
         cx.notify();
     }
 
+    /// A change to the equalizer only: updates the hub and tells the player about the
+    /// equalizer and nothing else. A point dragged across the graph is dozens of these a
+    /// second, and [`Self::apply_settings`] re-sends *every* setting (output device,
+    /// loudness, crossfade, image-cache limit, the theme...); that is right for a click on
+    /// a settings control, and wasteful for a drag.
+    pub(crate) fn edit_equalizer(
+        &mut self,
+        edit: impl FnOnce(&mut Settings),
+        cx: &mut Context<Self>,
+    ) {
+        let settings = self.settings.update(edit);
+        self.settings_error = self
+            .services
+            .player_settings
+            .set_equalizer(settings.equalizer.clone())
+            .err()
+            .map(|err| err.to_string());
+        self.persist_settings_soon(cx);
+        cx.notify();
+    }
+
     /// Pushes `settings` into everything that acts on them. Called from `edit_settings`
     /// and once at startup, so "what a setting does" is written down exactly once.
     pub(crate) fn apply_settings(&mut self, settings: &Settings, cx: &mut Context<Self>) {
