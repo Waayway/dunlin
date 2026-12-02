@@ -359,9 +359,9 @@ mod tests {
             "the settings file must not carry a playback speed:\n{text}"
         );
         assert_eq!(
-            CURRENT_VERSION, 13,
-            "the version the parametric equalizer (phase 11) left it on: one step, and a \
-             step is due again only when a field's meaning changes"
+            CURRENT_VERSION, 14,
+            "the version auto_headroom (phase 13) left it on: one step, and a step is \
+             due again only when a field's meaning changes"
         );
     }
 
