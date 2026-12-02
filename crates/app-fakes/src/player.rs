@@ -2,8 +2,8 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use app_core::{
-    BoxFuture, CoreError, OutputInfo, PlayContext, PlaybackStatus, Player, PlayerState,
-    RepeatMode, ShuffleMode, Track, TrackDuration,
+    BoxFuture, CoreError, OutputInfo, PlayContext, PlaybackStatus, Player, PlayerState, RepeatMode,
+    ShuffleMode, Track, TrackDuration,
 };
 
 use crate::fake_queue::Edit;
@@ -45,6 +45,10 @@ pub struct PlayerSim {
     /// can be screenshotted with the badge live without a click sequence that would
     /// have to be redone per `--width` (phase 6h) — the same reasoning as `playing`.
     pub ai: bool,
+    /// Seeds `PlayerState.current_output`, for screenshotting the Equalizer section's
+    /// Output row and Editing selector (phase 16) without a real engine/device to
+    /// report one — nothing else in `--fake` mode ever calls `set_output_hint`.
+    pub current_output: Option<app_core::OutputInfo>,
 }
 
 impl Default for FakePlayer {
@@ -80,6 +84,7 @@ impl FakePlayer {
         }
         state.buffering = sim.buffering;
         state.error = sim.error;
+        state.current_output = sim.current_output;
         Self {
             inner: Mutex::new(Inner {
                 state,

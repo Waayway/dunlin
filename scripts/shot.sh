@@ -133,6 +133,12 @@
 #                 High-pass: the curve rolls off below the corner.
 #   settings-equalizer-12-points  two points added (near 600 Hz and 6 kHz) on top of
 #                 the ten ISO ones: twelve numbered handles, the panel's own max.
+#   settings-equalizer-own-output-eq  (phase 16) pair with --fake-output-car: "Use a
+#                 separate EQ for Car Speakers" clicked — the Editing selector moves to
+#                 "This output" and the button becomes "Use the default EQ for ...".
+#   settings-equalizer-outputs-list  as settings-equalizer-own-output-eq, scrolled
+#                 further down to the "Outputs with their own EQ" list (one row, Car
+#                 Speakers, with its Remove button).
 #   settings-bottom  the same page scrolled to Storage/Library/Integrations/About.
 #   integrations  the same page scrolled to the Integrations section, with the fake
 #                 integration reports chosen by --fake-integration-state.
@@ -148,6 +154,9 @@
 #     Loadable::Loading state (hidden app flag; pair with a short sleep below the delay).
 #   --fake-fail  fails every fake catalog/library call, to screenshot the
 #     Loadable::Failed + Retry state (hidden app flag).
+#   --fake-output-car  seeds the fake player's current output to a car speaker system
+#     named "Car Speakers", for the Equalizer section's Output row and Editing selector
+#     (phase 16) — hidden app flag, nothing in --fake mode has a real device otherwise.
 #   --fake-player-playing  starts the fake player already playing an ordinary track, to
 #     screenshot the player bar without a click sequence to reach it — use this (plus
 #     --width) for responsive-width shots, since a window-width-sensitive click (a Home
@@ -211,6 +220,7 @@ case "$page" in
     settings-equalizer | settings-equalizer-rock | \
     settings-equalizer-shelf | settings-equalizer-lowpass | \
     settings-equalizer-highpass | settings-equalizer-12-points | \
+    settings-equalizer-own-output-eq | settings-equalizer-outputs-list | \
     settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict | \
     integrations | text-input)
     fake_login_state="logged-in"
@@ -218,13 +228,14 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, settings-equalizer-highpass, settings-equalizer-12-points, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, settings-equalizer-highpass, settings-equalizer-12-points, settings-equalizer-own-output-eq, settings-equalizer-outputs-list, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
 
 fake_delay_ms=""
 fake_fail=""
+fake_output_car=""
 fake_player_playing=""
 fake_favorite_error=""
 fake_player_error=""
@@ -278,6 +289,10 @@ while [ $# -gt 0 ]; do
       ;;
     --fake-player-playing)
       fake_player_playing="1"
+      shift
+      ;;
+    --fake-output-car)
+      fake_output_car="1"
       shift
       ;;
     --fake-favorite-error)
@@ -373,6 +388,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_delay_ms" ] && app_args+=(--fake-delay-ms "$fake_delay_ms")
 [ -n "$fake_fail" ] && app_args+=(--fake-fail)
 [ -n "$fake_player_playing" ] && app_args+=(--fake-player-playing)
+[ -n "$fake_output_car" ] && app_args+=(--fake-output-car)
 [ -n "$fake_favorite_error" ] && app_args+=(--fake-favorite-error "$fake_favorite_error")
 [ -n "$fake_player_error" ] && app_args+=(--fake-player-error)
 [ -n "$fake_player_buffering" ] && app_args+=(--fake-player-buffering)
@@ -968,8 +984,9 @@ case "$page" in
     ;;
   settings-equalizer)
     # The Equalizer section (phase 11's graphic EQ) as a fresh install has it: the
-    # preset row on Flat, ten numbered points sitting on the 0 dB line, and point 1's
-    # panel underneath (type/frequency/gain/Q/enabled/remove). The pointer parks in the
+    # Output row (phase 16, "not known yet" without --fake-output-car), the preset
+    # row on Flat, ten numbered points sitting on the 0 dB line, and point 1's panel
+    # underneath (type/frequency/gain/Q/enabled/remove). The pointer parks in the
     # right-hand margin so no row shows a hover state. Pair with --height 900: the
     # graph plus the panel run well past an 800px window.
     DISPLAY="$display" xdotool key ctrl+comma
@@ -991,7 +1008,7 @@ case "$page" in
       DISPLAY="$display" xdotool click 5
     done
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 595 141 click 1
+    DISPLAY="$display" xdotool mousemove --sync 595 216 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
@@ -1007,20 +1024,18 @@ case "$page" in
       DISPLAY="$display" xdotool click 5
     done
     sleep 1
-    # Point 1's handle, on the 0 dB line at 31.5 Hz.
-    DISPLAY="$display" xdotool mousemove --sync 342 296 click 1
-    sleep 1
-    # The panel's Type row: the second icon button, "Low shelf".
-    DISPLAY="$display" xdotool mousemove --sync 321 477 click 1
+    # Point 1 is already selected (the panel's default), so its own handle needs no
+    # click. The panel's Type row: the second icon button, "Low shelf".
+    DISPLAY="$display" xdotool mousemove --sync 321 552 click 1
     sleep 1
     # The Gain slider: a click at 70% along its 200px rail is (6 - -15) / 30 = +6 dB.
-    DISPLAY="$display" xdotool mousemove --sync 407 631 click 1
-    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 696 631 click 1
+    sleep 2
     # Point 6's handle, still on the 0 dB line at 1 kHz (unaffected by point 1 above).
-    DISPLAY="$display" xdotool mousemove --sync 830 296 click 1
-    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 830 371 click 1
+    sleep 2
     # The Gain slider at 30% along its rail: (-6 - -15) / 30 = -6 dB.
-    DISPLAY="$display" xdotool mousemove --sync 327 631 click 1
+    DISPLAY="$display" xdotool mousemove --sync 616 631 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
@@ -1039,11 +1054,11 @@ case "$page" in
     sleep 1
     # Empty graph space at ~6 kHz, 0 dB: a double click (two clicks inside the app's own
     # double-click window) adds a point there.
-    DISPLAY="$display" xdotool mousemove --sync 1083 296
+    DISPLAY="$display" xdotool mousemove --sync 1083 371
     DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
     sleep 1
     # The new (11th) point's panel: the Type row's fourth icon, "Low-pass".
-    DISPLAY="$display" xdotool mousemove --sync 397 477 click 1
+    DISPLAY="$display" xdotool mousemove --sync 397 552 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
@@ -1060,11 +1075,11 @@ case "$page" in
     done
     sleep 1
     # Empty graph space at ~600 Hz, 0 dB.
-    DISPLAY="$display" xdotool mousemove --sync 750 296
+    DISPLAY="$display" xdotool mousemove --sync 750 371
     DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
     sleep 1
     # The new (11th) point's panel: the Type row's fifth icon, "High-pass".
-    DISPLAY="$display" xdotool mousemove --sync 435 477 click 1
+    DISPLAY="$display" xdotool mousemove --sync 435 552 click 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
     sleep 1
@@ -1080,13 +1095,48 @@ case "$page" in
       DISPLAY="$display" xdotool click 5
     done
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 750 296
+    DISPLAY="$display" xdotool mousemove --sync 750 371
     DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
     sleep 1
-    DISPLAY="$display" xdotool mousemove --sync 1083 296
+    DISPLAY="$display" xdotool mousemove --sync 1083 371
     DISPLAY="$display" xdotool click --repeat 2 --delay 80 1
     sleep 1
     DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer-own-output-eq)
+    # As settings-equalizer with --fake-output-car, then "Use a separate EQ for Car
+    # Speakers" clicked: the edit target switches to "This output" and the button
+    # becomes "Use the default EQ for Car Speakers" (phase 16).
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 410 192 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    sleep 1
+    ;;
+  settings-equalizer-outputs-list)
+    # As settings-equalizer-own-output-eq, then scrolled further down: the "Outputs
+    # with their own EQ" list (phase 16), one row (label, kind, Remove) for Car
+    # Speakers.
+    DISPLAY="$display" xdotool key ctrl+comma
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 16); do
+      DISPLAY="$display" xdotool click 5
+    done
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 410 192 click 1
+    sleep 1
+    DISPLAY="$display" xdotool mousemove --sync 1200 700
+    for _ in $(seq 1 9); do
+      DISPLAY="$display" xdotool click 5
+    done
     sleep 1
     ;;
   settings-keyboard | settings-keyboard-recording | settings-keyboard-conflict)

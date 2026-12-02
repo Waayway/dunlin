@@ -73,6 +73,11 @@ struct Cli {
     /// startup, for the screenshot recipe (no click/shortcut needed to reach it).
     #[arg(long, hide = true)]
     fake_open_now_playing: bool,
+    /// Fakes only, hidden: seeds the fake player's current output to a car speaker
+    /// system, for screenshotting the Equalizer section's Output row and Editing
+    /// selector (phase 16) — nothing in `--fake` mode has a real device to report one.
+    #[arg(long, hide = true)]
+    fake_output_car: bool,
     /// Fakes only, hidden: open the "Analog Ghosts" fixture album (the one flagged
     /// AI) immediately at startup — a click sequence that would have to be redone,
     /// width-sensitively, at every `--width` otherwise.
@@ -482,6 +487,7 @@ fn main() {
                     || cli.fake_player_error
                     || cli.fake_player_long_title
                     || cli.fake_player_ai
+                    || cli.fake_output_car
                 {
                     services.player =
                         Arc::new(app_fakes::FakePlayer::with_sim(app_fakes::PlayerSim {
@@ -492,6 +498,13 @@ fn main() {
                             }),
                             long_title: cli.fake_player_long_title,
                             ai: cli.fake_player_ai,
+                            current_output: cli.fake_output_car.then(|| {
+                                app_core::OutputInfo::new(
+                                    app_core::OutputKey::new("car"),
+                                    "Car Speakers",
+                                    app_core::OutputKind::Car,
+                                )
+                            }),
                         }));
                 }
                 if let Some(state) = cli.fake_integration_state {

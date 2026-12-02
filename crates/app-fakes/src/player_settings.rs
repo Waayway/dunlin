@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use app_core::{
-    AudioDevices, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq,
-    OutputKey, OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
+    AudioDevices, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq, OutputKey,
+    OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
 };
 
 /// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
