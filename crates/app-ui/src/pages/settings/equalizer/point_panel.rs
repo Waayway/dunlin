@@ -29,9 +29,19 @@ impl AppShell {
             .rounded(theme.radius_small)
             .bg(theme.surface_hover)
             .child(self.eq_type_row(theme, index, point, cx))
-            .child(self.eq_frequency_row(theme, index, point, cx))
-            .child(self.eq_gain_row(theme, index, point, cx))
-            .child(self.eq_q_row(theme, index, point, cx))
+            .child(
+                // Frequency, gain and Q side by side: they are edited together (move the
+                // point, then shape it), so a drag from one slider to the next should be
+                // short. Wraps under each other when the window is too narrow for three.
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_x(theme.gap)
+                    .child(self.eq_frequency_row(theme, index, point, cx))
+                    .child(self.eq_gain_row(theme, index, point, cx))
+                    .child(self.eq_q_row(theme, index, point, cx)),
+            )
             .child(setting_row(
                 theme,
                 "Enabled",
