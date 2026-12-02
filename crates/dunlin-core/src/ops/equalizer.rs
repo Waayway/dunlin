@@ -119,6 +119,26 @@ impl Core {
         .collect()
     }
 
+    /// The points `settings` actually resolves to: its own `custom_points` behind
+    /// `EqPreset::Custom`, or the named preset's ten ISO-centre peaks otherwise —
+    /// `app_core::EqualizerSettings::points`, which is also what `eq_response_curve`
+    /// above draws from.
+    ///
+    /// A shell that draws one draggable handle per point needs this and cannot derive
+    /// it: `EqualizerSettings.custom_points` is the curve kept *behind* a named preset
+    /// (so that Flat stays an A/B switch), not the curve on screen while that preset is
+    /// chosen. The desktop page reads `points()` directly; phase 16 flattened the record
+    /// for UniFFI without carrying the resolution across, which left the Android graph
+    /// with no way to show a preset's own handles or to start a drag from one.
+    pub fn eq_points(&self, settings: EqualizerSettings) -> Vec<crate::dto::EqPoint> {
+        app_core::EqualizerSettings::from(settings)
+            .points()
+            .points
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
     /// The bands' own loudest point, in dB — the clip-warning question, preamp-free.
     pub fn eq_peak_boost_db(&self, settings: EqualizerSettings) -> f64 {
         peak_boost_db(&app_core::EqualizerSettings::from(settings).points())

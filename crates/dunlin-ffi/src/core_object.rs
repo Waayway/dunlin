@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use dunlin_core::Core;
 use dunlin_core::dto::{
-    AlbumDetail, ArtistDetail, EqEditTarget, EqualizerSettings, HistoryEntry, HomeFeed,
+    AlbumDetail, ArtistDetail, EqEditTarget, EqPoint, EqualizerSettings, HistoryEntry, HomeFeed,
     LibraryPage, LoginStatus, Lyrics, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot,
     PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
@@ -404,6 +404,12 @@ impl DunlinCore {
         count: u32,
     ) -> Vec<f64> {
         self.core.eq_response_curve(settings, sample_rate, count)
+    }
+
+    /// The points `settings` resolves to — a named preset's own, or the custom curve.
+    /// What a graph draws one handle per.
+    pub fn eq_points(&self, settings: EqualizerSettings) -> Vec<EqPoint> {
+        self.core.eq_points(settings)
     }
 
     /// The bands' own loudest point, in dB.
