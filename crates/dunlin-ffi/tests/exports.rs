@@ -11,7 +11,8 @@
 use std::sync::{Arc, Mutex};
 
 use dunlin_core::dto::{
-    LoginStatus, PlaySource, PlaybackStatus, PlayerSnapshot, RepeatMode, ShuffleMode, SleepTimer,
+    EqEditTarget, EqPreset, EqualizerSettings, LoginStatus, OutputInfo, OutputKind, PlaySource,
+    PlaybackStatus, PlayerSnapshot, RepeatMode, ShuffleMode, SleepTimer,
 };
 use dunlin_ffi::{DunlinCore, DunlinError, PlayerListener, SecretStoreCallback};
 
@@ -248,6 +249,69 @@ async fn an_ai_track_is_refused_with_a_typed_error_that_names_it() {
         error.to_string().contains(AI_TRACK_TITLE),
         "the message names the track: {error}"
     );
+}
+
+#[tokio::test]
+async fn every_exported_equalizer_call_answers() {
+    let core = DunlinCore::fake(SEED).expect("the fake core starts");
+
+    assert!(core.output_profiles().is_empty(), "none out of the box");
+    let default = core.default_equalizer();
+    assert_eq!(core.effective_equalizer(), default, "no output known yet");
+
+    let car = OutputInfo {
+        key: "car".to_string(),
+        label: "My Car".to_string(),
+        kind: OutputKind::Car,
+    };
+    core.create_output_profile(car.clone())
+        .await
+        .expect("create_output_profile");
+    let profiles = core.output_profiles();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].key, "car");
+    assert_eq!(
+        profiles[0].settings, default,
+        "a fresh profile starts as a copy of the default"
+    );
+
+    let target = EqEditTarget::Output {
+        key: "car".to_string(),
+    };
+    let edited = EqualizerSettings {
+        preset: EqPreset::Rock,
+        ..core.target_equalizer(target.clone())
+    };
+    core.set_target_equalizer(target.clone(), edited.clone())
+        .await
+        .expect("set_target_equalizer");
+    assert_eq!(core.target_equalizer(target).preset, EqPreset::Rock);
+    assert_eq!(
+        core.default_equalizer(),
+        default,
+        "editing the output's profile must not touch the default"
+    );
+
+    core.set_active_output(Some(car));
+    assert_eq!(
+        core.effective_equalizer().preset,
+        EqPreset::Rock,
+        "the current output's own profile is now what plays"
+    );
+
+    core.set_active_output(None);
+    assert_eq!(core.effective_equalizer(), default);
+
+    core.remove_output_profile("car".to_string())
+        .await
+        .expect("remove_output_profile");
+    assert!(core.output_profiles().is_empty());
+
+    let curve = core.eq_response_curve(default.clone(), 48_000, 32);
+    assert_eq!(curve.len(), 32);
+    assert!(curve.iter().all(|db| *db == 0.0), "a flat curve is flat");
+    assert_eq!(core.eq_peak_boost_db(default.clone()), 0.0);
+    assert_eq!(core.eq_auto_preamp_db(default), 0.0);
 }
 
 #[tokio::test]

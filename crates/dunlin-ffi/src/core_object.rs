@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use dunlin_core::Core;
 use dunlin_core::dto::{
-    AlbumDetail, ArtistDetail, HistoryEntry, HomeFeed, LibraryPage, LoginStatus, Lyrics,
-    PlaySource, PlayerSnapshot, PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
+    AlbumDetail, ArtistDetail, EqEditTarget, EqualizerSettings, HistoryEntry, HomeFeed,
+    LibraryPage, LoginStatus, Lyrics, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot,
+    PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
@@ -336,6 +337,83 @@ impl DunlinCore {
         self.runtime
             .run(async move { core.restore_session().await })
             .await
+    }
+
+    // ---- equalizer ----
+
+    /// The curve actually playing right now.
+    pub fn effective_equalizer(&self) -> EqualizerSettings {
+        self.core.effective_equalizer()
+    }
+
+    /// `Settings::equalizer`, whatever is or is not currently overridden.
+    pub fn default_equalizer(&self) -> EqualizerSettings {
+        self.core.default_equalizer()
+    }
+
+    /// Every output with its own profile — the "outputs with their own EQ" list, and
+    /// (with `Default`, always valid) the full set of editable targets.
+    pub fn output_profiles(&self) -> Vec<OutputProfile> {
+        self.core.output_profiles()
+    }
+
+    /// What an editor open on `target` should show.
+    pub fn target_equalizer(&self, target: EqEditTarget) -> EqualizerSettings {
+        self.core.target_equalizer(target)
+    }
+
+    pub async fn set_target_equalizer(
+        &self,
+        target: EqEditTarget,
+        settings: EqualizerSettings,
+    ) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.set_target_equalizer(target, settings).await })
+            .await
+    }
+
+    /// "Use a separate EQ for \<output\>".
+    pub async fn create_output_profile(&self, output: OutputInfo) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.create_output_profile(output).await })
+            .await
+    }
+
+    /// "Use the default EQ for \<output\>".
+    pub async fn remove_output_profile(&self, key: String) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.remove_output_profile(key).await })
+            .await
+    }
+
+    /// Called from the platform's output-route callback (Android's `AudioManager`).
+    /// Synchronous: live state, nothing to persist.
+    pub fn set_active_output(&self, output: Option<OutputInfo>) {
+        self.core.set_active_output(output);
+    }
+
+    /// The response curve `settings` draws, at `count` log-spaced frequencies across the
+    /// audible range, at `sample_rate`.
+    pub fn eq_response_curve(
+        &self,
+        settings: EqualizerSettings,
+        sample_rate: u32,
+        count: u32,
+    ) -> Vec<f64> {
+        self.core.eq_response_curve(settings, sample_rate, count)
+    }
+
+    /// The bands' own loudest point, in dB.
+    pub fn eq_peak_boost_db(&self, settings: EqualizerSettings) -> f64 {
+        self.core.eq_peak_boost_db(settings)
+    }
+
+    /// The one-click "auto preamp" answer for `settings`.
+    pub fn eq_auto_preamp_db(&self, settings: EqualizerSettings) -> f32 {
+        self.core.eq_auto_preamp_db(settings)
     }
 
     // ---- settings that change what the backend returns ----

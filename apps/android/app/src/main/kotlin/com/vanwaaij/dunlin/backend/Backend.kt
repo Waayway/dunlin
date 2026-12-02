@@ -5,11 +5,15 @@ import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
+import com.vanwaaij.dunlin.domain.EqEditTarget
+import com.vanwaaij.dunlin.domain.EqualizerSettings
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
+import com.vanwaaij.dunlin.domain.OutputInfo
+import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.PlaylistDetail
@@ -87,6 +91,43 @@ interface Backend {
     suspend fun setVolumePosition(position: Float): BackendResult<Unit>
 
     suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit>
+
+    // ---- equalizer (phase 16: a profile per output) ----
+
+    /** The curve actually playing right now: the current output's own profile, or the default. */
+    fun effectiveEqualizer(): EqualizerSettings
+
+    /** `Default`'s own curve, whatever is or is not currently overridden for the live output. */
+    fun defaultEqualizer(): EqualizerSettings
+
+    /** Every output that has split its own EQ off — and, with `Default`, every editable target. */
+    fun outputProfiles(): List<OutputProfile>
+
+    /** What an editor open on `target` should show. */
+    fun targetEqualizer(target: EqEditTarget): EqualizerSettings
+
+    suspend fun setTargetEqualizer(target: EqEditTarget, settings: EqualizerSettings): BackendResult<Unit>
+
+    /** "Use a separate EQ for \<output\>": starts from a copy of the default. */
+    suspend fun createOutputProfile(output: OutputInfo): BackendResult<Unit>
+
+    /** "Use the default EQ for \<output\>": removes that output's own profile outright. */
+    suspend fun removeOutputProfile(key: String): BackendResult<Unit>
+
+    /**
+     * Tells the backend which output is in use, from the platform's `AudioManager` route
+     * callback. Live state, not persisted — synchronous, so a callback can call it directly.
+     */
+    fun setActiveOutput(output: OutputInfo?)
+
+    /** The response curve `settings` draws, at `count` log-spaced frequencies, at `sampleRateHz`. */
+    fun eqResponseCurve(settings: EqualizerSettings, sampleRateHz: Int, count: Int): List<Double>
+
+    /** The bands' own loudest point, in dB — the clip-warning question. */
+    fun eqPeakBoostDb(settings: EqualizerSettings): Double
+
+    /** The one-click "auto preamp" answer for `settings`. */
+    fun eqAutoPreampDb(settings: EqualizerSettings): Float
 
     // ---- session ----
 

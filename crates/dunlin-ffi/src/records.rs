@@ -2,8 +2,9 @@
 //! `#[uniffi::remote]` and not a second set of types.
 
 use dunlin_core::dto::{
-    Album, AlbumDetail, Artist, ArtistDetail, HistoryEntry, HomeFeed, LibraryPage, Lyrics,
-    LyricsLine, PlayerSnapshot, Playlist, PlaylistDetail, QueueItem, SearchResults, Shelf, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, EqPoint, EqualizerSettings, HistoryEntry, HomeFeed,
+    LibraryPage, Lyrics, LyricsLine, OutputInfo, OutputProfile, PlayerSnapshot, Playlist,
+    PlaylistDetail, QueueItem, SearchResults, Shelf, Track,
 };
 
 #[uniffi::remote(Record)]
@@ -131,6 +132,38 @@ pub struct Lyrics {
 pub struct QueueItem {
     pub entry_id: String,
     pub track: Track,
+}
+
+#[uniffi::remote(Record)]
+pub struct EqPoint {
+    pub kind: dunlin_core::dto::BandKind,
+    pub frequency_hz: f32,
+    pub gain_db: f32,
+    pub q: f32,
+    pub enabled: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct EqualizerSettings {
+    pub preset: dunlin_core::dto::EqPreset,
+    pub custom_points: Vec<EqPoint>,
+    pub preamp_db: f32,
+    pub auto_headroom: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct OutputInfo {
+    pub key: String,
+    pub label: String,
+    pub kind: dunlin_core::dto::OutputKind,
+}
+
+#[uniffi::remote(Record)]
+pub struct OutputProfile {
+    pub key: String,
+    pub label: String,
+    pub kind: dunlin_core::dto::OutputKind,
+    pub settings: EqualizerSettings,
 }
 
 #[uniffi::remote(Record)]

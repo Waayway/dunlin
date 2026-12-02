@@ -11,6 +11,9 @@ import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
+import com.vanwaaij.dunlin.domain.EqEditTarget
+import com.vanwaaij.dunlin.domain.EqPreset
+import com.vanwaaij.dunlin.domain.EqualizerSettings
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.HomeItem
@@ -18,6 +21,8 @@ import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.LyricsLine
+import com.vanwaaij.dunlin.domain.OutputInfo
+import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.PlaylistDetail
@@ -62,6 +67,11 @@ class FakeBackend(
     private val favorites = mutableMapOf<String, Boolean>()
 
     private var allowAi: Boolean = allowAiTracks
+
+    // ---- equalizer (phase 16) ----
+    private var defaultEqualizer = EqualizerSettings(EqPreset.Flat, emptyList(), 0f, false)
+    private val outputProfiles = mutableMapOf<String, OutputProfile>()
+    private var currentOutput: OutputInfo? = null
 
     override val playerState: Flow<PlayerState> = player.state
 
@@ -257,6 +267,67 @@ class FakeBackend(
     override suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit> = mutex.withLock {
         player.setSleepTimer(timer)
         BackendResult.Ok(Unit)
+    }
+
+    // ---- equalizer (phase 16: a profile per output) ----
+
+    override fun effectiveEqualizer(): EqualizerSettings =
+        currentOutput?.let { outputProfiles[it.key]?.settings } ?: defaultEqualizer
+
+    override fun defaultEqualizer(): EqualizerSettings = defaultEqualizer
+
+    override fun outputProfiles(): List<OutputProfile> = outputProfiles.values.toList()
+
+    override fun targetEqualizer(target: EqEditTarget): EqualizerSettings = when (target) {
+        EqEditTarget.Default -> defaultEqualizer
+        is EqEditTarget.Output -> outputProfiles[target.key]?.settings ?: defaultEqualizer
+    }
+
+    override suspend fun setTargetEqualizer(
+        target: EqEditTarget,
+        settings: EqualizerSettings,
+    ): BackendResult<Unit> = mutex.withLock {
+        when (target) {
+            EqEditTarget.Default -> defaultEqualizer = settings
+            is EqEditTarget.Output -> outputProfiles[target.key]?.let {
+                outputProfiles[target.key] = it.copy(settings = settings)
+            }
+        }
+        BackendResult.Ok(Unit)
+    }
+
+    override suspend fun createOutputProfile(output: OutputInfo): BackendResult<Unit> = mutex.withLock {
+        outputProfiles.getOrPut(output.key) {
+            OutputProfile(output.key, output.label, output.kind, defaultEqualizer)
+        }
+        BackendResult.Ok(Unit)
+    }
+
+    override suspend fun removeOutputProfile(key: String): BackendResult<Unit> = mutex.withLock {
+        outputProfiles.remove(key)
+        BackendResult.Ok(Unit)
+    }
+
+    override fun setActiveOutput(output: OutputInfo?) {
+        currentOutput = output
+    }
+
+    /**
+     * No real DSP behind the fake: a flat line shifted by the preamp is close enough for
+     * a screen that is only ever previewed against this backend, never shipped on it.
+     */
+    override fun eqResponseCurve(settings: EqualizerSettings, sampleRateHz: Int, count: Int): List<Double> =
+        List(count) { settings.preampDb.toDouble() }
+
+    override fun eqPeakBoostDb(settings: EqualizerSettings): Double = settings.customPoints
+        .filter { it.enabled }
+        .maxOfOrNull { it.gainDb.toDouble() }
+        ?.coerceAtLeast(0.0)
+        ?: 0.0
+
+    override fun eqAutoPreampDb(settings: EqualizerSettings): Float {
+        val peak = eqPeakBoostDb(settings)
+        return if (peak <= 0.0) 0f else (-peak).toFloat().coerceIn(-15f, 6f)
     }
 
     override suspend fun setAllowAiTracks(allow: Boolean): BackendResult<Unit> = mutex.withLock {

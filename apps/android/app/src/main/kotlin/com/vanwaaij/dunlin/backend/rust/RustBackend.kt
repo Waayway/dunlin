@@ -7,11 +7,16 @@ import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
+import com.vanwaaij.dunlin.domain.EqEditTarget
+import com.vanwaaij.dunlin.domain.EqPreset
+import com.vanwaaij.dunlin.domain.EqualizerSettings
 import com.vanwaaij.dunlin.domain.HistoryEntry
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
+import com.vanwaaij.dunlin.domain.OutputInfo
+import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.PlaylistDetail
@@ -195,6 +200,78 @@ class RustBackend(
     override suspend fun setSleepTimer(timer: SleepTimer): BackendResult<Unit> =
         onCore { it.setSleepTimer(EnumMapping.sleepTimer(timer)) }
 
+    // ---- equalizer (phase 16: a profile per output) ----
+
+    override fun effectiveEqualizer(): EqualizerSettings {
+        val core = ready ?: return FLAT_EQUALIZER
+        return RustCalls.readOr(FLAT_EQUALIZER) {
+            EqualizerMapping.equalizerSettings(core.effectiveEqualizer())
+        }
+    }
+
+    override fun defaultEqualizer(): EqualizerSettings {
+        val core = ready ?: return FLAT_EQUALIZER
+        return RustCalls.readOr(FLAT_EQUALIZER) {
+            EqualizerMapping.equalizerSettings(core.defaultEqualizer())
+        }
+    }
+
+    override fun outputProfiles(): List<OutputProfile> {
+        val core = ready ?: return emptyList()
+        return RustCalls.readOr(emptyList()) {
+            core.outputProfiles().map { EqualizerMapping.outputProfile(it) }
+        }
+    }
+
+    override fun targetEqualizer(target: EqEditTarget): EqualizerSettings {
+        val core = ready ?: return FLAT_EQUALIZER
+        return RustCalls.readOr(FLAT_EQUALIZER) {
+            EqualizerMapping.equalizerSettings(core.targetEqualizer(EqualizerMapping.eqEditTarget(target)))
+        }
+    }
+
+    override suspend fun setTargetEqualizer(
+        target: EqEditTarget,
+        settings: EqualizerSettings,
+    ): BackendResult<Unit> = onCore {
+        it.setTargetEqualizer(
+            EqualizerMapping.eqEditTarget(target),
+            EqualizerMapping.equalizerSettings(settings),
+        )
+    }
+
+    override suspend fun createOutputProfile(output: OutputInfo): BackendResult<Unit> =
+        onCore { it.createOutputProfile(EqualizerMapping.outputInfo(output)) }
+
+    override suspend fun removeOutputProfile(key: String): BackendResult<Unit> =
+        onCore { it.removeOutputProfile(key) }
+
+    override fun setActiveOutput(output: OutputInfo?) {
+        val core = ready ?: return
+        RustCalls.readOr(Unit) { core.setActiveOutput(output?.let { EqualizerMapping.outputInfo(it) }) }
+    }
+
+    override fun eqResponseCurve(settings: EqualizerSettings, sampleRateHz: Int, count: Int): List<Double> {
+        val core = ready ?: return emptyList()
+        return RustCalls.readOr(emptyList()) {
+            core.eqResponseCurve(
+                EqualizerMapping.equalizerSettings(settings),
+                sampleRateHz.toUInt(),
+                count.toUInt(),
+            )
+        }
+    }
+
+    override fun eqPeakBoostDb(settings: EqualizerSettings): Double {
+        val core = ready ?: return 0.0
+        return RustCalls.readOr(0.0) { core.eqPeakBoostDb(EqualizerMapping.equalizerSettings(settings)) }
+    }
+
+    override fun eqAutoPreampDb(settings: EqualizerSettings): Float {
+        val core = ready ?: return 0f
+        return RustCalls.readOr(0f) { core.eqAutoPreampDb(EqualizerMapping.equalizerSettings(settings)) }
+    }
+
     // ---- session ----
 
     override fun loginStatus(): LoginStatus {
@@ -279,5 +356,8 @@ class RustBackend(
 
     private companion object {
         const val UNAVAILABLE = "The Dunlin core is not running: see Settings > Diagnostics."
+
+        /** The answer before the core has resolved — flat, same as a fresh install. */
+        val FLAT_EQUALIZER = EqualizerSettings(EqPreset.Flat, emptyList(), 0f, false)
     }
 }

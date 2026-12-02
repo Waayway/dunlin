@@ -4,7 +4,8 @@
 //! this file.
 
 use dunlin_core::dto::{
-    HomeItem, LoginStatus, PlaySource, PlaybackStatus, Quality, RepeatMode, ShuffleMode, SleepTimer,
+    BandKind, EqEditTarget, EqPreset, HomeItem, LoginStatus, OutputKind, PlaySource,
+    PlaybackStatus, Quality, RepeatMode, ShuffleMode, SleepTimer,
 };
 
 #[uniffi::remote(Enum)]
@@ -76,6 +77,42 @@ pub enum PlaySource {
         label: String,
         start_at: Option<String>,
     },
+}
+
+#[uniffi::remote(Enum)]
+pub enum BandKind {
+    Peak,
+    LowShelf,
+    HighShelf,
+    LowPass,
+    HighPass,
+}
+
+#[uniffi::remote(Enum)]
+pub enum EqPreset {
+    Flat,
+    Bass,
+    Vocal,
+    Acoustic,
+    Rock,
+    Classical,
+    Custom,
+}
+
+#[uniffi::remote(Enum)]
+pub enum OutputKind {
+    Speaker,
+    Wired,
+    Bluetooth,
+    Usb,
+    Car,
+    Other,
+}
+
+#[uniffi::remote(Enum)]
+pub enum EqEditTarget {
+    Default,
+    Output { key: String },
 }
 
 #[uniffi::remote(Enum)]

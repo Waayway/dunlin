@@ -6,11 +6,14 @@
 
 mod album;
 mod artist;
+mod eq_edit_target;
+mod equalizer;
 mod history_entry;
 mod home;
 mod library_page;
 mod login_status;
 mod lyrics;
+mod output;
 mod play_source;
 mod playlist;
 mod quality;
@@ -24,11 +27,14 @@ mod track;
 
 pub use album::{Album, AlbumDetail};
 pub use artist::{Artist, ArtistDetail};
+pub use eq_edit_target::EqEditTarget;
+pub use equalizer::{BandKind, EqPoint, EqPreset, EqualizerSettings};
 pub use history_entry::HistoryEntry;
 pub use home::{HomeFeed, HomeItem, Shelf};
 pub use library_page::LibraryPage;
 pub use login_status::LoginStatus;
 pub use lyrics::{Lyrics, LyricsLine};
+pub use output::{OutputInfo, OutputKind, OutputProfile};
 pub use play_source::PlaySource;
 pub use playlist::{Playlist, PlaylistDetail};
 pub use quality::Quality;
