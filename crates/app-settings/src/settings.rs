@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+
 use app_core::{
-    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, EqualizerSettings,
-    LoudnessTarget, OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
+    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, EqEditTarget,
+    EqualizerSettings, LoudnessTarget, MAX_OUTPUT_PROFILES, OutputEq, OutputInfo, OutputKey,
+    OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
 };
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
@@ -59,6 +62,13 @@ pub struct Settings {
     /// that is the order the engine applies them in: ReplayGain/leveling, then the
     /// equalizer (with its automatic headroom), then the volume slider.
     pub equalizer: EqualizerSettings,
+    /// A per-output override of `equalizer`, keyed by the output's own stable
+    /// [`OutputKey`]. An output with no entry here plays `equalizer`, same as every
+    /// install before this field existed — see [`Settings::active_equalizer`], which is
+    /// the one place that resolves the two into what actually plays. Empty out of the
+    /// box, and in practice only ever holding outputs the owner chose to split off: see
+    /// [`Settings::create_output_profile`].
+    pub output_equalizers: BTreeMap<OutputKey, OutputEq>,
     /// The volume **slider position** (`0.0..=1.0`), not a gain and not a percentage:
     /// the slider is a dB curve (`app_core::volume`), and persisting the position is
     /// what keeps the saved setting meaningful if that curve is ever retuned. 0 is mute.
@@ -125,6 +135,7 @@ impl Default for Settings {
             loudness_target: LoudnessTarget::DEFAULT,
             crossfade_secs: CrossfadeSecs::OFF,
             equalizer: EqualizerSettings::flat(),
+            output_equalizers: BTreeMap::new(),
             volume: app_core::volume::DEFAULT_POSITION,
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
@@ -158,6 +169,14 @@ impl Settings {
         // And again: the file holds a bare point list, so a hand-edited +40 dB point is
         // pulled back into range here rather than only in `EqPoint::new`.
         self.equalizer = self.equalizer.clamped();
+        // Same story for each output's own curve, plus the cap itself: a hand-edited
+        // file could hold more entries than `create_output_profile` would ever create.
+        for profile in self.output_equalizers.values_mut() {
+            profile.settings = std::mem::take(&mut profile.settings).clamped();
+        }
+        while self.output_equalizers.len() > MAX_OUTPUT_PROFILES {
+            self.evict_oldest_output_profile();
+        }
         // A NaN volume is the one field where "clamp to the safe end" is wrong: silence
         // on startup reads as "the app is broken". A hand-edited 400 % is still clamped
         // down to unity, though — nothing may amplify.
@@ -243,6 +262,92 @@ impl Settings {
     pub fn unblock_track(&mut self, id: &app_core::TrackId) {
         self.blocked_tracks.retain(|held| &held.id != id);
     }
+
+    /// The equalizer actually in force for `current_output` — that output's own profile
+    /// if it has one, else `equalizer`. What the playback layer sends to the engine.
+    pub fn active_equalizer(&self, current_output: Option<&OutputKey>) -> &EqualizerSettings {
+        app_core::active_equalizer(&self.equalizer, &self.output_equalizers, current_output)
+    }
+
+    /// What the settings page's controls should show and edit for `target`: `equalizer`
+    /// itself for [`EqEditTarget::Default`], or that output's own profile (resolved the
+    /// same way [`Settings::active_equalizer`] resolves the live output, just keyed off
+    /// the target's key instead) for [`EqEditTarget::Output`].
+    pub fn target_equalizer(&self, target: &EqEditTarget) -> &EqualizerSettings {
+        app_core::active_equalizer(
+            &self.equalizer,
+            &self.output_equalizers,
+            target.output_key(),
+        )
+    }
+
+    /// Writes an edit to whichever profile `target` names. A no-op for
+    /// [`EqEditTarget::Output`] before that output's profile exists — callers are
+    /// expected to check [`EqEditTarget::is_editable`] first (the settings page disables
+    /// the controls until then), so this only guards against a stale target outliving
+    /// the profile it pointed at (e.g. removed from another window).
+    pub fn set_target_equalizer(&mut self, target: &EqEditTarget, settings: EqualizerSettings) {
+        match target {
+            EqEditTarget::Default => self.equalizer = settings,
+            EqEditTarget::Output(key) => {
+                if let Some(profile) = self.output_equalizers.get_mut(key) {
+                    profile.settings = settings;
+                }
+            }
+        }
+    }
+
+    /// Splits `info`'s output off from the default equalizer, starting from a copy of
+    /// whatever is effective for it right now — which, since it has no profile yet, is
+    /// always `equalizer` itself. Does nothing if the output already has a profile (so
+    /// re-clicking "use a separate EQ" cannot throw away edits already made to it).
+    pub fn create_output_profile(&mut self, info: &OutputInfo) {
+        if self.output_equalizers.contains_key(&info.key) {
+            return;
+        }
+        if self.output_equalizers.len() >= MAX_OUTPUT_PROFILES {
+            self.evict_oldest_output_profile();
+        }
+        let created_order = self
+            .output_equalizers
+            .values()
+            .map(|profile| profile.created_order)
+            .max()
+            .map_or(0, |highest| highest + 1);
+        self.output_equalizers.insert(
+            info.key.clone(),
+            OutputEq {
+                label: info.label.clone(),
+                kind: info.kind,
+                settings: self.equalizer.clone(),
+                created_order,
+            },
+        );
+    }
+
+    /// Removes `key`'s own profile; the output falls back to `equalizer` from here on.
+    pub fn remove_output_profile(&mut self, key: &OutputKey) {
+        self.output_equalizers.remove(key);
+    }
+
+    /// Drops the profile with the lowest `created_order` — see [`OutputEq::created_order`]
+    /// for why that is the cap's eviction order rather than true last-use.
+    fn evict_oldest_output_profile(&mut self) {
+        let Some(oldest) = self
+            .output_equalizers
+            .iter()
+            .min_by_key(|(_, profile)| profile.created_order)
+            .map(|(key, _)| key.clone())
+        else {
+            return;
+        };
+        tracing::info!(
+            output = %oldest,
+            cap = MAX_OUTPUT_PROFILES,
+            "dropping the oldest per-output equalizer profile to stay at the cap"
+        );
+        self.output_equalizers.remove(&oldest);
+    }
 }
 
 #[cfg(test)]
@@ -304,6 +409,10 @@ mod tests {
             "a fresh install plays flat, with the equalizer bypassed"
         );
         assert!(settings.equalizer.is_flat());
+        assert!(
+            settings.output_equalizers.is_empty(),
+            "no output has its own equalizer out of the box"
+        );
         // Position 0.7 on the dB curve: -18 dB, the fresh-install volume.
         assert_eq!(settings.volume, 0.7);
         assert_eq!(app_core::volume_label(settings.volume), "-18 dB");
@@ -359,8 +468,8 @@ mod tests {
             "the settings file must not carry a playback speed:\n{text}"
         );
         assert_eq!(
-            CURRENT_VERSION, 14,
-            "the version auto_headroom (phase 13) left it on: one step, and a step is \
+            CURRENT_VERSION, 15,
+            "the version output_equalizers (phase 16) left it on: one step, and a step is \
              due again only when a field's meaning changes"
         );
     }
@@ -657,5 +766,145 @@ mod tests {
         let text = serde_json::to_string_pretty(&settings).unwrap();
         assert!(text.contains("\"id\": \"artist-dustbowl-radio\""));
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+    }
+
+    fn car() -> app_core::OutputInfo {
+        app_core::OutputInfo::new(
+            app_core::OutputKey::new("car"),
+            "My Car",
+            app_core::OutputKind::Car,
+        )
+    }
+
+    #[test]
+    fn creating_an_output_profile_copies_the_default_and_resolution_finds_it() {
+        let mut settings = Settings {
+            equalizer: EqualizerSettings::flat().with_preamp_db(-4.0),
+            ..Settings::default()
+        };
+        settings.create_output_profile(&car());
+        let key = app_core::OutputKey::new("car");
+        assert_eq!(settings.output_equalizers.len(), 1);
+        assert_eq!(
+            settings.output_equalizers[&key].settings, settings.equalizer,
+            "a fresh profile starts as a copy of what was effective before it existed"
+        );
+        assert_eq!(
+            settings.active_equalizer(Some(&key)),
+            &settings.output_equalizers[&key].settings
+        );
+        assert_eq!(settings.active_equalizer(None), &settings.equalizer);
+    }
+
+    #[test]
+    fn creating_an_already_existing_profile_does_not_overwrite_its_edits() {
+        let mut settings = Settings::default();
+        settings.create_output_profile(&car());
+        let key = app_core::OutputKey::new("car");
+        settings.set_target_equalizer(
+            &app_core::EqEditTarget::Output(key.clone()),
+            EqualizerSettings::flat().with_preamp_db(-5.0),
+        );
+        settings.create_output_profile(&car());
+        assert_eq!(settings.output_equalizers[&key].settings.preamp_db, -5.0);
+    }
+
+    #[test]
+    fn removing_a_profile_falls_back_to_the_default() {
+        let mut settings = Settings::default();
+        settings.create_output_profile(&car());
+        let key = app_core::OutputKey::new("car");
+        settings.remove_output_profile(&key);
+        assert!(settings.output_equalizers.is_empty());
+        assert_eq!(settings.active_equalizer(Some(&key)), &settings.equalizer);
+    }
+
+    #[test]
+    fn editing_the_default_target_leaves_output_profiles_alone() {
+        let mut settings = Settings::default();
+        settings.create_output_profile(&car());
+        let key = app_core::OutputKey::new("car");
+        let before = settings.output_equalizers[&key].settings.clone();
+        settings.set_target_equalizer(
+            &app_core::EqEditTarget::Default,
+            EqualizerSettings::flat().with_preamp_db(-2.0),
+        );
+        assert_eq!(settings.equalizer.preamp_db, -2.0);
+        assert_eq!(settings.output_equalizers[&key].settings, before);
+    }
+
+    #[test]
+    fn editing_an_output_without_a_profile_is_a_no_op() {
+        let mut settings = Settings::default();
+        let key = app_core::OutputKey::new("never-created");
+        settings.set_target_equalizer(
+            &app_core::EqEditTarget::Output(key),
+            EqualizerSettings::flat().with_preamp_db(-2.0),
+        );
+        assert!(settings.output_equalizers.is_empty());
+        assert_eq!(settings.equalizer, EqualizerSettings::flat());
+    }
+
+    #[test]
+    fn the_map_is_capped_and_evicts_the_oldest_profile_first() {
+        let mut settings = Settings::default();
+        for i in 0..app_core::MAX_OUTPUT_PROFILES {
+            settings.create_output_profile(&app_core::OutputInfo::new(
+                app_core::OutputKey::new(format!("output-{i}")),
+                format!("Output {i}"),
+                app_core::OutputKind::Usb,
+            ));
+        }
+        assert_eq!(
+            settings.output_equalizers.len(),
+            app_core::MAX_OUTPUT_PROFILES
+        );
+        settings.create_output_profile(&car());
+        assert_eq!(
+            settings.output_equalizers.len(),
+            app_core::MAX_OUTPUT_PROFILES
+        );
+        assert!(
+            !settings
+                .output_equalizers
+                .contains_key(&app_core::OutputKey::new("output-0")),
+            "the first-created profile should have been evicted"
+        );
+        assert!(
+            settings
+                .output_equalizers
+                .contains_key(&app_core::OutputKey::new("car"))
+        );
+    }
+
+    #[test]
+    fn sanitizing_clamps_every_output_profiles_curve_and_the_cap_itself() {
+        let mut map = std::collections::BTreeMap::new();
+        for i in 0..40u64 {
+            map.insert(
+                app_core::OutputKey::new(format!("o{i}")),
+                app_core::OutputEq {
+                    label: "x".to_string(),
+                    kind: app_core::OutputKind::Usb,
+                    settings: app_core::EqualizerSettings {
+                        preamp_db: 999.0,
+                        ..app_core::EqualizerSettings::flat()
+                    },
+                    created_order: i,
+                },
+            );
+        }
+        let settings = Settings {
+            output_equalizers: map,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(
+            settings.output_equalizers.len(),
+            app_core::MAX_OUTPUT_PROFILES
+        );
+        for profile in settings.output_equalizers.values() {
+            assert_eq!(profile.settings.preamp_db, app_core::PREAMP_MAX_DB);
+        }
     }
 }

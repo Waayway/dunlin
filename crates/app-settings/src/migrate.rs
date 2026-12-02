@@ -81,7 +81,15 @@ use crate::settings::Settings;
 ///   file ever asked for — it is the fix for the very complaint that prompted this
 ///   version ("it gets quieter when i push eq up"). Hence no `upgrade_13_to_14`, only
 ///   the version bump.
-pub const CURRENT_VERSION: u32 = 14;
+/// - **15** — today: `output_equalizers` exists — a per-output equalizer profile,
+///   keyed by [`app_core::OutputKey`] ([`app_core::OutputEq`]), so the car and the
+///   headphones no longer have to share one curve. Additive and empty by default: an
+///   older file (which has never named an output at all) gets the empty map from
+///   `#[serde(default)]`, and every output keeps playing `equalizer` exactly as it did —
+///   there is nothing to migrate `equalizer` *into* a per-output slot, since no earlier
+///   version distinguished one output from another. Hence no `upgrade_14_to_15`, only
+///   the version bump.
+pub const CURRENT_VERSION: u32 = 15;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -896,6 +904,37 @@ mod tests {
         assert_eq!(settings.quality, QualityPreference::Low);
         // Rewritten at the version this build understands, so the next save is readable.
         assert_eq!(settings.version, CURRENT_VERSION);
+    }
+
+    /// v15 added `output_equalizers`. Every older file — including a real v14 one, with
+    /// a custom equalizer and a device chosen, written before per-output profiles
+    /// existed at all — has to land on an empty map: `equalizer` plays for every output
+    /// exactly as it did, and nothing about which output was in use was ever recorded to
+    /// build a profile from.
+    #[test]
+    fn a_real_v14_file_loads_with_no_output_profiles_and_keeps_everything_else() {
+        let settings = parse(
+            r#"{
+                "version": 14,
+                "quality": "lossless",
+                "output_device": "Topping E30",
+                "equalizer": {
+                    "preset": "custom",
+                    "custom": {"points": [
+                        {"kind": "peak", "frequency_hz": 1000.0, "gain_db": 4.0, "q": 1.41, "enabled": true}
+                    ]},
+                    "preamp_db": -2.0,
+                    "auto_headroom": true
+                }
+            }"#,
+        )
+        .expect("a v14 file is old, not corrupt");
+        assert_eq!(settings.version, CURRENT_VERSION);
+        assert!(settings.output_equalizers.is_empty());
+        assert_eq!(settings.output_device, Some("Topping E30".to_string()));
+        assert_eq!(settings.equalizer.preamp_db, -2.0);
+        assert!(settings.equalizer.auto_headroom);
+        assert_eq!(settings.equalizer.points().points[0].gain_db, 4.0);
     }
 
     #[test]
