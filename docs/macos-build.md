@@ -99,7 +99,7 @@ every line.
 | 4 | Full screen | Ctrl+⌘F, and the green button, both work. (F11 is the Linux/Windows key and is *not* expected to work here) |
 | 5 | Shortcuts | ⌘K opens the palette, ⌘F search, Space play/pause, ← / → seek, ⌘V pastes into the login and token fields |
 | 6 | Login persists | sign in, **quit the app completely**, relaunch: still signed in. This is the keychain test and the one most likely to be broken |
-| 7 | Now Playing / media keys | **expected to do nothing.** macOS media controls are not implemented (see below). Say whether the F7/F8/F9 keys do something unexpected instead |
+| 7 | Media keys & Now Playing | see the [media-controls checklist](#7-media-controls-checklist) below |
 | 8 | Sleep prevention | start playing, leave it; the display must not sleep. Check with `pmset -g assertions` — there should be a `PreventUserIdleDisplaySleep` assertion named "Dunlin is playing audio", and it must disappear within a second of pausing |
 | 9 | Audio device switching | Settings → output device: switching between the built-in speakers and another device while playing |
 | 10 | Bluetooth headphones | connect while playing; then disconnect mid-track and say what happens (silence, a crash, a resume on speakers) |
@@ -107,18 +107,55 @@ every line.
 | 12 | Scrobbling | ListenBrainz / Last.fm are plain HTTPS and have no OS-specific part; a quick check is still worth it |
 | 13 | Dock icon | the shorebird, not a generic blank page |
 
+### 7. Media-controls checklist
+
+macOS media controls (phase 12) go through `souvlaki` 0.9.3's wrapper around
+`MPRemoteCommandCenter`/`MPNowPlayingInfoCenter`, owned on gpui's main thread by
+`crates/dunlin/src/os_media`. **This has never run on a Mac** — it was written and unit-
+tested (with a fake, no OS backend) entirely on this Linux host. The whole point of this
+checklist is to find out what actually happens.
+
+First, the log line at startup (`RUST_LOG=info` or louder) says which way it went:
+
+```
+INFO dunlin::os_media::runtime: OS media controls registered
+```
+
+or, if registration failed for some reason this host could not reproduce:
+
+```
+WARN dunlin::os_media::runtime: OS media controls failed to register err=...
+```
+
+A failure here must never crash the app or block it from opening — if it does, that is
+itself a bug worth reporting. Either way, Settings → Integrations shows the same thing in
+the MPRIS row: *Active: media keys, headset buttons and Control Center can control
+Dunlin*, or the failure reason in place of that text.
+
+| # | Press / do | Expect |
+| --- | --- | --- |
+| 7a | Play something, then open Control Center (or ⌥-click the menu bar's Now Playing icon) | Dunlin's name, the track title, artist and cover art; a scrubber at the right position |
+| 7b | F7 / F8 / F9 (or Fn+F7/F8/F9, depending on keyboard settings) | previous / play-pause / next, matching the in-app transport buttons exactly — previous restarts the current track instead of going back if you are more than 3 seconds into it, same as clicking the in-app button does |
+| 7c | A Bluetooth headset or AirPods' play/pause/next/previous controls | the same as the F-keys above |
+| 7d | Drag Control Center's scrubber to a new position | playback jumps there immediately, same as dragging the in-app seek bar |
+| 7e | Pause from Control Center, then lock the screen | the lock screen shows the same Now Playing info and still responds to its own media keys |
+| 7f | Let the queue play out to the end | the Now Playing widget and Control Center's media controls disappear (nothing left to control) rather than freezing on the last track |
+| 7g | Quit the app while something is playing | the Now Playing widget disappears; no crash on the way out |
+
 ## Known gaps on macOS, stated up front
 
-- **No OS media controls.** No Now Playing widget in Control Centre, no media-key
-  handling, no lock-screen artwork. On Linux MPRIS covers all of that over D-Bus; macOS
-  needs `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`, which must be driven from
-  the main thread that owns the app's run loop. gpui owns that thread and exposes no hook
-  to run code on it from an integration thread, so the only honest options were "a design
-  that cannot be tested from here" or "a no-op that says so". The app reports it: Settings
-  → Integrations shows the media-controls row as *not available on this platform*.
-  The follow-up is written up in the phase 10 report — in short: own a `MediaControls` on
-  gpui's main thread from `crates/dunlin`, feed it from `cx.foreground_executor()`, and
-  re-evaluate `souvlaki` once its 1.0 rewrite is published.
+- **No Windows-style media controls here either, but for Windows.** macOS media controls
+  shipped in phase 12 (see the checklist above); `SystemMediaTransportControls` for
+  Windows did not, deliberately, so as not to block the macOS work on an equally
+  untestable second platform. `souvlaki`'s Windows backend exists and would reuse the
+  same `OsMediaControls` trait; the follow-up is getting an `HWND` from gpui's `Window`
+  via `raw_window_handle::HasWindowHandle` and wiring up `docs/windows-build.md`'s own
+  checklist the same way this one was.
+- **Cover art depends on the cache.** `souvlaki` loads art from a URL on a background
+  queue; Dunlin passes the same `file://` URL (or TIDAL's own resource URL if nothing is
+  cached yet) that MPRIS already uses on Linux, through the existing image cache — no new
+  download path. A track whose cover has never loaded in the app may show up without
+  artwork in Control Center for a moment.
 - **The icon is not a TIDAL mark and never will be**, by design. Dunlin is an unofficial
   client.
 - **The app is unsigned and unnotarised.** See above.
