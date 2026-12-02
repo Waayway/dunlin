@@ -6,7 +6,9 @@ use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, Window, div, 
 use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::components::track_list;
-use crate::loadable::Loadable;
+use crate::favorite_action::tolerate;
+use crate::favorite_message::favorite_load_failure_toast;
+use crate::loadable::{Loadable, run_through_background};
 use crate::theme::Theme;
 
 /// The signed-in user's favorites across every kind, loaded together so the page has
@@ -56,22 +58,43 @@ impl AppShell {
         if matches!(self.collection, Loadable::NotRequested) {
             self.collection = Loadable::Loading;
             let library = self.services.library.clone();
-            self.load(
-                cx,
-                async move {
+            let runtime = self.services.background.clone();
+            // Tracks are the one list this page cannot do without (an empty page is
+            // more honest than a page that silently hid every tab); albums, artists
+            // and playlists are best effort, same split as `favorite_action::tolerate`
+            // uses for the heart cache — one of those three being refused must not
+            // blank the other tabs that did load.
+            cx.spawn(async move |this, cx| {
+                let result = run_through_background(runtime, async move {
                     let favorite_tracks = library.favorite_tracks().await?;
-                    let favorite_albums = library.favorite_albums().await?;
-                    let favorite_artists = library.favorite_artists().await?;
-                    let playlists = library.playlists().await?;
-                    Ok(CollectionData {
-                        favorite_tracks,
-                        favorite_albums,
-                        favorite_artists,
-                        playlists,
-                    })
-                },
-                |shell, loaded| shell.collection = loaded,
-            );
+                    let mut skipped = Vec::new();
+                    let favorite_albums =
+                        tolerate("albums", library.favorite_albums().await, &mut skipped);
+                    let favorite_artists =
+                        tolerate("artists", library.favorite_artists().await, &mut skipped);
+                    let playlists = tolerate("playlists", library.playlists().await, &mut skipped);
+                    Ok((
+                        CollectionData {
+                            favorite_tracks,
+                            favorite_albums,
+                            favorite_artists,
+                            playlists,
+                        },
+                        skipped,
+                    ))
+                })
+                .await;
+                let _ = this.update(cx, |shell, cx| {
+                    if let Ok((_, skipped)) = &result
+                        && let Some(first) = skipped.first()
+                    {
+                        shell.show_error_toast(favorite_load_failure_toast(first), cx);
+                    }
+                    shell.collection = Loadable::from_result(result.map(|(data, _)| data));
+                    cx.notify();
+                });
+            })
+            .detach();
         }
 
         let tabs = self.collection_tabs(theme, cx);

@@ -25,7 +25,11 @@ fn retry_delay(attempt: u32) -> Option<Duration> {
 
 /// One of the best-effort favourite lists: its items, or nothing plus a logged, user-readable
 /// note (`"artists: <reason>"`) in `skipped` when TIDAL refused it.
-fn tolerate<T>(what: &str, result: Result<Vec<T>, CoreError>, skipped: &mut Vec<String>) -> Vec<T> {
+pub(crate) fn tolerate<T>(
+    what: &str,
+    result: Result<Vec<T>, CoreError>,
+    skipped: &mut Vec<String>,
+) -> Vec<T> {
     match result {
         Ok(items) => items,
         Err(err) => {
