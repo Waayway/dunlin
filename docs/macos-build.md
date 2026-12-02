@@ -115,10 +115,11 @@ macOS media controls (phase 12) go through `souvlaki` 0.9.3's wrapper around
 tested (with a fake, no OS backend) entirely on this Linux host. The whole point of this
 checklist is to find out what actually happens.
 
-First, the log line at startup (`RUST_LOG=info` or louder) says which way it went:
+First, the log line at startup (`RUST_LOG=info` or louder) says which way it went, now with
+enough detail to act on without a second round trip:
 
 ```
-INFO dunlin::os_media::runtime: OS media controls registered
+INFO dunlin::os_media::runtime: OS media controls registered backend="souvlaki 0.9.3" thread=ThreadId(1) run_as="a .app bundle"
 ```
 
 or, if registration failed for some reason this host could not reproduce:
@@ -127,10 +128,31 @@ or, if registration failed for some reason this host could not reproduce:
 WARN dunlin::os_media::runtime: OS media controls failed to register err=...
 ```
 
+`run_as` says whether this process is a `.app` bundle or an unbundled `cargo run`/`cargo
+build` binary — see "Bundled vs. unbundled" below, since that distinction is one of the
+suspects if registration itself succeeds but the keys still do nothing.
+
 A failure here must never crash the app or block it from opening — if it does, that is
 itself a bug worth reporting. Either way, Settings → Integrations shows the same thing in
 the MPRIS row: *Active: media keys, headset buttons and Control Center can control
-Dunlin*, or the failure reason in place of that text.
+Dunlin*, or the failure reason in place of that text. Once at least one event has reached
+the app, the row also grows a second line: *last OS media key received: Toggle, 3 s ago*
+— if that line never appears no matter what you press, the OS is not routing keys to this
+process at all (see "Bundled vs. unbundled" and "Who else might be grabbing the keys").
+
+At `RUST_LOG=info`, every media key, headset button or Control Center command the app
+receives logs one line with what it was routed to:
+
+```
+INFO dunlin::os_media::runtime: OS media event received, routed to event=Toggle command=PlayPause
+```
+
+If pressing a key never produces this line, the OS never gave the key to this process —
+skip straight to "Who else might be grabbing the keys" rather than looking at `dunlin`'s
+own code, which never ran. At `RUST_LOG=debug`, every Now Playing metadata and playback
+publish also logs (`RUST_LOG=info` only logs the *first* one of each, so Settings →
+Integrations and the log agree on "it published something" without debug-level spam while
+playing normally).
 
 | # | Press / do | Expect |
 | --- | --- | --- |
@@ -141,6 +163,97 @@ Dunlin*, or the failure reason in place of that text.
 | 7e | Pause from Control Center, then lock the screen | the lock screen shows the same Now Playing info and still responds to its own media keys |
 | 7f | Let the queue play out to the end | the Now Playing widget and Control Center's media controls disappear (nothing left to control) rather than freezing on the last track |
 | 7g | Quit the app while something is playing | the Now Playing widget disappears; no crash on the way out |
+
+### 8. The media keys probe
+
+If the checklist above fails anywhere from 7b, `crates/dunlin/examples/media_keys_probe.rs`
+isolates the question to one of three things, without any of `dunlin`'s own `Player`,
+settings or UI code running at all:
+
+```sh
+cargo run --example media_keys_probe -p dunlin
+```
+
+It registers the same `souvlaki` wrapper the real app uses, from the same kind of gpui run
+loop (no window), publishes one fake Now Playing item ("Dunlin probe", Playing, 0:10 of
+3:00 — no real audio anywhere), and prints every event it receives with a timestamp. Press
+F7/F8/F9 or a headset's buttons, then read the outcome:
+
+| What happened | Means |
+| --- | --- |
+| Nothing prints, and Control Center/the menu bar's Now Playing icon shows nothing for "Dunlin probe" | **Registration problem.** `souvlaki`/`MPRemoteCommandCenter` never accepted the registration, or the probe never ran this far — check its own startup lines first. |
+| Control Center shows "Dunlin probe", but pressing the keys prints nothing here | **Routing problem.** The OS accepted the registration but is not giving this process the keys — see "Who else might be grabbing the keys" below. This is the case that most needs a Mac to diagnose further, and the one `scripts/package-macos.sh`'s bundle/Info.plist work (below) and the unbundled-binary theory both aim at. |
+| The keys DO print here | `souvlaki` and macOS both work end to end. The real app's own wiring in `crates/dunlin/src/os_media` — not `souvlaki`, not macOS — is what to look at next, and the richer logging above is where to look. |
+
+Run it both ways — `cargo run --example media_keys_probe -p dunlin` (unbundled) and copied
+into a `.app` shell by hand, or just note whether `run_as` differs — to tell whether the
+bundled/unbundled distinction below actually matters in practice, since this host cannot
+tell either way.
+
+### 9. Bundled vs. unbundled, and who else might be grabbing the keys
+
+Two macOS facts established from reading `souvlaki`'s source and Apple's own docs (listed
+here because reasoning about them, not running them, is all this host can do):
+
+- **`LSUIElement` is not set** in the Info.plist `scripts/package-macos.sh` writes (checked
+  directly: the key is simply absent). An absent `LSUIElement` defaults to `false`, i.e.
+  `NSApplicationActivationPolicyRegular` — a normal foreground app with a Dock icon and a
+  menu bar, not an accessory/background one. This is the right setting for media keys:
+  Apple's `MPRemoteCommandCenter`/`MPNowPlayingInfoCenter` do not require foreground
+  activation policy, but there is no reason for Dunlin to be an accessory app either, and
+  ruling this out first is free. Nothing to fix here; recorded so a future change to the
+  Info.plist does not reintroduce it by accident.
+- **Bundle identity is what distinguishes `cargo run`/`cargo build` from
+  `scripts/package-macos.sh`'s output**, not anything about audio. A `.app` bundle has an
+  `Info.plist` with `CFBundleIdentifier` (`app_ui::brand::BUNDLE_ID`, written by the
+  package script and set at runtime via `cx.set_app_identity` in `main.rs`); a plain
+  `cargo run` binary has no `Info.plist` and no bundle identifier at all. The new `run_as`
+  field in the registration log line (above) says which one a given run was, precisely so
+  this does not have to be guessed after the fact.
+
+One fact this host could **not** establish, because it needs a Mac and is widely reported
+rather than independently confirmed here: whether `MPRemoteCommandCenter` actually routes
+hardware media keys to an **unbundled** binary at all, versus accepting the registration
+calls without error but never delivering events to a process with no bundle identity. If
+the probe above registers cleanly (shows up in Control Center) but never receives a key
+press while run with `cargo run` (unbundled), and *does* receive them once copied into a
+`.app` and run from there, that is the distinction, proven rather than assumed. Build a
+bundle to test this with:
+
+```sh
+./scripts/package-macos.sh
+```
+
+Two equivalent one-line ways to run the result — both execute the identical signed binary
+with the identical `Info.plist`, so they should behave the same for media keys; the point
+of listing both is to try the one closer to how you'd normally launch it too:
+
+```sh
+open target/macos/Dunlin.app                                  # like double-clicking it in Finder
+./target/macos/Dunlin.app/Contents/MacOS/dunlin                # the same binary, direct exec
+```
+
+It is **not known from here** whether the Now Playing association additionally needs real
+audio actually playing through this process (as opposed to a merely-claimed `Playing`
+state with silence, which is what both the probe and a freshly-opened, nothing-queued
+Dunlin would be). The probe's fake Now Playing item has no audio behind it at all, which is
+exactly what makes it a test of this: if its keys work, real audio is not required; if they
+do not, that is now a real candidate rather than a guess, and worth re-testing with Dunlin
+actually playing a track (checklist item 7a) before concluding anything.
+
+**Who else might be grabbing the keys.** macOS gives hardware media keys to whichever app
+most recently told `MPNowPlayingInfoCenter` it is `Playing` — if Music, a Safari/Chrome tab,
+Spotify or anything else currently holds that slot, Dunlin's own keys will not arrive even
+with a perfectly correct registration. To tell:
+
+1. Open Control Center (or ⌥-click the menu bar's Now Playing icon) *before* pressing any
+   key, and read whose name and artwork are shown. If it is not Dunlin (or "Dunlin probe"),
+   that app currently owns the slot.
+2. Pause or quit that app, then either press Play in Dunlin (checklist 7a) or re-run the
+   probe — `MPNowPlayingInfoCenter`'s most-recent-`Playing` rule means a fresh `Playing`
+   publish should reclaim the slot immediately.
+3. If the slot now shows Dunlin and the keys still do nothing, the problem is not another
+   app; it is one of the two rows above.
 
 ## Known gaps on macOS, stated up front
 
@@ -168,6 +281,11 @@ Dunlin*, or the failure reason in place of that text.
 3. For anything that looks wrong on screen: a screenshot.
 4. For a crash: the macOS crash report from Console.app → Crash Reports, or the terminal
    output of `RUST_LOG=warn ./target/macos/Dunlin.app/Contents/MacOS/dunlin`.
+5. If item 7 (media keys) fails anywhere: the `RUST_LOG=info` startup and event lines (see
+   "Media-controls checklist" above), the `cargo run --example media_keys_probe -p dunlin`
+   output with which keys you pressed, and whether you tried it bundled vs. unbundled (see
+   "Bundled vs. unbundled" above) — that combination is enough to place the failure in one
+   of registration, routing or `dunlin`'s own wiring without another round trip.
 
 Please do not paste anything from `RUST_LOG=trace` without reading it first — the HTTP
 layer logs URLs, and a TIDAL URL can carry a session token.
