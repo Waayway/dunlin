@@ -14,6 +14,7 @@ mod duration;
 mod eq_bands;
 mod eq_point;
 mod eq_preset;
+mod eq_profiles;
 mod eq_response;
 mod equalizer_settings;
 mod error;
@@ -39,6 +40,10 @@ mod lyric_line;
 mod lyrics;
 mod lyrics_provider;
 mod memory_secret_store;
+mod output_eq;
+mod output_info;
+mod output_key;
+mod output_kind;
 mod output_rate_policy;
 mod parametric_eq;
 mod play;
@@ -85,6 +90,7 @@ pub use duration::TrackDuration;
 pub use eq_bands::{EQ_BAND_CENTRES_HZ, EQ_BAND_COUNT, EQ_BAND_Q, eq_band_label};
 pub use eq_point::{BandKind, EqPoint};
 pub use eq_preset::EqPreset;
+pub use eq_profiles::{EqEditTarget, MAX_OUTPUT_PROFILES, active_equalizer};
 pub use eq_response::{
     GRAPH_POINTS, GRAPH_SAMPLE_RATE, auto_preamp_db, log_spaced_hz, peak_boost_db, point_handle_db,
     response_db,
@@ -113,6 +119,10 @@ pub use lyric_line::LyricLine;
 pub use lyrics::Lyrics;
 pub use lyrics_provider::LyricsProvider;
 pub use memory_secret_store::MemorySecretStore;
+pub use output_eq::OutputEq;
+pub use output_info::OutputInfo;
+pub use output_key::OutputKey;
+pub use output_kind::OutputKind;
 pub use output_rate_policy::OutputRatePolicy;
 pub use parametric_eq::ParametricEq;
 pub use play::{Play, RecordedPlay};
