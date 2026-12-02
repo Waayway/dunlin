@@ -528,6 +528,7 @@ mod tests {
             repeat: RepeatMode::Off,
             context: PlayContext::None,
             context_title: None,
+            current_output: None,
         }
     }
 

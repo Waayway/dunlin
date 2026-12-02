@@ -42,7 +42,7 @@ impl AppShell {
         self.settings_error = self
             .services
             .player_settings
-            .set_equalizer(settings.equalizer.clone())
+            .set_equalizer_profiles(settings.equalizer.clone(), settings.output_equalizers.clone())
             .err()
             .map(|err| err.to_string());
         self.persist_settings_soon(cx);
@@ -63,7 +63,10 @@ impl AppShell {
             player.set_output_rate_policy(settings.output_rate_policy),
             player.set_replay_gain(settings.replay_gain, settings.effective_pre_amp_db()),
             player.set_loudness_leveling(settings.loudness_leveling, settings.loudness_target),
-            player.set_equalizer(settings.equalizer.clone()),
+            player.set_equalizer_profiles(
+                settings.equalizer.clone(),
+                settings.output_equalizers.clone(),
+            ),
             player.set_crossfade(settings.crossfade_secs),
             self.services
                 .images

@@ -1,7 +1,14 @@
+use app_core::EqEditTarget;
+
 /// What the Equalizer section's graph is in the middle of: session-only, never
 /// persisted — what is persisted is the curve itself.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct EqEditorState {
+    /// Which profile the graph and the rest of the controls read and write —
+    /// `app_core::EqEditTarget::Default` or a particular output's own. Set at startup
+    /// from `EqEditTarget::initial` and from then on only by the Editing selector and
+    /// the "use a separate/default EQ" toggle (`equalizer_action.rs`).
+    pub(crate) edit_target: EqEditTarget,
     /// The point the detail panel below the graph shows, and that the keyboard and the
     /// Remove button act on. Clamped back into range by the settings page itself
     /// whenever the point count changes under it.
@@ -18,6 +25,15 @@ pub(crate) struct EqEditorState {
 }
 
 impl EqEditorState {
+    pub(crate) fn new(edit_target: EqEditTarget) -> Self {
+        Self {
+            edit_target,
+            selected: 0,
+            drag: None,
+            hover_grabbable: false,
+        }
+    }
+
     /// Keeps the selection inside `0..point_count`, for after a point was added or
     /// removed out from under it. A selection past the end lands on the last point
     /// rather than on 0, so removing the point after the selected one does not jump the
@@ -28,6 +44,12 @@ impl EqEditorState {
         } else if self.selected >= point_count {
             self.selected = point_count - 1;
         }
+    }
+}
+
+impl Default for EqEditorState {
+    fn default() -> Self {
+        Self::new(EqEditTarget::Default)
     }
 }
 

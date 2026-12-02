@@ -1,4 +1,4 @@
-use app_core::{EqPoint, EqPreset, EqualizerSettings, auto_preamp_db};
+use app_core::{EqEditTarget, EqPoint, EqPreset, EqualizerSettings, OutputKey, auto_preamp_db};
 use gpui::Context;
 
 use crate::app::AppShell;
@@ -44,10 +44,12 @@ pub(crate) fn step_q(q: f32, up: bool, big: bool) -> f32 {
 }
 
 impl AppShell {
-    /// The equalizer settings in force right now — read fresh from the hub rather than
-    /// cached, the same way every other settings-page control reads its own slice.
+    /// The equalizer settings in force for whichever profile is being edited — read
+    /// fresh from the hub rather than cached, the same way every other settings-page
+    /// control reads its own slice.
     pub(crate) fn eq_settings(&self) -> EqualizerSettings {
-        self.settings.current().equalizer
+        let settings = self.settings.current();
+        settings.target_equalizer(&self.eq_editor.edit_target).clone()
     }
 
     pub(crate) fn select_eq_point(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -55,30 +57,49 @@ impl AppShell {
         cx.notify();
     }
 
-    /// Replaces point `index` of the custom curve (switching to Custom if a named
-    /// preset was showing) and keeps it selected.
+    /// Switches which profile the graph and the rest of the controls edit.
+    pub(crate) fn set_eq_edit_target(&mut self, target: EqEditTarget, cx: &mut Context<Self>) {
+        self.eq_editor.edit_target = target;
+        self.eq_editor.selected = 0;
+        cx.notify();
+    }
+
+    /// "Use a separate EQ for \<output\>": creates that output's own profile (a copy of
+    /// whatever is effective for it right now) and switches the edit target to it.
+    /// Does nothing if the current output is not known.
+    pub(crate) fn use_separate_eq_for_current_output(&mut self, cx: &mut Context<Self>) {
+        let Some(info) = self.services.player.state().current_output else {
+            return;
+        };
+        let key = info.key.clone();
+        self.edit_settings(|settings| settings.create_output_profile(&info), cx);
+        self.set_eq_edit_target(EqEditTarget::Output(key), cx);
+    }
+
+    /// "Use the default EQ for \<output\>": removes that output's own profile outright
+    /// (no confirmation — the same one-click removal the block lists and the keyboard
+    /// page's overrides already use). Falls back to editing Default if the profile
+    /// removed was the one on screen.
+    pub(crate) fn use_default_eq_for_output(&mut self, key: OutputKey, cx: &mut Context<Self>) {
+        let editing_it = self.eq_editor.edit_target == EqEditTarget::Output(key.clone());
+        self.edit_settings(|settings| settings.remove_output_profile(&key), cx);
+        if editing_it {
+            self.set_eq_edit_target(EqEditTarget::Default, cx);
+        }
+    }
+
+    /// Replaces point `index` of the edit target's custom curve (switching to Custom if
+    /// a named preset was showing) and keeps it selected.
     pub(crate) fn update_eq_point(&mut self, index: usize, point: EqPoint, cx: &mut Context<Self>) {
-        self.edit_equalizer(
-            |settings| {
-                settings.equalizer =
-                    std::mem::take(&mut settings.equalizer).with_point_updated(index, point);
-            },
-            cx,
-        );
+        self.edit_eq_target(cx, |equalizer| equalizer.with_point_updated(index, point));
         self.eq_editor.selected = index;
         cx.notify();
     }
 
-    /// Adds `point` to the custom curve and selects it.
+    /// Adds `point` to the edit target's custom curve and selects it.
     pub(crate) fn add_eq_point(&mut self, point: EqPoint, cx: &mut Context<Self>) {
         let before = self.eq_settings().points().points.len();
-        self.edit_equalizer(
-            |settings| {
-                settings.equalizer =
-                    std::mem::take(&mut settings.equalizer).with_point_added(point);
-            },
-            cx,
-        );
+        self.edit_eq_target(cx, |equalizer| equalizer.with_point_added(point));
         let after = self.eq_settings().points().points.len();
         if after > before {
             self.eq_editor.selected = after - 1;
@@ -86,42 +107,25 @@ impl AppShell {
         cx.notify();
     }
 
-    /// Removes point `index` from the custom curve. Does nothing if it is the last
-    /// point left — [`app_core::ParametricEq::with_point_removed`]'s own floor.
+    /// Removes point `index` from the edit target's custom curve. Does nothing if it is
+    /// the last point left — [`app_core::ParametricEq::with_point_removed`]'s own floor.
     pub(crate) fn remove_eq_point(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.edit_equalizer(
-            |settings| {
-                settings.equalizer =
-                    std::mem::take(&mut settings.equalizer).with_point_removed(index);
-            },
-            cx,
-        );
+        self.edit_eq_target(cx, |equalizer| equalizer.with_point_removed(index));
         let count = self.eq_settings().points().points.len();
         self.eq_editor.clamp_selection(count);
         cx.notify();
     }
 
     pub(crate) fn set_eq_preset(&mut self, preset: EqPreset, cx: &mut Context<Self>) {
-        self.edit_equalizer(
-            |settings| settings.equalizer = settings.equalizer.clone().with_preset(preset),
-            cx,
-        );
+        self.edit_eq_target(cx, |equalizer| equalizer.with_preset(preset));
     }
 
     pub(crate) fn set_eq_preamp_db(&mut self, preamp_db: f32, cx: &mut Context<Self>) {
-        self.edit_equalizer(
-            |settings| settings.equalizer = settings.equalizer.clone().with_preamp_db(preamp_db),
-            cx,
-        );
+        self.edit_eq_target(cx, |equalizer| equalizer.with_preamp_db(preamp_db));
     }
 
     pub(crate) fn set_eq_auto_headroom(&mut self, auto_headroom: bool, cx: &mut Context<Self>) {
-        self.edit_equalizer(
-            |settings| {
-                settings.equalizer = settings.equalizer.clone().with_auto_headroom(auto_headroom)
-            },
-            cx,
-        );
+        self.edit_eq_target(cx, |equalizer| equalizer.with_auto_headroom(auto_headroom));
     }
 
     /// The one-click fix for the clip warning: pulls the pre-amp down by exactly the
@@ -133,14 +137,32 @@ impl AppShell {
 
     /// The Equalizer section's "Reset": back to Flat with an empty custom curve and no
     /// pre-amp, distinct from clicking the Flat preset pill (which keeps the drawn
-    /// curve underneath for an A/B comparison).
+    /// curve underneath for an A/B comparison). Resets whichever profile is the edit
+    /// target, not necessarily Default.
     pub(crate) fn reset_equalizer(&mut self, cx: &mut Context<Self>) {
-        self.edit_equalizer(
-            |settings| settings.equalizer = EqualizerSettings::flat(),
-            cx,
-        );
+        self.edit_eq_target(cx, |_| EqualizerSettings::flat());
         self.eq_editor.selected = 0;
         cx.notify();
+    }
+
+    /// Reads the edit target's current curve, lets `f` compute the next one, and writes
+    /// it back to whichever profile the target names — `Settings::equalizer` for
+    /// `EqEditTarget::Default`, or that output's own profile for `EqEditTarget::Output`.
+    /// The shared plumbing every mutator above goes through, so none of them has to know
+    /// which of the two that is.
+    fn edit_eq_target(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(EqualizerSettings) -> EqualizerSettings,
+    ) {
+        let target = self.eq_editor.edit_target.clone();
+        self.edit_equalizer(
+            move |settings| {
+                let next = f(settings.target_equalizer(&target).clone());
+                settings.set_target_equalizer(&target, next);
+            },
+            cx,
+        );
     }
 }
 

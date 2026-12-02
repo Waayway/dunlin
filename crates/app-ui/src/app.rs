@@ -208,6 +208,16 @@ impl AppShell {
         let reports = services.integrations.reports();
         settings_watch::spawn(&settings, cx);
         queue_persist::spawn(&services, &settings, cx);
+        // The Equalizer section opens on whichever profile is actually in force for the
+        // output in use right now, so the knobs shown match what is playing.
+        let current_output_key = services.player.state().current_output.map(|info| info.key);
+        let has_profile = current_output_key
+            .as_ref()
+            .is_some_and(|key| settings.current().output_equalizers.contains_key(key));
+        let eq_editor = crate::eq_editor_state::EqEditorState::new(app_core::EqEditTarget::initial(
+            current_output_key.as_ref(),
+            has_profile,
+        ));
         let mut shell = Self {
             root_focus: cx.focus_handle(),
             nav: NavHistory::default(),
@@ -268,7 +278,7 @@ impl AppShell {
             palette: None,
             palette_recent: Vec::new(),
             keyboard: KeyboardEditor::default(),
-            eq_editor: crate::eq_editor_state::EqEditorState::default(),
+            eq_editor,
             eq_graph_focus: cx.focus_handle(),
             eq_frequency_focus: cx.focus_handle(),
             eq_gain_focus: cx.focus_handle(),
