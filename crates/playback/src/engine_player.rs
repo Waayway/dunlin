@@ -481,6 +481,7 @@ impl PlayerSettings for EnginePlayer {
         self.send(Command::SetEqualizer {
             curve: to_engine_curve(&equalizer),
             preamp_db: equalizer.preamp_db,
+            auto_headroom: equalizer.auto_headroom,
         })
     }
 

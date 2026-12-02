@@ -46,7 +46,7 @@ fn rms(samples: &[f32]) -> f64 {
 fn stage_gain_db(curve: &EqCurve, frequency: f32) -> f64 {
     let input = sine(frequency, 0.5, 1.0);
     let mut output = input.clone();
-    Equalizer::new(curve, RATE, 1, 0.0).process(&mut output);
+    Equalizer::new(curve, RATE, 1, 0.0, true).process(&mut output);
     let settled = RATE as usize / 10;
     20.0 * (rms(&output[settled..]) / rms(&input[settled..])).log10()
 }
@@ -55,7 +55,7 @@ fn stage_gain_db(curve: &EqCurve, frequency: f32) -> f64 {
 fn a_flat_equalizer_is_bit_identical_to_bypass() {
     let flat = curve([0.0; 10]);
     assert!(flat.is_flat(), "a curve of zeros has nothing to apply");
-    let mut stage = Equalizer::new(&flat, RATE, 2, 0.0);
+    let mut stage = Equalizer::new(&flat, RATE, 2, 0.0, true);
 
     // Something with every exponent in it, so "bit-identical" is a real claim and not a
     // statement about a handful of round numbers.
@@ -86,7 +86,7 @@ fn a_six_db_band_measures_six_db_at_its_centre() {
         let mut gains = [0.0; 10];
         gains[index] = 6.0;
         let curve = curve(gains);
-        let headroom = Equalizer::new(&curve, RATE, 1, 0.0).headroom_db();
+        let headroom = Equalizer::new(&curve, RATE, 1, 0.0, true).headroom_db();
         let at_centre = stage_gain_db(&curve, *centre);
         let band_worth = at_centre - headroom;
         assert!(
@@ -154,7 +154,7 @@ fn no_sample_exceeds_full_scale_for_a_full_scale_sine() {
     for (name, curve) in curves {
         for frequency in &frequencies {
             let mut samples = sine(*frequency, 1.0, 0.2);
-            Equalizer::new(&curve, RATE, 1, 0.0).process(&mut samples);
+            Equalizer::new(&curve, RATE, 1, 0.0, true).process(&mut samples);
             let peak = samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
             assert!(
                 peak <= 1.0,
@@ -176,7 +176,7 @@ fn full_scale_stays_inside_full_scale_at_every_output_rate() {
             let mut samples: Vec<f32> = (0..frames)
                 .map(|index| (std::f32::consts::TAU * frequency * index as f32 / rate as f32).sin())
                 .collect();
-            Equalizer::new(&curve, rate, 1, 0.0).process(&mut samples);
+            Equalizer::new(&curve, rate, 1, 0.0, true).process(&mut samples);
             let peak = samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
             assert!(peak <= 1.0, "{frequency} Hz at {rate} Hz reached {peak}");
         }
@@ -197,6 +197,7 @@ fn both_channels_get_the_same_curve() {
         RATE,
         2,
         0.0,
+        true,
     )
     .process(&mut samples);
     for frame in samples.chunks(2) {

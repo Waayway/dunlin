@@ -45,15 +45,20 @@ pub enum Command {
     /// (see [`EngineEvent::LoudnessMeasured`](super::EngineEvent)), since there is no
     /// point measuring for a feature that is switched off.
     SetLoudness(LevelingSettings),
-    /// The parametric equalizer's curve, plus the pre-amp applied before it. Unlike the
-    /// two above it applies **immediately**, in the middle of a track: it is a stage on
-    /// the output rather than a per-track multiplier, so dragging a point is audible
-    /// while it is dragged. A flat curve (`EqCurve::is_flat`) and a zero pre-amp switch
-    /// the stage off entirely, which is what makes Flat bit-identical to the engine
-    /// before the equalizer existed.
+    /// The parametric equalizer's curve, the pre-amp applied before it, and whether the
+    /// automatic headroom is on. Unlike the two above it applies **immediately**, in the
+    /// middle of a track: it is a stage on the output rather than a per-track multiplier,
+    /// so dragging a point is audible while it is dragged. A flat curve
+    /// (`EqCurve::is_flat`) and a zero pre-amp switch the stage off entirely, which is
+    /// what makes Flat bit-identical to the engine before the equalizer existed —
+    /// `auto_headroom` plays no part in that bypass either way, since there is nothing
+    /// for it to attenuate. Off (the default), a boosted band keeps its own gain rather
+    /// than being turned down to make room for itself; the stage's peak limiter is what
+    /// then keeps a boosted, full-scale signal from clipping.
     SetEqualizer {
         curve: EqCurve,
         preamp_db: f32,
+        auto_headroom: bool,
     },
     /// Applies at the next `Load`, which is where the sink is opened.
     SetOutputRatePolicy(OutputRatePolicy),

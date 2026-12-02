@@ -34,11 +34,16 @@ where
             // to the lazy build on the next buffer, where the rate and channel count the
             // samples actually arrive at are known — the same lazy build the loudness
             // meter uses.
-            Command::SetEqualizer { curve, preamp_db } => {
+            Command::SetEqualizer {
+                curve,
+                preamp_db,
+                auto_headroom,
+            } => {
                 self.eq_curve = curve;
                 self.eq_preamp_db = preamp_db;
+                self.eq_auto_headroom = auto_headroom;
                 if let Some(stage) = self.equalizer.as_mut() {
-                    stage.retune(&self.eq_curve, self.eq_preamp_db);
+                    stage.retune(&self.eq_curve, self.eq_preamp_db, self.eq_auto_headroom);
                 }
             }
             Command::SetOutputRatePolicy(policy) => self.policy = policy,
@@ -95,6 +100,13 @@ where
     fn load(&mut self, source: Box<dyn AudioSource>, hint: TrackMeta, gain: TrackGain) {
         self.decoder = None;
         self.resampler = None;
+        // Whatever the limiter was still holding back belongs to the sink session this
+        // `Load` closes below, not to the one it is about to open — carrying it over
+        // would splice a couple of milliseconds of the abandoned track onto the front
+        // of the new one. The equalizer's own filter state is left alone, same as it
+        // always has been: a biquad's last two samples are not real buffered audio, so
+        // crossing them over here is an inaudible transient rather than a content leak.
+        self.limiter = None;
         self.next = None;
         self.fade_goal = FadeGoal::None;
         // Whatever was fading out belonged to the queue this `Load` replaces.
@@ -359,6 +371,10 @@ where
         decoder.seek(position)?;
         let format = decoder.format();
         self.resampler = self.resampler_for(format);
+        // A seek is a position discontinuity: whatever the limiter's lookahead buffer
+        // still held was audio from before the jump, and must not bleed into what plays
+        // from `position` on — see `load`'s own reset for the fuller reasoning.
+        self.limiter = None;
         self.discard_frames = 0;
         self.frames_written = self.output_frames_at(position);
         Ok(())
@@ -379,6 +395,10 @@ where
         let format = decoder.format();
         self.decoder = Some(decoder);
         self.resampler = self.resampler_for(format);
+        // Same reset as `seek_by_bytes`: this is still a position discontinuity, so the
+        // limiter's lookahead buffer is dropped rather than carried into the restarted
+        // stream.
+        self.limiter = None;
         // Decoder-rate frames: the discard happens before resampling, so the speed does
         // not come into it (the resampler is what applies the speed, further down).
         let overshoot = position.saturating_sub(start);

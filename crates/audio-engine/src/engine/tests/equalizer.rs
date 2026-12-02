@@ -4,7 +4,7 @@
 //! scale by the time it reaches the sink.
 
 use super::*;
-use crate::equalizer::{EqBand, EqCurve};
+use crate::equalizer::{CEILING_DB, EqBand, EqCurve};
 use crate::sink::WavSink;
 
 /// The ten centres the app drives the engine with (`app_core::EQ_BAND_CENTRES_HZ`) and
@@ -83,12 +83,30 @@ fn play_to_sink(
 /// As [`play_to_sink`], with an explicit pre-amp. `None` for the curve still means no
 /// `SetEqualizer` at all — a 0 dB pre-amp with no curve is the same no-op, so the two
 /// only diverge once `preamp_db` is not 0.
+///
+/// `auto_headroom` is fixed at `true`: every test written before that flag existed was
+/// written against the engine's one and only behaviour at the time, which is what
+/// `auto_headroom: true` reproduces exactly (see the module docs on `audio_engine`'s
+/// `equalizer`) — so none of them need to change to keep meaning what they always meant.
+/// Tests about the flag itself go through [`play_to_sink_full`].
 fn play_to_sink_with_preamp(
     fixture: &Fixture,
     volume: f32,
     gain: TrackGain,
     curve: Option<EqCurve>,
     preamp_db: f32,
+) -> Vec<f32> {
+    play_to_sink_full(fixture, volume, gain, curve, preamp_db, true)
+}
+
+/// As [`play_to_sink_with_preamp`], with an explicit `auto_headroom` too.
+fn play_to_sink_full(
+    fixture: &Fixture,
+    volume: f32,
+    gain: TrackGain,
+    curve: Option<EqCurve>,
+    preamp_db: f32,
+    auto_headroom: bool,
 ) -> Vec<f32> {
     let sink = CapturingSink::default();
     let shared = sink.shared();
@@ -100,6 +118,7 @@ fn play_to_sink_with_preamp(
             Command::SetEqualizer {
                 curve: curve.unwrap_or_else(EqCurve::flat),
                 preamp_db,
+                auto_headroom,
             },
         );
     }
@@ -230,7 +249,7 @@ fn normalisation_the_equalizer_and_the_volume_each_apply_exactly_once() {
         gain,
         Some(curve.clone()),
     )));
-    let stage = crate::equalizer::Equalizer::new(&curve, RATE, 1, 0.0);
+    let stage = crate::equalizer::Equalizer::new(&curve, RATE, 1, 0.0, true);
     let expected = input * tag * volume * 10f64.powf((12.0 + stage.headroom_db()) / 20.0);
     let off = db(boosted / expected);
     assert!(
@@ -277,6 +296,7 @@ fn a_gapless_boundary_keeps_the_same_equalizer() {
         Command::SetEqualizer {
             curve: one_band(5, 12.0),
             preamp_db: 0.0,
+            auto_headroom: true,
         },
     );
     send(
@@ -327,5 +347,190 @@ fn a_gapless_boundary_keeps_the_same_equalizer() {
     assert!(
         step <= biggest,
         "the boundary is the biggest jump in the whole stream, which is a click"
+    );
+}
+
+/// The owner's own report, reproduced and then fixed: with `auto_headroom` off, pushing
+/// a band up has to make the music *louder*, not quieter — and a tone the band does not
+/// reach has to be left exactly alone.
+#[test]
+fn auto_headroom_off_makes_a_boosted_band_louder_not_quieter() {
+    let fixture = Fixture::new("auto-headroom-off", 10f32.powf(-20.0 / 20.0));
+    let flat = rms(settled(&play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(EqCurve::flat()),
+        0.0,
+        false,
+    )));
+    let boosted = rms(settled(&play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(one_band(5, 6.0)),
+        0.0,
+        false,
+    )));
+    let measured = db(boosted / flat);
+    assert!(
+        (measured - 6.0).abs() < 0.5,
+        "a +6 dB boost with auto headroom off should measure +6 dB at the output, got \
+         {measured} dB"
+    );
+
+    // 31.5 Hz (index 0) is almost five octaves from the fixture's 997 Hz tone — boosting
+    // it must not move a tone it does not reach.
+    let elsewhere = rms(settled(&play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(one_band(0, 6.0)),
+        0.0,
+        false,
+    )));
+    let off = db(elsewhere / flat);
+    assert!(
+        off.abs() < 0.5,
+        "boosting a band nowhere near the tone moved it by {off} dB"
+    );
+}
+
+/// The mirror image of the test above: with `auto_headroom` on, the engine has to go on
+/// doing exactly what it always did — turn the whole signal down to make room for the
+/// boost, net quieter rather than louder. Nothing about adding the flag or the limiter
+/// may change this.
+#[test]
+fn auto_headroom_on_still_turns_a_boosted_band_down_to_make_room_for_it() {
+    let fixture = Fixture::new("auto-headroom-on", 10f32.powf(-20.0 / 20.0));
+    let flat = rms(settled(&play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(EqCurve::flat()),
+        0.0,
+        true,
+    )));
+    let boosted = rms(settled(&play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(one_band(5, 6.0)),
+        0.0,
+        true,
+    )));
+    let measured = db(boosted / flat);
+    assert!(
+        measured < 0.0 && measured > -2.0,
+        "a +6 dB boost against its own ~7 dB headroom should net a small decrease, got \
+         {measured} dB"
+    );
+}
+
+/// The brief's clipping claim with the automatic headroom switched *off*: without it,
+/// nothing but the limiter stands between a boosted band and a sample over the ceiling,
+/// so this is the one case that actually exercises the limiter rather than a headroom
+/// that already kept the signal well clear of it.
+#[test]
+fn the_limiter_keeps_a_boosted_full_scale_tone_under_the_ceiling_without_clicking() {
+    let fixture = Fixture::new("auto-headroom-off-full-scale", 1.0);
+    let reference = play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(EqCurve::flat()),
+        0.0,
+        false,
+    );
+    let boosted = play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(one_band(5, 6.0)),
+        0.0,
+        false,
+    );
+
+    let ceiling = 10f64.powf(CEILING_DB / 20.0);
+    let measured = peak(&boosted) as f64;
+    assert!(
+        measured <= ceiling + 1e-6,
+        "{measured} exceeds the limiter's {ceiling} ceiling"
+    );
+    assert!(measured > 0.5, "the sink was handed near silence");
+
+    let step = |samples: &[f32]| {
+        samples
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0f32, f32::max)
+    };
+    let reference_step = step(settled(&reference));
+    let boosted_step = step(settled(&boosted));
+    assert!(
+        boosted_step < reference_step * 2.0,
+        "the biggest sample-to-sample jump grew from {reference_step} to {boosted_step}, \
+         which reads as a click rather than smooth limiting"
+    );
+}
+
+/// A signal that never gets near the ceiling must not be touched by the limiter beyond
+/// the ordinary tolerance the rest of this file already measures the other stages
+/// through (the gain ramp's settling, resampling, and so on are not literally bit-exact
+/// either) — the limiter's own bit-exactness under the ceiling is proven at the DSP-unit
+/// level in `crate::equalizer::limiter`'s tests; this is the same claim end to end.
+#[test]
+fn a_track_well_under_the_ceiling_is_unaffected_by_the_limiter() {
+    let fixture = Fixture::new("under-ceiling", 0.5);
+    let gain = TrackGain::tagged(crate::replaygain::ReplayGainInfo {
+        track_gain_db: Some(-6.0),
+        ..Default::default()
+    });
+    let input = 0.5 / std::f64::consts::SQRT_2;
+    let tag = 10f64.powf(-6.0 / 20.0);
+    let volume = 0.5;
+
+    // A small +3 dB boost on a -6 dB tagged, half-volume tone stays nowhere near the
+    // ceiling, so with auto headroom off the limiter should apply exactly unity gain —
+    // the same level a `+3 dB with no headroom at all` formula predicts.
+    let curve = one_band(5, 3.0);
+    let measured = rms(settled(&play_to_sink_full(
+        &fixture,
+        volume as f32,
+        gain,
+        Some(curve),
+        0.0,
+        false,
+    )));
+    let expected = input * tag * volume * 10f64.powf(3.0 / 20.0);
+    assert!(
+        db(measured / expected).abs() < 0.3,
+        "a boost nowhere near the ceiling should reach the output at its own gain, {} dB \
+         off",
+        db(measured / expected)
+    );
+}
+
+/// What the lookahead delay's self-accounting (see `crate::equalizer`'s module docs)
+/// actually buys: the flush at end of track means the limiter neither drops nor
+/// duplicates a single frame, so a reported duration or position derived from
+/// `frames_written` is exactly as accurate with the limiter active as without it.
+#[test]
+fn the_limiters_lookahead_does_not_change_how_many_frames_reach_the_sink() {
+    let fixture = Fixture::new("limiter-frame-count", 0.5);
+    let without_limiter_work = play_to_sink(&fixture, 1.0, TrackGain::default(), None).len();
+    let through_the_limiter = play_to_sink_full(
+        &fixture,
+        1.0,
+        TrackGain::default(),
+        Some(one_band(5, 6.0)),
+        0.0,
+        false,
+    )
+    .len();
+    assert_eq!(
+        without_limiter_work, through_the_limiter,
+        "the lookahead delay must not drop or duplicate a single frame by the time the \
+         track ends"
     );
 }
