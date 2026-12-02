@@ -101,14 +101,16 @@ limited" in muted text rather than `theme.danger`, since the limiter — not the
 
 ## Settings-file migration (`app-settings::migrate`)
 
-Version 14. Through v12, `equalizer.custom` was ten whole-dB gains, one per fixed ISO centre, sharing one Q of 1.41.
+Version 15. Through v12, `equalizer.custom` was ten whole-dB gains, one per fixed ISO centre, sharing one Q of 1.41.
 `upgrade_12_to_13` turns each of the ten numbers into a peak point at that same centre and Q — the identical ten filters the
 old file already designed, just spelled out as points — and adds `equalizer.preamp_db` at 0 dB (nothing before v13 had a
 pre-amp to carry over). The six named presets needed no data migration (`EqPreset::points` already resolves them to the same
 ten centres); only the version bump rides along with their new shape. See `migrate.rs`'s own test
 `a_v12_equalizer_curve_migrates_to_the_same_ten_filters_as_points`, which loads a real pre-phase-11 file. v14 adds
 `equalizer.auto_headroom`, purely additive (`false` from `Default` for any older file, including a v13 one) — no
-`upgrade_13_to_14` step, only the version bump.
+`upgrade_13_to_14` step, only the version bump. v15 adds `output_equalizers` (phase 16, below): also purely additive —
+an older file gets the empty map and every output keeps playing the default exactly as it did — so there is no
+`upgrade_14_to_15` either. See `migrate.rs`'s `a_real_v14_file_loads_with_no_output_profiles_and_keeps_everything_else`.
 
 ## The settings page (`app-ui`, `crates/app-ui/src/pages/settings/equalizer/`)
 
@@ -138,10 +140,69 @@ independent of gpui) and the nearest-handle hit test shared by click-to-select, 
 `div`s, the same technique the seek bar's and volume slider's knobs already use. Selection and drag state are session-only
 (`eq_editor_state.rs`); the settings mutations go through `equalizer_action.rs`, which also holds the step sizes above.
 
-## Out of scope for phase 11
+## A profile per output (phase 16)
 
-- Android UI for the equalizer. The shared model (`app-core`) is ready for it — `check-core-deps.sh`/`check-android-core.sh`
-  cover `app-core` and `audio-engine`, which now includes `eq-design` — but `apps/android/` is untouched.
-- Per-device or per-track equalizer profiles.
+Owner report, verbatim: "also build the android eq screen. and link the eq to an output. because i want to eq the car but
+not my headphones the same way." This phase is the "link the eq to an output" half plus the shared API the Android screen
+(a later worker) needs; the screen itself is out of scope here.
+
+**The model (`app-core`).** `EqualizerSettings` itself is unchanged — `Settings::equalizer` stays *the default profile*,
+exactly what every install before this phase had. New, alongside it:
+
+- `app_core::OutputKey`: an opaque, stable id — the desktop's resolved device name (never the literal "default"; see
+  `AudioSink::output_name` below) or, on Android, a string Kotlin builds from the `AudioManager` route
+  (`"bluetooth:<name>"`/`"usb:<name>"`/`"wired"`/`"speaker"`).
+- `app_core::OutputKind` (`Speaker`/`Wired`/`Bluetooth`/`Usb`/`Car`/`Other`, `#[serde(other)]` on `Other`) and
+  `app_core::OutputInfo { key, label, kind }` — what a host reports about the output in use right now; not persisted.
+- `app_core::OutputEq { label, kind, settings, created_order }` — what *is* persisted per output, in
+  `Settings::output_equalizers: BTreeMap<OutputKey, OutputEq>` (settings version 15, purely additive: an older file's map
+  is empty, so every output keeps playing the default exactly as it did). `created_order` is a monotonic counter (this
+  crate has no clock), used only to pick which profile `Settings::set_output_profile` drops once the map reaches
+  `app_core::MAX_OUTPUT_PROFILES` (32) — an approximation of "oldest-unused" rather than the real thing, since tracking
+  actual last-use would mean mutating the map on every resolve.
+- `app_core::active_equalizer(default, map, current_output) -> &EqualizerSettings`: that output's own profile if it has
+  one, else `default`. `app_core::EqEditTarget { Default, Output(OutputKey) }` is the same resolution for *what an editor
+  shows*, with `EqEditTarget::initial()` choosing "This output" over "Default" exactly when the current output already has
+  a profile.
+
+**Knowing the current output.** `audio_engine::sink::AudioSink::output_name(&self) -> Option<String>` (default `None`);
+`audio_cpal::CpalSink` resolves through the same device lookup it already uses, so `None` (the system default) still
+answers with the real device's name. The engine worker emits `EngineEvent::OutputChanged { name }` once per actual change
+— after every successful sink open and after a `SetDevice` — deduped so a sink that keeps reporting the same name
+(the common case) fires it once. `app_core::PlayerState.current_output: Option<OutputInfo>` carries it; a host that knows
+better than a device name (Android, via `AudioManager`) calls `Player::set_output_hint(Option<OutputInfo>)` instead, which
+the engine's own event never overwrites with `None` (a sink with nothing to report simply never changes the field).
+
+**Applying it live.** `app_core::PlayerSettings::set_equalizer_profiles(default, output_equalizers)` replaces the old
+single-curve `set_equalizer`: the *resolution* now lives in `playback::EnginePlayer`, not the caller, so Android gets it
+for free. `EnginePlayer` keeps the live default+map in `EqProfilesCell`, resolves `active_equalizer` against whichever
+output is current, and sends only `Command::SetEqualizer` — the existing lightweight, no-reopen path `retune` already
+used for a settings-page drag. The same resolve happens from two places, both ending in that one send: the event
+thread's `EngineEvent::OutputChanged` handler (a live output change) and `set_equalizer_profiles`/`set_output_hint`
+themselves (a settings or hint change) — so switching to a car system with its own profile mid-track retunes within the
+next buffers, with no click and no dropped audio.
+
+**The desktop settings page** (`pages/settings/equalizer/`) no longer reads `settings.equalizer` directly: every control
+reads/writes whichever profile `EqEditorState.edit_target` names, through `Settings::target_equalizer`/
+`set_target_equalizer`. Above the preset row: an "Output: \<label\> (\<kind\>)" line, an "Editing: Default | This output"
+selector, and a toggle — "Use a separate EQ for \<output\>" (`Settings::create_output_profile`, a copy of the default at
+the moment it is created) or "Use the default EQ for \<output\>" (`Settings::remove_output_profile`, immediate, no
+confirmation — the same one-click removal the block lists already use). Editing Default while the current output has its
+own profile shows a one-line note that the output's own EQ is what is actually playing. A no-longer-connected output can
+still be dropped from "Outputs with their own EQ", a list at the foot of the section (`outputs_list.rs`).
+
+**The shared API for Android** (`dunlin-core::dto`/`ops/equalizer.rs`, restated for UniFFI in `dunlin-ffi`): `EqPoint`,
+`EqualizerSettings` (its custom curve flattened to a plain `Vec<EqPoint>`), `OutputInfo`, `OutputProfile`, `EqEditTarget` as
+plain records/enums, and `Core` methods mirroring the desktop resolution one-for-one — `effective_equalizer`,
+`default_equalizer`, `output_profiles` (doubles as "the editable targets": `Default` is always one, every other target is
+exactly one entry here), `target_equalizer`, `set_target_equalizer`, `create_output_profile`, `remove_output_profile`,
+`set_active_output` (sync, mirrors `Player::set_output_hint` — live state, nothing to persist), `eq_response_curve`,
+`eq_peak_boost_db`, `eq_auto_preamp_db`. Kotlin's `Backend` interface gained the matching eleven members with a working
+`FakeBackend` (in-memory, the same create/remove/resolve semantics) and a `RustBackend` pass-through
+(`backend/rust/EqualizerMapping.kt`) — minimal on purpose, since a later worker builds the actual screen on this surface.
+
+## Out of scope
+
+- The Android EQ screen itself (phase 16 left the shared API; `apps/android/` has no new screen).
 - Importing AutoEQ or Wavelet correction files. A reasonable follow-up: both are lists of peak/shelf points at a frequency,
   gain and Q, which is exactly `ParametricEq`'s own shape — an importer would mostly be a text parser.

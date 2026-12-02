@@ -106,3 +106,27 @@ that lets through, so a full-scale track boosted past 0 dBFS is still transparen
 reproduces the exact pre-phase-13 behaviour. One toggle, "Automatic headroom", sits under the pre-amp row in the settings
 page; the pre-amp's own clip hint reads one of two ways depending on the flag (see the same doc section for the exact
 wording). Settings file bumped to v14, purely additive.
+
+## D12. Equalizer: a profile per output (phase 16)
+
+Owner report (verbatim): "also build the android eq screen. and link the eq to an output. because i want to eq the car
+but not my headphones the same way."
+
+Decided: `Settings::equalizer` stays the one default profile every install already has; an output that needs its own curve
+gets an entry in a new `Settings::output_equalizers: BTreeMap<OutputKey, OutputEq>` (settings v15, purely additive — an
+older file's map is empty and every output keeps playing the default exactly as it did). `app_core::active_equalizer`
+resolves which one is actually playing (that output's own profile if it has one, else the default); the desktop settings
+page gets an "Editing: Default | This output" selector plus a toggle to split a profile off or drop it, instead of always
+editing `settings.equalizer` directly. See `docs/equalizer.md`'s "A profile per output" section for the model, the engine's
+`EngineEvent::OutputChanged`, how the live curve is applied with no sink reopen, the desktop UI and the shared
+`dunlin-core`/`dunlin-ffi` surface.
+
+Split from the owner's request: this phase is the "link the eq to an output" half plus the shared API; the Android EQ
+screen itself is a later worker's job, built on the FFI surface (`dunlin-core::Core`'s equalizer methods, restated in
+`dunlin-ffi`) and the minimal `Backend`/`FakeBackend`/`RustBackend` additions this phase leaves in `apps/android/`.
+
+Deviations from the brief, stated so a later worker does not have to re-derive them: removing an output's own profile
+("use the default EQ for \<output\>") is immediate, with no confirmation dialog — the same one-click removal the block
+lists already use; the cap (`app_core::MAX_OUTPUT_PROFILES`, 32) evicts by creation order, not true last-use, since
+tracking real recency would mean writing to the map on every playback resolve rather than only when a profile is
+created, edited or removed.
