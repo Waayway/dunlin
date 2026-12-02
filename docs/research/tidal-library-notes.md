@@ -73,16 +73,22 @@ opaque ciphertext-grade blob, never log it, and `tidal-api` is the only place th
 
 ### (d) Can base URLs be overridden for a local mock server?
 
-**No.** Every endpoint method hardcodes one of the five base-URL constants in `urls.rs`
+**Updated, phase 14 — yes, now.** At the time this was written there was no such seam. Since
+then the vendored `vendor/tidlers` copy (kept verbatim otherwise, see `VENDOR.md`) gained a
+`test-base-urls` Cargo feature exposing `tidlers::set_test_base_url`/`set_http_client`
+(`tidal-api/tests/support`, `device_login.rs`, `injected_client.rs`): a dev-dependency-only,
+process-wide, first-call-wins seam that redirects every base URL's *origin* to a local server
+while keeping the path, so a loopback TLS server can stand in for TIDAL in a test. The original
+claim below ("no wiremock/local-server integration test... without patching the crate") no longer
+holds for anything built after that feature landed; it is left for the history.
+
+Every endpoint method still hardcodes one of the five base-URL constants in `urls.rs`
 (`API_V1_LOCATION`, `API_V2_LOCATION`, `OPEN_API_V2_LOCATION`, `WEB_API_V2_LOCATION`,
 `OAUTH2_V1_LOCATION`, `EVENTS_LOCATION`) via `ApiRequestBuilder::with_base_url(...)`, and that
 builder (and its `with_base_url`) is `pub(crate)` — not reachable from outside the crate. There is
-no constructor or setting that redirects `tidlers` at a caller-supplied base URL. Consequence for
-Step 3: no wiremock/local-server integration test can intercept `tidlers`' own HTTP calls without
-patching the crate (out of scope). Tests at the `tidal-api` layer are therefore limited to the
-state machine, our own `SessionBlob` (de)serialisation, and refresh-scheduling logic — all
-exercised without going through `tidlers`' HTTP layer at all. This is called out plainly again in
-the Step 3 report.
+no constructor or setting that redirects `tidlers` at a caller-supplied base URL from outside the
+crate; the `test-base-urls` feature above is the one seam, and it is dev-dependency-only on
+purpose (`tidal-api/Cargo.toml`'s comment on that line explains why a normal build never sees it).
 
 ### (e) Quality / stream manifests: BTS vs DASH
 
@@ -127,6 +133,28 @@ async work (login polling, catalog calls) goes to that thread via `tokio::spawn`
 back to gpui through a channel awaited inside `cx.spawn`/`cx.background_spawn`, so the UI thread
 is never blocked and gpui's executor never has to understand Tokio reactors. Documented again as a
 doc comment in `tidal-app` per the Step 4 brief.
+
+### (i) Paging limits and quirks seen in practice (phase 14)
+
+Three things observed about `offset`/`limit` paging on the favourites and playlists endpoints
+(`get_collection_track_favorites`, `get_collection_album_favorites`, `list_playlists_page`), from
+the owner's own TIDAL account (see `reports/phase-14.md` for the fix and tests):
+
+- **Favourite artists refuse a limit above 50.** `get_collection_artists` (cursor-paged, not
+  offset-paged) answers a `limit` over 50 with `HTTP 400 {"description":"getArtistsInFolder.limit:
+  must be less than or equal to 50", ...}`. `tidal-api` requests 50 there and nowhere else; do not
+  raise it.
+- **A page can come back shorter than the limit requested, without that meaning the list ended.**
+  The owner requested 100 favourite tracks and got back 90 on the first page. We cannot tell from
+  the response alone whether that is TIDAL filtering unavailable items out of the requested window
+  (next page should start at `offset + limit`) or TIDAL silently clamping the page size (next page
+  should start right after what was actually returned). `tidal-api`'s pager
+  (`crates/tidal-api/src/paging.rs`) assumes neither: it always advances by what was *received* and
+  de-duplicates by id across pages, which is correct either way at the cost of re-fetching (and
+  discarding) a few already-seen items in the "filtered window" case.
+- **`totalNumberOfItems` can count items a page never shows.** Treat it as an upper bound for when
+  to stop paging (with headroom — the pager stops once `offset` has passed `total` by more than one
+  page), never as an exact count to match against what came back.
 
 ## What is NOT covered by this spike
 
