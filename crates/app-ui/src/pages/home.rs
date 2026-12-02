@@ -1,5 +1,5 @@
 use app_core::{Album, Artist, HomeItem, HomeSection, Playlist};
-use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
 use crate::components::badges::{ai_badge, explicit_badge};
@@ -136,7 +136,16 @@ impl AppShell {
                     .flex_row()
                     .items_center()
                     .gap(theme.gap_small)
-                    .child(div().text_color(theme.text).child(album.title))
+                    .child(
+                        // `min_w(0)` + `truncate()`: a card is a fixed width, and a long title
+                        // ("Clair Obscur: Expedition 33 (Original Soundtrack)") used to run
+                        // straight over the next card.
+                        div()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_color(theme.text)
+                            .child(album.title),
+                    )
                     .when(album.explicit, |row| row.child(explicit_badge(theme)))
                     .when(album.ai, |row| {
                         row.child(ai_badge(theme, format!("album-card-{}", album.id)))
@@ -164,7 +173,13 @@ impl AppShell {
                 this.navigate(NavAction::OpenPlaylist(id.clone()), cx);
             }))
             .child(cover)
-            .child(div().text_color(theme.text).child(playlist.name))
+            .child(
+                div()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .text_color(theme.text)
+                    .child(playlist.name),
+            )
             .child(
                 div()
                     .text_color(theme.text_muted)
@@ -197,6 +212,12 @@ impl AppShell {
                 this.navigate(NavAction::OpenArtist(id.clone()), cx);
             }))
             .child(cover)
-            .child(div().text_color(theme.text).child(artist.name))
+            .child(
+                div()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .text_color(theme.text)
+                    .child(artist.name),
+            )
     }
 }
