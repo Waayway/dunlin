@@ -26,7 +26,7 @@ object EqAxis {
      */
     fun hzToFraction(hz: Float): Float {
         val clamped = hz.coerceIn(EqLimits.MIN_FREQUENCY_HZ, EqLimits.MAX_FREQUENCY_HZ)
-        return (log10(clamped / EqLimits.MIN_FREQUENCY_HZ) / log10(SPAN)).toFloat()
+        return log10(clamped / EqLimits.MIN_FREQUENCY_HZ) / log10(SPAN)
     }
 
     /** The inverse of [hzToFraction], clamped to the axis's own range. */
@@ -53,7 +53,7 @@ object EqAxis {
      */
     fun qToFraction(q: Float): Float {
         val clamped = q.coerceIn(EqLimits.MIN_Q, EqLimits.MAX_Q)
-        return (log10(clamped / EqLimits.MIN_Q) / log10(Q_SPAN)).toFloat()
+        return log10(clamped / EqLimits.MIN_Q) / log10(Q_SPAN)
     }
 
     /** The inverse of [qToFraction]. */
@@ -164,17 +164,11 @@ object EqAxis {
     const val GAIN_DETENT_FRACTION = 0.015f
 
     /**
-     * How far from a handle a touch still counts as that handle, as a fraction of the
-     * graph. A 48 dp target on a ~340 dp wide, 220 dp tall graph is about 0.14 of the
-     * width — see [EqGraph], which converts it per axis so the target is round in dp and
-     * not in fractions.
+     * The decade gridlines the desktop draws, and labels. No touch-slop constant lives
+     * here: the hit radius is [com.vanwaaij.dunlin.ui.theme.Dimens.touchTarget] in dp,
+     * converted to pixels by [EqGraph], so the target stays 48 dp round rather than round
+     * in fractions of a canvas that is not square.
      */
-    const val TOUCH_SLOP_FRACTION = 0.07f
-
-    /** How far from the drawn curve a touch counts as grabbing the curve. */
-    const val CURVE_SLOP_FRACTION = 0.08f
-
-    /** The decade gridlines the desktop draws, and labels. */
     val GRIDLINES_HZ = listOf(100f, 1_000f, 10_000f)
 
     /** The dB gridlines: the ends, the halves and flat. */

@@ -130,3 +130,45 @@ Deviations from the brief, stated so a later worker does not have to re-derive t
 lists already use; the cap (`app_core::MAX_OUTPUT_PROFILES`, 32) evicts by creation order, not true last-use, since
 tracking real recency would mean writing to the map on every playback resolve rather than only when a profile is
 created, edited or removed.
+
+## D13. The Android equalizer, and how Android decides which output is playing (phase 18)
+
+The second half of D12's split: the Compose equalizer screen, on the `dunlin-core`/`dunlin-ffi` surface D12 left behind.
+Settings → Equalizer, plus a Tune button in Now Playing's control row. See `apps/android/README.md`'s "The equalizer, and
+a curve per output" and `docs/equalizer.md`'s "The Android screen (phase 18)".
+
+Decided, and worth writing down because none of it is derivable from the desktop:
+
+- **Kotlin owns "which output is playing", and the media service owns the watching.** Only the platform can say "A2DP to
+  VW Discover Media", so `Backend.setActiveOutput` stays a hint from Kotlin to Rust. The `AudioManager` device callback is
+  registered by `playback/PlaybackService.kt` (`playback/ActiveOutputs.kt`), *not* by the screen: the case the owner asked
+  for is a phone in a pocket with the screen off and no activity alive, and a callback owned by a screen would be gone by
+  then. The screen reads the answer back out of `audio/ActiveOutputState.kt`, an app-scoped holder, because the FFI
+  `PlayerSnapshot` carries no `current_output` field back the other way.
+- **The priority, when several outputs are connected.** The playing `AudioTrack`'s own routed device
+  (`AudioTrack.getRoutedDevice`, published by `audio/AndroidPcmOutput.kt` through `audio/RoutedOutput.kt`) wins outright
+  whenever there is one — it is not a guess, it is where the samples are going. Otherwise:
+  `TYPE_BUS` (Android Automotive: the phone *is* the head unit) > Bluetooth A2DP/LE and USB audio/headset/accessory >
+  wired headset/headphones/line > built-in speaker > anything else. Bluetooth and USB share a rank because **a car over
+  Android Auto is one of those two** — Android Auto is a projection protocol, not an audio route, so there is no "car" to
+  detect separately and the device's own name ("VW Discover Media") is what the owner will recognise. Ties inside a rank
+  go to the platform's own device order.
+- **Keys**: `bluetooth:<name>` / `usb:<name>` / `wired` / `speaker` / `car`, and the bare `bluetooth` / `usb` when there
+  is no usable name. Never an address or a handle, so a profile survives a reconnect.
+- **`BLUETOOTH_CONNECT` is asked for from the equalizer screen and nowhere else.** On API 31+,
+  `AudioDeviceInfo.getProductName()` has no remote name to give without it and answers with `Build.MODEL`, so every
+  Bluetooth output arrives as plain "Bluetooth" and they share one profile — which still works, and is what the app does
+  when the permission is refused. Granting it splits them by name (and therefore changes the key, so a curve made under
+  the shared "Bluetooth" profile stops applying — stated in the README). Nothing asks at app start: a dialog on first
+  launch, for a label, is how an app gets refused for good.
+- **One Rust addition, deliberately tiny**: `Core::eq_points(settings)`. The graph draws one handle per point and the
+  flattened FFI record could not say which points those are — `custom_points` is the curve kept *behind* a named preset so
+  that Flat stays an A/B switch, not the curve on screen while that preset is chosen. It is one line of
+  `EqualizerSettings::points()`, the same function `eq_response_curve` already draws from, so the handles cannot disagree
+  with the curve under them.
+- **Deviations from the brief.** The Now Playing entry point is an icon button in the control row, not an overflow-menu
+  item: Now Playing has no overflow menu, and building one (a new control, an anchor and a dismiss rule) for a single
+  destination is not the "small addition" the brief made that conditional on. The point panel's rows are stacked rather
+  than a single compact row — at 360 dp a label plus the desktop's 200 dp slider plus its 72 dp value column is 300 dp
+  before any gap, which fits only by accident and not at all at a larger font scale; stacked, the slider gets the full
+  328 dp (360 dp width) or 379 dp (411 dp width), so the phone's drag resolution beats the desktop's.

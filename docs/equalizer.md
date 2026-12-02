@@ -201,8 +201,61 @@ exactly one entry here), `target_equalizer`, `set_target_equalizer`, `create_out
 `FakeBackend` (in-memory, the same create/remove/resolve semantics) and a `RustBackend` pass-through
 (`backend/rust/EqualizerMapping.kt`) — minimal on purpose, since a later worker builds the actual screen on this surface.
 
+## The Android screen (phase 18)
+
+The other half of the owner's request, built on the surface above. `apps/android/app/src/main/kotlin/com/vanwaaij/dunlin/
+ui/screens/equalizer/`, reached from Settings → Equalizer and from a Tune button in Now Playing's control row; the full
+account of the Android side (and what the owner has to check on the phone) is in `apps/android/README.md`'s "The
+equalizer, and a curve per output".
+
+**The same graph, through a finger.** `EqAxis.kt` is the Kotlin twin of `axis.rs`, function for function — frequency↔x,
+dB↔y, the Q and gain slider fractions with the same 0 dB detent, `qBandwidthOctaves`, and the nearest-handle and
+nearest-by-x hit tests — so a frequency sits in the same place on both screens and `EqAxisTest` is the desktop's own test
+list. `EqGraph.kt` is the only file that turns a fraction into a pixel. The curve it fills is `Backend.eqResponseCurve`,
+i.e. `app_core::response_db`, so what is drawn is what plays; a low/high-pass handle is read *off that curve* at its
+cutoff rather than from `gain_db`, which is `point_handle_db`'s answer without designing the filter a second time.
+
+Four gestures replace the desktop's pointer vocabulary: drag a handle (frequency and gain); drag the *curve*, which grabs
+the nearest point by frequency (the desktop's curve-grab, which matters more with a thumb than with a mouse); double-tap a
+handle to flatten it; long-press empty space to add a point, with a visible "Add point" button beside the graph because a
+long-press is not discoverable. A pinch over the graph changes the selected point's Q multiplicatively (spreading widens
+the band, which lowers Q), and the Q slider below is the reliable way. Hit radius is 48 dp, Material's floor, converted
+per axis so the target is round in dp and not in fractions of a canvas that is not square.
+
+**What the phone does differently, and why.** The point panel's rows are stacked instead of the desktop's one-row
+−/value/+ steppers: a stepper is three 32 dp targets pressed repeatedly, and at 360 dp a label plus the desktop's 200 dp
+slider plus its 72 dp value column does not fit with any gap at all. Sliders with the number printed above them get the
+full width (328 dp at 360 dp, 379 dp at 411 dp), so the fine control is *better* than the desktop's. The five filter kinds
+are `Canvas` paths drawn as the shape of each response (`EqFilterGlyph.kt`), and the six output kinds likewise
+(`EqOutputKindIcon.kt`). `eq_graph_height`, `eq_handle_size`, `eq_handle_size_selected`, `eq_handle_font_size*` and the two
+field widths stopped being desktop-only tokens with this phase and are now in Android's `DesktopSizes`, with
+`eq_point_colors` in `DesktopEqPointColors.kt` — all under `DesktopTokenParityTest`, so point 3 is the same colour on both
+machines.
+
+**Writes are coalesced.** The desktop sends the whole equalizer on every drag step and that is fine there; on a phone each
+step is also an FFI hop and a settings write, so `EqualizerViewModel` moves its state immediately and pushes the record
+through a conflated channel whose single consumer writes at most one per frame. Conflated, not buffered: a drag's
+intermediate curves are stale and only the newest is worth writing. Every mutator funnels through one `edit` that reads
+the edit target's settings and writes them back, which is the same shape as the desktop's `edit_eq_target`.
+
+**Which output is playing** is Kotlin's answer, not the engine's: `playback/ActiveOutputs.kt` registers an
+`AudioManager.registerAudioDeviceCallback` *in the media service* (the car case is a phone in a pocket with the screen
+off, so a screen-owned callback would be gone), prefers the playing `AudioTrack`'s own routed device when there is one,
+and otherwise picks by rank — automotive bus > Bluetooth/USB > wired > speaker. It then calls `set_active_output`, and the
+core switches profile with no sink reopen. Decision D13 has the full order, the key shapes and the `BLUETOOTH_CONNECT`
+story (without it, API 31+ reports `Build.MODEL` as the product name, so nameless Bluetooth outputs share one profile; the
+permission is offered from this screen only, never at app start).
+
+**`Core::eq_points`** is the one Rust addition phase 18 needed, and the reason is worth keeping: a graph draws one handle
+per point, and `EqualizerSettings.custom_points` is the curve kept *behind* a named preset — not the curve on screen while
+that preset is chosen. The desktop page reads `EqualizerSettings::points()` directly; phase 16 flattened the record for
+UniFFI without carrying that resolution across, which left the Android graph unable to show a preset's handles or start a
+drag from one.
+
 ## Out of scope
 
-- The Android EQ screen itself (phase 16 left the shared API; `apps/android/` has no new screen).
+- Anything about the Android screen that only a phone can show: the drag feel, whether the car's and the headphones'
+  profiles really follow the route, whether the service keeps following with the screen off, and whether the Bluetooth
+  name is available. The owner checklist in `apps/android/README.md` lists each one.
 - Importing AutoEQ or Wavelet correction files. A reasonable follow-up: both are lists of peak/shelf points at a frequency,
   gain and Q, which is exactly `ParametricEq`'s own shape — an importer would mostly be a text parser.

@@ -35,7 +35,11 @@ fn a_named_preset_resolves_to_its_own_points_not_to_the_curve_kept_behind_it() {
 
     let points = core.eq_points(settings);
 
-    assert_eq!(points.len(), 10, "every named preset is the ten ISO centres");
+    assert_eq!(
+        points.len(),
+        10,
+        "every named preset is the ten ISO centres"
+    );
     assert!(
         points.iter().any(|point| point.gain_db != 0.0),
         "Rock is not a flat curve"

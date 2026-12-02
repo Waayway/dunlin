@@ -151,6 +151,131 @@ that music is audible. Audio arrives with the Rust engine in phase 8.
 `ResumePolicy` → backend) without Android Auto, so most of a bad result can be reproduced on the
 sofa.
 
+## The equalizer, and a curve per output (phase 18)
+
+Owner request, verbatim: "also build the android eq screen. and link the eq to an output. because i want to eq
+the car but not my headphones the same way."
+
+**Settings → Equalizer**, and the **Tune** button in Now Playing's control row. It is the desktop's equalizer
+page, through a finger: a log 20 Hz–20 kHz graph with gridlines at 100 Hz / 1 kHz / 10 kHz, a ±15 dB axis, the
+combined response curve filled lightly, and one numbered coloured handle per point. `docs/equalizer.md`'s "The
+Android screen" has the design reasoning; decision D13 has the choices.
+
+| piece | file |
+|---|---|
+| the axis maths and every hit test (pure, unit-tested) | `ui/screens/equalizer/EqAxis.kt` |
+| the graph and its gestures | `ui/screens/equalizer/EqGraph.kt` |
+| the point panel, the sliders, the five filter glyphs | `EqPointPanel.kt`, `EqValueSlider.kt`, `EqFilterGlyph.kt` |
+| presets, pre-amp, automatic headroom | `EqPresetSection.kt` |
+| the Output row, the Default / This output selector, the outputs list | `EqOutputSection.kt`, `EqOutputKindIcon.kt` |
+| the state, the intents and the coalesced writes | `EqualizerState.kt`, `EqualizerViewModel.kt` |
+| every sentence on the screen | `EqCopy.kt`, `EqOutputNaming.kt` |
+| which output is playing | `playback/ActiveOutputs.kt`, `audio/OutputRoutes.kt`, `audio/OutputNames.kt` |
+
+**Touch, in full.** Drag a handle to move its frequency (x) and gain (y). Drag the **curve** and it grabs the
+nearest point by frequency, so a thumb does not have to find a 14 dp dot. Double-tap a handle to flatten it.
+Long-press an empty spot to add a point there — and because a long-press is not discoverable, there is an
+**Add point** button beside the graph too. Pinch over the graph to widen or narrow the selected band (spreading
+your fingers widens it, which lowers Q); the **Q slider** below is the reliable way. Every target is at least
+48 dp. Points are 1–12, 20 Hz–20 kHz, ±15 dB, Q 0.1–10 — the shared model's own ranges, enforced by the Rust
+core on every write, not re-implemented here.
+
+### Which output is playing, and why the service decides it
+
+The equalizer follows the route **automatically and immediately**, including with the app in the background and
+the screen off — which is the whole point, because the case the owner described happens in a car.
+
+That is why the `AudioManager` device callback is registered by **`playback/PlaybackService.kt`** and not by the
+screen: the service owns the media session and outlives the UI, and a callback owned by a screen would be gone
+by the time you were driving. The screen only reads the answer back.
+
+The order, highest first:
+
+1. **The playing `AudioTrack`'s own routed device** (`AudioTrack.getRoutedDevice`, plus its routing-changed
+   listener; `audio/AndroidPcmOutput.kt` publishes it through `audio/RoutedOutput.kt`). Whenever there is one it
+   wins outright: it is not a guess about which device *should* get the audio, it is where the samples are
+   actually going, after the audio policy manager has had its say.
+2. `TYPE_BUS` — Android Automotive's own output bus, where the phone *is* the head unit.
+3. **Bluetooth** (A2DP, LE headset/speaker/broadcast, SCO) and **USB** (device, headset, accessory).
+4. **Wired** — headset, headphones, line in/out, aux.
+5. The **built-in speaker**.
+
+Bluetooth and USB share a rank on purpose: **a car over Android Auto is one of those two.** Android Auto is a
+projection protocol, not an audio route — the music leaves the phone over the car's A2DP link or its USB cable,
+and the device the system reports is the car's own audio device. So there is nothing special to detect, and the
+name you will recognise ("VW Discover Media", "Audi MMI") is that device's name.
+
+Keys, which is what a profile is stored under: `bluetooth:<name>`, `usb:<name>`, `wired`, `speaker`, `car`.
+Never an address or a handle, so a profile survives a reconnect.
+
+### The Bluetooth name, and the one permission this screen asks for
+
+**On Android 12 (API 31) and up, `AudioDeviceInfo.getProductName()` does not give you a Bluetooth device's own
+name unless the app holds `BLUETOOTH_CONNECT`.** The name comes from `BluetoothDevice.getName()`, which is
+permission-gated; without the permission the framework has nothing to return and `getProductName()` falls back
+to **this phone's model**. `audio/OutputNames.kt` recognises exactly that: a product name equal to `Build.MODEL`
+(or blank) is not a name, it is the absence of one.
+
+What happens then: the output is shown as plain **"Bluetooth"** and keyed `bluetooth`, so **every nameless
+Bluetooth output shares one profile.** That still works — one Bluetooth curve, one wired curve, one speaker
+curve — it just cannot tell the car from the headphones, which is the thing you asked for.
+
+So the equalizer screen, **and only the equalizer screen**, offers a card explaining that and a button that
+requests the permission. Nothing asks at app start: a permission dialog on first launch, for a label, is how an
+app gets refused for good. Refuse it and nothing breaks; the card stays and the shared profile keeps working.
+The manifest entry carries `neverForLocation` — Dunlin never scans for devices and never connects to one, it
+reads the name of the route already playing.
+
+One consequence worth knowing: **granting the permission changes the key** (`bluetooth` becomes
+`bluetooth:VW Discover Media`), so a curve you made while the output was nameless stops applying to it. Make
+the curve after granting, or remake it once.
+
+### Walking through it with no car (debug and staging)
+
+**Settings → Developer → Pretend output** reports a fake route to the Kotlin fake exactly as the real callback
+would — "Car (Bluetooth)", "Headphones (wired)" or nothing — so the whole per-output flow is walkable on a
+phone with nothing plugged in. Only the Kotlin fake obeys it; on `rust` and `rustfake` the real route is used,
+because a second writer of live state would fight the first.
+
+### Owner checklist for phase 18
+
+**Nothing below has been verified on the build host: it has no phone, no emulator, no GPU, no car and no
+speakers. Nothing about this screen has ever been *seen*.** What is proven is that it compiles, that it lints,
+that the axis maths, the output mapping, the ViewModel and the copy pass 510 JVM tests, and that both APKs
+build. Everything else is yours:
+
+1. **Does it look right at all?** Open Settings → Equalizer. The graph, the gridlines, the handle colours, the
+   chips and the sliders have been laid out by reading constraints, not by looking at them. Send a screenshot.
+2. **Drag feel.** Drag a handle around; drag the curve between handles; double-tap a handle; long-press an empty
+   spot; pinch over the graph. Does a drag follow your thumb without lag, and does the sound change as you drag
+   rather than after you let go? (The write is coalesced to one per frame — if it feels *stepped*, that number
+   is one constant, `EqualizerViewModel.FRAME_MS`.)
+3. **The 48 dp targets.** With twelve points on the graph, can you still grab the one you mean?
+4. **The car.** Play something, connect the car, and open Settings → Equalizer: the **Output** row should name
+   your head unit, with the Bluetooth or USB icon. Tap "Use a separate EQ for &lt;that&gt;", shape it, then
+   unplug/disconnect and put headphones on: the headphone sound should go back to the default curve **on its
+   own**, and reconnecting the car should bring its curve back with no action from you.
+5. **With the screen off.** Start playing, lock the phone, then change the route (plug headphones in, or connect
+   the car). The curve must follow with the app in the background — that is `ActiveOutputs` in the service, and
+   the one thing a screen-owned callback would get wrong.
+   ```sh
+   adb logcat -s DunlinService | grep '^.*output:'
+   #   I DunlinService: output: VW Discover Media (Bluetooth) key=bluetooth:VW Discover Media
+   ```
+   That line is the whole answer to "did it notice?". If the key is a bare `bluetooth`, the name was not
+   available — see the permission section above.
+6. **The Bluetooth name.** Does your car and do your headphones appear by name, or as "Bluetooth"? If the
+   latter, use the card's button and check whether the name appears afterwards. **This is the one fact that
+   cannot be predicted from here** — it varies with the Android version and with how the device reports itself.
+7. **"Outputs with their own EQ"** at the foot of the screen should list every profile with a Remove, including
+   ones that are not connected. Removing is immediate and without a confirmation (decision D12).
+8. **Automatic headroom and the pre-amp.** Push a band up: with the switch off (the default) that band should
+   get *louder*, not the rest quieter — the phase-13 complaint. The hint under the pre-amp should say "Peaks
+   above full scale will be limited"; flip the switch and it should turn into the red "May clip: lower the
+   preamp".
+9. **Send back:** the screenshots, which of 1–8 looked or sounded wrong and what it did instead, plus
+   `adb logcat -s DunlinService DunlinCore DunlinAudio` from a route change.
+
 ## Sign-in
 
 One ViewModel owns the whole sign-in — `ui/login/LoginViewModel.kt` — and `ui/DunlinApp.kt` routes on
@@ -762,5 +887,7 @@ resume/        what to resume: the durable store, the recorder, the policy and t
 ui/theme/      the only colours, sizes, shapes and type in the app, all from the desktop (docs/theme-parity.md)
 ui/nav/        routes and the adaptive navigation shell (bottom bar / rail)
 ui/screens/    one file per screen + one ViewModel per screen
+ui/screens/equalizer/  the graphic EQ: axis maths, the Canvas graph, the per-output profile rows
+audio/         the AudioTrack sink, and which output is playing (OutputRoutes, OutputNames)
 ui/components/ TrackRow, AlbumCard, MiniPlayer, sheets, badges, …
 ```
