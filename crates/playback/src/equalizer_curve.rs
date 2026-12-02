@@ -1,5 +1,18 @@
 use app_core::{BandKind, EqPoint, EqualizerSettings};
+use audio_engine::engine::Command;
 use audio_engine::equalizer::{BandKind as EngineBandKind, EqBand, EqCurve};
+
+/// The `Command` a resolved [`EqualizerSettings`] becomes — shared by
+/// `EnginePlayer::set_equalizer_profiles` (a settings-page edit) and the event thread's
+/// `EngineEvent::OutputChanged` handler (an output switch), so both send exactly the
+/// same lightweight command for the same settings.
+pub(crate) fn equalizer_command(equalizer: &EqualizerSettings) -> Command {
+    Command::SetEqualizer {
+        curve: to_engine_curve(equalizer),
+        preamp_db: equalizer.preamp_db,
+        auto_headroom: equalizer.auto_headroom,
+    }
+}
 
 /// The persisted equalizer -> the curve the engine's `SetEqualizer` takes.
 ///

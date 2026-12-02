@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
@@ -6,9 +7,9 @@ use std::time::Duration;
 
 use app_core::{
     BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessCache,
-    LoudnessTarget, OutputRatePolicy, PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus,
-    Player, PlayerSettings, PlayerState, QualityPreference, RepeatMode, ReplayGainMode,
-    ShuffleMode, StreamResolver, Track, TrackDuration,
+    LoudnessTarget, OutputEq, OutputInfo, OutputKey, OutputRatePolicy, PlayContext, PlayReporter,
+    PlaybackSpeed, PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference,
+    RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::loudness::LevelingSettings;
@@ -16,7 +17,8 @@ use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 
 use crate::crossfade_cell::CrossfadeCell;
-use crate::equalizer_curve::to_engine_curve;
+use crate::eq_profiles_cell::EqProfilesCell;
+use crate::equalizer_curve::equalizer_command;
 use crate::events;
 use crate::load::resolve_and_load;
 use crate::quality_cell::QualityCell;
@@ -56,6 +58,10 @@ pub struct EnginePlayer {
     /// Shared with the event thread for the same reason: a sped-up track reaches its end
     /// in less wall-clock time, so the prefetch has to start earlier in track time.
     speed: Arc<SpeedCell>,
+    /// The default equalizer plus every output's own profile, as last set by
+    /// `PlayerSettings::set_equalizer_profiles`. Shared with the event thread, which
+    /// re-resolves against it whenever `EngineEvent::OutputChanged` fires.
+    eq_profiles: Arc<EqProfilesCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -116,6 +122,9 @@ impl EnginePlayer {
         let crossfade = Arc::new(CrossfadeCell::default());
         // Normal speed at every launch, deliberately: see `app_core::PlayerState::speed`.
         let speed = Arc::new(SpeedCell::default());
+        // Flat, with no output profiles, until `PlayerSettings::set_equalizer_profiles`
+        // is called — the same bypass-by-default `EqualizerSettings::flat` already is.
+        let eq_profiles = Arc::new(EqProfilesCell::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
@@ -124,6 +133,7 @@ impl EnginePlayer {
             crossfade: crossfade.clone(),
             speed: speed.clone(),
             loudness: loudness.clone(),
+            eq_profiles: eq_profiles.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -143,6 +153,7 @@ impl EnginePlayer {
             loudness,
             crossfade,
             speed,
+            eq_profiles,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -152,6 +163,18 @@ impl EnginePlayer {
         self.command_sender
             .send(command)
             .map_err(|_| CoreError::Unavailable("the playback engine is not running".to_string()))
+    }
+
+    /// Resolves `app_core::active_equalizer` against `self.eq_profiles` for `current`
+    /// and sends only that one curve — the lightweight path, with no sink reopen. Called
+    /// from both `set_equalizer_profiles` (the profiles changed) and `set_output_hint`
+    /// (the current output changed); `events.rs`'s `EngineEvent::OutputChanged` handler
+    /// does the same resolve independently, since it runs on a different thread and has
+    /// no `&EnginePlayer` to call this through.
+    fn resend_active_equalizer(&self, current: Option<&OutputKey>) -> Result<(), CoreError> {
+        let (default, output_equalizers) = self.eq_profiles.get();
+        let resolved = app_core::active_equalizer(&default, &output_equalizers, current).clone();
+        self.send(equalizer_command(&resolved))
     }
 
     /// The borrowed bundle every queue edit works through (`queue_ops`).
@@ -435,6 +458,15 @@ impl Player for EnginePlayer {
     fn subscribe(&self) -> Receiver<PlayerState> {
         self.hub.subscribe()
     }
+
+    fn set_output_hint(&self, output: Option<OutputInfo>) {
+        self.hub
+            .mutate(|inner| inner.state.current_output = output.clone());
+        // Best-effort, like every other internal command send: a disconnected engine
+        // means the app is shutting down, not something this synchronous setter can
+        // usefully report.
+        let _ = self.resend_active_equalizer(output.as_ref().map(|info| &info.key));
+    }
 }
 
 /// The settings the running player applies live. Each one is a single store or a single
@@ -474,15 +506,16 @@ impl PlayerSettings for EnginePlayer {
         }))
     }
 
-    fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError> {
-        // Resolved to points here rather than on the playback thread: the preset is a
-        // settings-page concept, and the engine only ever needs to know which filters to
-        // run. No cell to keep in step — nothing but the engine reads the curve.
-        self.send(Command::SetEqualizer {
-            curve: to_engine_curve(&equalizer),
-            preamp_db: equalizer.preamp_db,
-            auto_headroom: equalizer.auto_headroom,
-        })
+    fn set_equalizer_profiles(
+        &self,
+        default: EqualizerSettings,
+        output_equalizers: BTreeMap<OutputKey, OutputEq>,
+    ) -> Result<(), CoreError> {
+        self.eq_profiles.set(default, output_equalizers);
+        let current = self
+            .hub
+            .read(|inner| inner.state.current_output.as_ref().map(|info| info.key.clone()));
+        self.resend_active_equalizer(current.as_ref())
     }
 
     fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError> {
@@ -849,10 +882,50 @@ mod tests {
             app_core::EqualizerSettings::flat().with_preset(app_core::EqPreset::Flat),
         ] {
             assert!(
-                player.set_equalizer(equalizer.clone()).is_ok(),
+                player
+                    .set_equalizer_profiles(equalizer.clone(), Default::default())
+                    .is_ok(),
                 "{equalizer:?}"
             );
         }
+    }
+
+    /// An output with its own profile gets that curve, not the default — and switching
+    /// the hint to an output with no profile falls back to the default again. No engine
+    /// assertion beyond "no error": the resolution itself is `app_core`'s
+    /// `active_equalizer` test, already covered there.
+    #[test]
+    fn set_output_hint_resolves_to_that_outputs_own_profile() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        let default = app_core::EqualizerSettings::flat();
+        let key = app_core::OutputKey::new("car");
+        let mut profiles = std::collections::BTreeMap::new();
+        profiles.insert(
+            key.clone(),
+            app_core::OutputEq {
+                settings: app_core::EqualizerSettings::flat().with_preamp_db(-4.0),
+                ..app_core::OutputEq::default()
+            },
+        );
+        player
+            .set_equalizer_profiles(default, profiles)
+            .unwrap();
+
+        player.set_output_hint(Some(app_core::OutputInfo::new(
+            key.clone(),
+            "My Car",
+            app_core::OutputKind::Car,
+        )));
+        assert_eq!(
+            player.state().current_output.map(|info| info.key),
+            Some(key)
+        );
+
+        player.set_output_hint(None);
+        assert_eq!(player.state().current_output, None);
     }
 
     /// Both readers of the speed, plus the state the UI and MPRIS see: the cell the

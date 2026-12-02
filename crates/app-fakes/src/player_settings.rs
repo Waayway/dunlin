@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use app_core::{
-    AudioDevices, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputRatePolicy,
-    PlayerSettings, QualityPreference, ReplayGainMode,
+    AudioDevices, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq,
+    OutputKey, OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
 };
 
 /// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
@@ -17,9 +18,11 @@ pub struct AppliedSettings {
     /// Whether leveling is on, and the target it aims at — kept even while it is off, so
     /// a test can see that moving the target reached the player.
     pub loudness_leveling: (bool, LoudnessTarget),
-    /// The whole equalizer, preset and drawn curve both, so a test can see that clicking
-    /// a preset reached the player and not only the settings file.
+    /// The default equalizer, as last passed to `set_equalizer_profiles` — so a test can
+    /// see that clicking a preset reached the player and not only the settings file.
     pub equalizer: EqualizerSettings,
+    /// The per-output profiles, as last passed to `set_equalizer_profiles`.
+    pub output_equalizers: BTreeMap<OutputKey, OutputEq>,
 }
 
 impl Default for AppliedSettings {
@@ -32,6 +35,7 @@ impl Default for AppliedSettings {
             crossfade: CrossfadeSecs::OFF,
             loudness_leveling: (false, LoudnessTarget::DEFAULT),
             equalizer: EqualizerSettings::flat(),
+            output_equalizers: BTreeMap::new(),
         }
     }
 }
@@ -89,8 +93,14 @@ impl PlayerSettings for FakePlayerSettings {
         Ok(())
     }
 
-    fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError> {
-        self.lock().equalizer = equalizer;
+    fn set_equalizer_profiles(
+        &self,
+        default: EqualizerSettings,
+        output_equalizers: BTreeMap<OutputKey, OutputEq>,
+    ) -> Result<(), CoreError> {
+        let mut applied = self.lock();
+        applied.equalizer = default;
+        applied.output_equalizers = output_equalizers;
         Ok(())
     }
 
@@ -159,7 +169,9 @@ mod tests {
             .set_loudness_leveling(true, LoudnessTarget::new(-18))
             .unwrap();
         let equalizer = EqualizerSettings::flat().with_preset(app_core::EqPreset::Rock);
-        settings.set_equalizer(equalizer.clone()).unwrap();
+        settings
+            .set_equalizer_profiles(equalizer.clone(), BTreeMap::new())
+            .unwrap();
 
         assert_eq!(
             settings.applied(),
@@ -171,6 +183,7 @@ mod tests {
                 crossfade: CrossfadeSecs::new(6),
                 loudness_leveling: (true, LoudnessTarget::new(-18)),
                 equalizer,
+                output_equalizers: BTreeMap::new(),
             }
         );
     }

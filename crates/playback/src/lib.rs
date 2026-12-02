@@ -9,6 +9,7 @@ mod crossfade_cell;
 #[cfg(test)]
 mod dash_fixture;
 mod engine_player;
+mod eq_profiles_cell;
 mod equalizer_curve;
 mod events;
 mod load;

@@ -1,8 +1,8 @@
 use std::sync::mpsc::Receiver;
 
 use crate::{
-    BoxFuture, CoreError, PlayContext, PlaybackSpeed, Quality, RepeatMode, ShuffleMode, StreamInfo,
-    Track, TrackDuration,
+    BoxFuture, CoreError, OutputInfo, PlayContext, PlaybackSpeed, Quality, RepeatMode, ShuffleMode,
+    StreamInfo, Track, TrackDuration,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -71,6 +71,13 @@ pub struct PlayerState {
     /// the queue page's "Next from <title>" section heading reads. `None` for an empty
     /// or context-less queue.
     pub context_title: Option<String>,
+    /// The output actually in use right now, from the engine's own
+    /// `EngineEvent::OutputChanged` or a host's `Player::set_output_hint` — whichever
+    /// last said something. `None` before either has: at startup, or on a sink that
+    /// cannot tell (see `audio_engine::sink::AudioSink::output_name`). What the
+    /// per-output equalizer resolves against (`app_settings::Settings::active_equalizer`)
+    /// and what the settings page's "Editing: This output" tab names.
+    pub current_output: Option<OutputInfo>,
 }
 
 impl PlayerState {
@@ -110,6 +117,7 @@ impl Default for PlayerState {
             repeat: RepeatMode::default(),
             context: PlayContext::default(),
             context_title: None,
+            current_output: None,
         }
     }
 }
@@ -207,6 +215,15 @@ pub trait Player: Send + Sync {
 
     /// A channel that receives a new snapshot after every state change.
     fn subscribe(&self) -> Receiver<PlayerState>;
+
+    /// Tells the player which output is in use, for a host that knows better than the
+    /// engine's own `EngineEvent::OutputChanged` can — Android, whose sink has no device
+    /// name to resolve but whose `AudioManager` route callback knows exactly whether it
+    /// is the speaker, a wired jack, a car or a pair of headphones. Desktop never calls
+    /// this; the engine's own event is authoritative there. Synchronous and immediate,
+    /// like `state`/`subscribe`: it only updates `PlayerState.current_output` and
+    /// re-sends the equalizer that output resolves to, same as the engine event does.
+    fn set_output_hint(&self, output: Option<OutputInfo>);
 }
 
 #[cfg(test)]

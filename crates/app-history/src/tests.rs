@@ -408,6 +408,8 @@ impl Player for SnapshotPlayer {
             .push(sender);
         receiver
     }
+
+    fn set_output_hint(&self, _output: Option<app_core::OutputInfo>) {}
 }
 
 fn a_track() -> Track {

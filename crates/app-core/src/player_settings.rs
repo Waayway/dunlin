@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
+
 use crate::{
-    CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputRatePolicy,
-    QualityPreference, ReplayGainMode,
+    CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq, OutputKey,
+    OutputRatePolicy, QualityPreference, ReplayGainMode,
 };
 
 /// The settings a running player applies live, split out of [`crate::Player`] so the
@@ -34,15 +36,24 @@ pub trait PlayerSettings: Send + Sync {
     fn set_loudness_leveling(&self, enabled: bool, target: LoudnessTarget)
     -> Result<(), CoreError>;
 
-    /// The parametric equalizer, applied to everything the engine plays (TIDAL streams
-    /// today, local files when there are any) after normalisation and before the volume
-    /// slider — see the gain-staging comment on `audio_engine`'s playback worker.
+    /// The default equalizer plus every output's own profile. The player resolves which
+    /// one actually applies from whichever output is current (`PlayerState.current_output`,
+    /// set by the engine's own `EngineEvent::OutputChanged` or a host's
+    /// `Player::set_output_hint`) and sends only that one curve to the engine — see
+    /// `app_settings::Settings::active_equalizer`, which this mirrors so a caller never
+    /// has to resolve it itself. Called again, with the same resolution, whenever the
+    /// current output changes, so switching to a USB DAC with its own profile retunes
+    /// the live signal without a settings-page click.
     ///
-    /// Unlike the three setters above this one applies *immediately*, mid-track: the
+    /// Unlike the three setters above this applies *immediately*, mid-track: the
     /// equalizer is a stage on the output rather than a per-track multiplier fixed when
     /// the track was loaded, which is what makes the settings page audible while you drag
     /// a band. A flat curve bypasses the stage entirely.
-    fn set_equalizer(&self, equalizer: EqualizerSettings) -> Result<(), CoreError>;
+    fn set_equalizer_profiles(
+        &self,
+        default: EqualizerSettings,
+        output_equalizers: BTreeMap<OutputKey, OutputEq>,
+    ) -> Result<(), CoreError>;
 
     /// How long the next track overlaps the one playing.
     /// [`CrossfadeSecs::OFF`] keeps every boundary gapless. Applies from the next track

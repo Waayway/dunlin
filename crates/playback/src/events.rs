@@ -4,11 +4,13 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, PlayReporter, PlaybackSpeed,
-    PlaybackStatus, StreamInfo, StreamResolver, Track, TrackDuration,
+    BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, OutputInfo, OutputKind,
+    PlayReporter, PlaybackSpeed, PlaybackStatus, StreamInfo, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 
+use crate::eq_profiles_cell::EqProfilesCell;
+use crate::equalizer_curve::equalizer_command;
 use crate::load::{self, resolve_and_queue_next};
 use crate::prefetch;
 use crate::state_hub::{Inner, StateHub};
@@ -33,6 +35,10 @@ pub(crate) struct Deps {
     /// Read on every resolve (what a previous play measured) and written when the engine
     /// reports a measurement, which is the only place in the app that writes it.
     pub(crate) loudness: Arc<dyn LoudnessCache>,
+    /// Read on every `EngineEvent::OutputChanged`, to resolve which profile the newly
+    /// current output should play. See [`crate::engine_player::EnginePlayer`]'s own
+    /// field of the same type, which `PlayerSettings::set_equalizer_profiles` writes.
+    pub(crate) eq_profiles: Arc<EqProfilesCell>,
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -170,6 +176,23 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 inner.state.buffering = false;
                 recompute_stream_info(inner);
             });
+        }
+        EngineEvent::OutputChanged { name } => {
+            // Desktop's only source of "which output is current" — cpal resolves a
+            // real device name, so the kind is unknown here (`OutputKind::Other`) and
+            // the key is that same name. Android's sink never reports one (its route
+            // comes from `Player::set_output_hint` instead), so this arm never fires
+            // there — see `AudioSink::output_name`'s own doc comment.
+            let info = name.map(|name| OutputInfo::new(app_core::OutputKey::new(name.clone()), name, OutputKind::Other));
+            hub.mutate(|inner| inner.state.current_output = info.clone());
+            let (default, output_equalizers) = deps.eq_profiles.get();
+            let resolved = app_core::active_equalizer(
+                &default,
+                &output_equalizers,
+                info.as_ref().map(|info| &info.key),
+            )
+            .clone();
+            let _ = sender.send(equalizer_command(&resolved));
         }
     }
 }

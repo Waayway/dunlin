@@ -2,8 +2,8 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use app_core::{
-    BoxFuture, CoreError, PlayContext, PlaybackStatus, Player, PlayerState, RepeatMode,
-    ShuffleMode, Track, TrackDuration,
+    BoxFuture, CoreError, OutputInfo, PlayContext, PlaybackStatus, Player, PlayerState,
+    RepeatMode, ShuffleMode, Track, TrackDuration,
 };
 
 use crate::fake_queue::Edit;
@@ -324,6 +324,10 @@ impl Player for FakePlayer {
         let (sender, receiver) = channel();
         self.lock().subscribers.push(sender);
         receiver
+    }
+
+    fn set_output_hint(&self, output: Option<OutputInfo>) {
+        self.mutate(|state| state.current_output = output);
     }
 }
 
