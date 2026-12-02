@@ -29,6 +29,15 @@ pub struct EqualizerSettings {
     /// settings page's graph, ignored while a named preset is chosen.
     pub custom: ParametricEq,
     pub preamp_db: f32,
+    /// Whether the engine turns the whole signal down by the curve's own peak boost
+    /// before the bands, so a full-scale track cannot clip on the bands alone. Off by
+    /// default (and for any file from before this field existed): pushing a band up is
+    /// then free to make that band louder rather than turning the rest of the curve
+    /// down to make room for it, which is what an equalizer is for. The engine's own
+    /// peak limiter (`audio_engine::equalizer::Limiter`) stays active either way, so a
+    /// transient a boosted band pushes over full scale is still caught — just not by
+    /// turning the music down ahead of time.
+    pub auto_headroom: bool,
 }
 
 impl EqualizerSettings {
@@ -60,6 +69,7 @@ impl EqualizerSettings {
             } else {
                 0.0
             },
+            auto_headroom: self.auto_headroom,
         }
     }
 
@@ -76,6 +86,13 @@ impl EqualizerSettings {
         }
     }
 
+    pub fn with_auto_headroom(self, auto_headroom: bool) -> Self {
+        Self {
+            auto_headroom,
+            ..self
+        }
+    }
+
     /// Moves point `index` of the *custom* curve and selects it.
     ///
     /// Editing a point while a named preset is showing starts the custom curve from
@@ -87,6 +104,7 @@ impl EqualizerSettings {
             preset: EqPreset::Custom,
             custom: self.points().with_point_updated(index, point),
             preamp_db: self.preamp_db,
+            auto_headroom: self.auto_headroom,
         }
     }
 
@@ -97,6 +115,7 @@ impl EqualizerSettings {
             preset: EqPreset::Custom,
             custom: self.points().with_point_added(point),
             preamp_db: self.preamp_db,
+            auto_headroom: self.auto_headroom,
         }
     }
 
@@ -107,6 +126,7 @@ impl EqualizerSettings {
             preset: EqPreset::Custom,
             custom: self.points().with_point_removed(index),
             preamp_db: self.preamp_db,
+            auto_headroom: self.auto_headroom,
         }
     }
 }
@@ -175,6 +195,33 @@ mod tests {
         assert_eq!(clamped.preamp_db, PREAMP_MAX_DB);
         let clamped_low = EqualizerSettings::flat().with_preamp_db(-99.0);
         assert_eq!(clamped_low.preamp_db, PREAMP_MIN_DB);
+    }
+
+    #[test]
+    fn auto_headroom_is_off_by_default_and_survives_a_point_edit() {
+        assert!(!EqualizerSettings::flat().auto_headroom);
+        let on = EqualizerSettings::flat().with_auto_headroom(true);
+        assert!(on.auto_headroom);
+        let edited =
+            on.with_point_updated(0, EqPoint::new(BandKind::Peak, 1_000.0, 3.0, 1.41, true));
+        assert!(
+            edited.auto_headroom,
+            "editing a point must not reset an unrelated flag"
+        );
+        let text = serde_json::to_string(&edited).unwrap();
+        assert_eq!(
+            serde_json::from_str::<EqualizerSettings>(&text).unwrap(),
+            edited
+        );
+    }
+
+    /// A file saved before `auto_headroom` existed has no such key at all; it must load
+    /// with the flag off, not fail to parse.
+    #[test]
+    fn a_file_from_before_auto_headroom_existed_loads_with_it_off() {
+        let settings: EqualizerSettings =
+            serde_json::from_str(r#"{"preset": "flat", "preamp_db": 0.0}"#).unwrap();
+        assert!(!settings.auto_headroom);
     }
 
     #[test]

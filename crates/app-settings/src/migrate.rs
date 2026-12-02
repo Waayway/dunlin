@@ -64,7 +64,7 @@ use crate::settings::Settings;
 ///   let the keyboard be changed at all), so there is no `upgrade_11_to_12`, only the
 ///   version bump. A chord in the table that is not a chord costs its own entry and
 ///   nothing else, which is `ShortcutOverrides`' own reader rather than a step here.
-/// - **13** — today: the ten-band equalizer's `equalizer.custom` (ten whole-dB gains,
+/// - **13** — the ten-band equalizer's `equalizer.custom` (ten whole-dB gains,
 ///   one per fixed ISO centre) becomes [`app_core::ParametricEq`]'s `points` list, and
 ///   `equalizer.preamp_db` exists next to it. `upgrade_12_to_13` turns each of the ten
 ///   old gains into a peak point at that centre and the old shared Q, so a v12 custom
@@ -72,7 +72,16 @@ use crate::settings::Settings;
 ///   the pre-amp has nothing to come from, so it starts at 0 dB. The six named presets
 ///   needed no data migration — [`app_core::EqPreset::points`] already resolves them to
 ///   the same ten centres — only the version bump their own shape rides along with.
-pub const CURRENT_VERSION: u32 = 13;
+/// - **14** — today: `equalizer.auto_headroom` exists — whether the engine turns the
+///   whole signal down by the curve's own peak boost before the bands, versus letting a
+///   boosted band keep its own gain and leaving clipping to the engine's own peak
+///   limiter instead. Additive, and the default an older file gets from `Default` is
+///   `false`: every file through v13 was written when the engine had no other choice
+///   but what `true` means today, so leaving it off is not "forgetting" anything that
+///   file ever asked for — it is the fix for the very complaint that prompted this
+///   version ("it gets quieter when i push eq up"). Hence no `upgrade_13_to_14`, only
+///   the version bump.
+pub const CURRENT_VERSION: u32 = 14;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -828,6 +837,25 @@ mod tests {
             assert_eq!(point.gain_db, gain);
             assert_eq!(point.q, app_core::EQ_BAND_Q);
             assert!(point.enabled);
+        }
+    }
+
+    /// v14 added `equalizer.auto_headroom`. Every older file — including a v13 one,
+    /// which already had an equalizer but not this flag — has to land on `false`: the
+    /// engine's one and only behaviour through v13 is what `true` means today, so a
+    /// file written under that behaviour is not owed it back, and `false` is the fix the
+    /// owner actually asked for.
+    #[test]
+    fn a_file_from_before_auto_headroom_existed_has_it_switched_off() {
+        for text in [
+            r#"{"version": 13, "equalizer": {"preset": "rock", "preamp_db": -2.0}}"#,
+            r#"{"version": 12, "equalizer": {"preset": "custom", "custom": [6,0,0,0,0,0,0,0,0,0]}}"#,
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(!settings.equalizer.auto_headroom, "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
         }
     }
 

@@ -65,6 +65,10 @@ declare -a PER_OS_DEPS=(
     "keepawake|*-apple-darwin"
     "keepawake|*-pc-windows-*"
     "keyring|*"
+    # phase 12's macOS media-controls backend. It is a dependency of `dunlin`, which
+    # cannot be checked at all here (see NOT_CHECKED) because it links gpui's platform
+    # backend; checking the crate it actually calls into is the next best thing.
+    "souvlaki|*-apple-darwin"
 )
 
 declare -a NEEDS_C_TOOLCHAIN=(

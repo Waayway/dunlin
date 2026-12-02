@@ -19,14 +19,26 @@ pub struct Equalizer {
 }
 
 impl Equalizer {
-    pub fn new(curve: &EqCurve, sample_rate: u32, channels: u16, preamp_db: f32) -> Self {
+    pub fn new(
+        curve: &EqCurve,
+        sample_rate: u32,
+        channels: u16,
+        preamp_db: f32,
+        auto_headroom: bool,
+    ) -> Self {
         let channels = channels.max(1);
         let sections: Vec<Biquad> = curve
             .bands()
             .iter()
             .filter_map(|band| band.biquad(sample_rate))
             .collect();
-        let headroom = Self::combined_scale(curve, sample_rate, sections.is_empty(), preamp_db);
+        let headroom = Self::combined_scale(
+            curve,
+            sample_rate,
+            sections.is_empty(),
+            preamp_db,
+            auto_headroom,
+        );
         Self {
             sample_rate,
             channels,
@@ -35,19 +47,21 @@ impl Equalizer {
         }
     }
 
-    /// The automatic headroom (0 dB for a curve whose every band fell off the top, or
-    /// that only cuts) and the pre-amp, as one linear multiplier applied before the
-    /// filters. A non-finite pre-amp is read as 0 dB rather than reaching the signal.
+    /// The automatic headroom (0 dB whenever `auto_headroom` is off, or the curve's
+    /// every band fell off the top, or the curve only cuts) and the pre-amp, as one
+    /// linear multiplier applied before the filters. A non-finite pre-amp is read as
+    /// 0 dB rather than reaching the signal.
     fn combined_scale(
         curve: &EqCurve,
         sample_rate: u32,
         sections_empty: bool,
         preamp_db: f32,
+        auto_headroom: bool,
     ) -> f64 {
-        let headroom_scale = if sections_empty {
-            1.0
-        } else {
+        let headroom_scale = if auto_headroom && !sections_empty {
             curve.headroom_scale(sample_rate)
+        } else {
+            1.0
         };
         let preamp_scale = if preamp_db.is_finite() {
             10f64.powf(preamp_db as f64 / 20.0)
@@ -71,14 +85,19 @@ impl Equalizer {
     /// the existing chain by position: a band whose parameters changed keeps its
     /// history and only its coefficients move; a band added past the old length starts
     /// fresh (there is no history to carry over); a band removed drops its slot.
-    pub fn retune(&mut self, curve: &EqCurve, preamp_db: f32) {
+    pub fn retune(&mut self, curve: &EqCurve, preamp_db: f32, auto_headroom: bool) {
         let sections: Vec<Biquad> = curve
             .bands()
             .iter()
             .filter_map(|band| band.biquad(self.sample_rate))
             .collect();
-        self.headroom =
-            Self::combined_scale(curve, self.sample_rate, sections.is_empty(), preamp_db);
+        self.headroom = Self::combined_scale(
+            curve,
+            self.sample_rate,
+            sections.is_empty(),
+            preamp_db,
+            auto_headroom,
+        );
         for chain in self.chains.iter_mut() {
             let kept = chain.len().min(sections.len());
             for (slot, new) in chain[..kept].iter_mut().zip(&sections[..kept]) {
@@ -135,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_flat_curve_is_a_bypass_and_touches_nothing() {
-        let mut stage = Equalizer::new(&EqCurve::flat(), RATE, 2, 0.0);
+        let mut stage = Equalizer::new(&EqCurve::flat(), RATE, 2, 0.0, true);
         assert!(stage.is_bypass());
         assert_eq!(stage.headroom_db(), 0.0);
         let original: Vec<f32> = (0..64).map(|i| (i as f32 / 64.0) - 0.5).collect();
@@ -150,7 +169,7 @@ mod tests {
     #[test]
     fn a_curve_that_is_all_above_nyquist_collapses_to_a_bypass() {
         let curve = EqCurve::new([EqBand::new(16_000.0, 12.0, Q)]);
-        let mut stage = Equalizer::new(&curve, 16_000, 2, 0.0);
+        let mut stage = Equalizer::new(&curve, 16_000, 2, 0.0, true);
         assert!(stage.is_bypass());
         let original = vec![0.9f32, -0.9, 0.5, -0.5];
         let mut samples = original.clone();
@@ -161,13 +180,13 @@ mod tests {
     #[test]
     fn a_stage_only_fits_the_format_it_was_built_for() {
         let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
-        let stage = Equalizer::new(&curve, RATE, 2, 0.0);
+        let stage = Equalizer::new(&curve, RATE, 2, 0.0, true);
         assert!(stage.fits(RATE, 2));
         assert!(!stage.fits(44_100, 2));
         assert!(!stage.fits(RATE, 1));
         // A zero channel count is read as mono, the same way the sink and the gain ramp
         // read it, so it cannot make a stage that fits nothing.
-        assert!(Equalizer::new(&curve, RATE, 0, 0.0).fits(RATE, 0));
+        assert!(Equalizer::new(&curve, RATE, 0, 0.0, true).fits(RATE, 0));
     }
 
     /// The two channels of a stereo stage must not share filter state: feeding one channel
@@ -175,7 +194,7 @@ mod tests {
     #[test]
     fn the_channels_are_filtered_independently() {
         let curve = EqCurve::new([EqBand::new(1_000.0, 12.0, Q)]);
-        let mut stage = Equalizer::new(&curve, RATE, 2, 0.0);
+        let mut stage = Equalizer::new(&curve, RATE, 2, 0.0, true);
         let mut samples = Vec::new();
         for index in 0..RATE as usize / 10 {
             let phase = std::f32::consts::TAU * 1_000.0 * index as f32 / RATE as f32;
@@ -194,7 +213,7 @@ mod tests {
     #[test]
     fn the_headroom_is_the_curves_peak_plus_the_margin() {
         let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
-        let stage = Equalizer::new(&curve, RATE, 2, 0.0);
+        let stage = Equalizer::new(&curve, RATE, 2, 0.0, true);
         let expected = -(6.0 + super::super::curve::HEADROOM_MARGIN_DB);
         assert!(
             (stage.headroom_db() - expected).abs() < 0.1,
@@ -203,12 +222,46 @@ mod tests {
         );
     }
 
+    /// The brief's whole point, at the stage level: with `auto_headroom` off a boosted
+    /// band is not turned down to make room for itself — the headroom is exactly 0 dB,
+    /// whatever the curve's own peak is.
+    #[test]
+    fn auto_headroom_off_applies_no_automatic_attenuation() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let stage = Equalizer::new(&curve, RATE, 2, 0.0, false);
+        assert_eq!(stage.headroom_db(), 0.0);
+    }
+
+    /// With `auto_headroom` off the pre-amp still has to reach the signal: the flag
+    /// only switches off the *automatic* attenuation, not the user's own.
+    #[test]
+    fn auto_headroom_off_still_applies_the_preamp() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let stage = Equalizer::new(&curve, RATE, 2, -3.0, false);
+        assert!((stage.headroom_db() - -3.0).abs() < 1e-6);
+    }
+
+    /// `retune` has to pick up a change to `auto_headroom` too, the same as a change to
+    /// the curve or the pre-amp — this is what lets the settings page's toggle take
+    /// effect immediately rather than only on the next format change.
+    #[test]
+    fn retuning_changes_auto_headroom_too() {
+        let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
+        let mut stage = Equalizer::new(&curve, RATE, 2, 0.0, false);
+        assert_eq!(stage.headroom_db(), 0.0);
+        stage.retune(&curve, 0.0, true);
+        let expected = -(6.0 + super::super::curve::HEADROOM_MARGIN_DB);
+        assert!((stage.headroom_db() - expected).abs() < 0.1);
+        stage.retune(&curve, 0.0, false);
+        assert_eq!(stage.headroom_db(), 0.0);
+    }
+
     /// A buffer whose length is not a whole number of frames (a decoder can hand one over
     /// at the end of a stream) must not panic or shift the channels.
     #[test]
     fn a_partial_frame_is_handled_rather_than_panicking() {
         let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
-        let mut stage = Equalizer::new(&curve, RATE, 2, 0.0);
+        let mut stage = Equalizer::new(&curve, RATE, 2, 0.0, true);
         let mut samples = vec![0.25f32; 5];
         stage.process(&mut samples);
         assert!(samples.iter().all(|sample| sample.is_finite()));
@@ -223,8 +276,8 @@ mod tests {
         let curve = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
         let input: Vec<f32> = (0..256).map(|i| (i as f32 * 0.1).sin() * 0.4).collect();
 
-        let mut left_running = Equalizer::new(&curve, RATE, 1, 0.0);
-        let mut retuned = Equalizer::new(&curve, RATE, 1, 0.0);
+        let mut left_running = Equalizer::new(&curve, RATE, 1, 0.0, true);
+        let mut retuned = Equalizer::new(&curve, RATE, 1, 0.0, true);
 
         let mut first_half_a = input[..128].to_vec();
         left_running.process(&mut first_half_a);
@@ -232,7 +285,7 @@ mod tests {
         retuned.process(&mut first_half_b);
         assert_eq!(first_half_a, first_half_b, "both start identically");
 
-        retuned.retune(&curve, 0.0);
+        retuned.retune(&curve, 0.0, true);
 
         let mut second_half_a = input[128..].to_vec();
         left_running.process(&mut second_half_a);
@@ -250,13 +303,13 @@ mod tests {
     fn retuning_to_a_different_band_count_does_not_panic() {
         let one_band = EqCurve::new([EqBand::new(1_000.0, 6.0, Q)]);
         let two_bands = EqCurve::new([EqBand::new(1_000.0, 6.0, Q), EqBand::new(4_000.0, 4.0, Q)]);
-        let mut stage = Equalizer::new(&one_band, RATE, 2, 0.0);
+        let mut stage = Equalizer::new(&one_band, RATE, 2, 0.0, true);
         let mut samples = vec![0.3f32; 64];
         stage.process(&mut samples);
-        stage.retune(&two_bands, 0.0);
+        stage.retune(&two_bands, 0.0, true);
         stage.process(&mut samples);
         assert!(samples.iter().all(|sample| sample.is_finite()));
-        stage.retune(&EqCurve::flat(), 0.0);
+        stage.retune(&EqCurve::flat(), 0.0, true);
         assert!(stage.is_bypass());
     }
 
@@ -264,7 +317,7 @@ mod tests {
     /// read through a filter, just a flat gain before one.
     #[test]
     fn the_preamp_alone_scales_a_bandless_curve() {
-        let mut stage = Equalizer::new(&EqCurve::flat(), RATE, 1, -6.0);
+        let mut stage = Equalizer::new(&EqCurve::flat(), RATE, 1, -6.0, true);
         assert!(!stage.is_bypass());
         assert!((stage.headroom_db() - -6.0).abs() < 0.01);
         let mut samples = vec![1.0f32; 4];
@@ -279,7 +332,7 @@ mod tests {
     /// the stage" rule the bands themselves follow.
     #[test]
     fn a_non_finite_preamp_is_read_as_no_preamp_at_all() {
-        let stage = Equalizer::new(&EqCurve::flat(), RATE, 1, f32::NAN);
+        let stage = Equalizer::new(&EqCurve::flat(), RATE, 1, f32::NAN, true);
         assert_eq!(stage.headroom_db(), 0.0);
         assert!(stage.is_bypass());
     }

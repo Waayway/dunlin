@@ -6,7 +6,7 @@ use super::event::{EngineEvent, PlaybackState};
 use super::gain::{FadeGoal, GainRamp};
 use super::output_rate::OutputRatePolicy;
 use crate::decoder::{Decoder, TrackFormat};
-use crate::equalizer::{EqCurve, Equalizer};
+use crate::equalizer::{EqCurve, Equalizer, Limiter};
 use crate::loudness::{LevelingSettings, LoudnessMeter};
 use crate::rates::RateSet;
 use crate::resampler::Resampler;
@@ -73,11 +73,24 @@ struct Worker<F> {
     /// The pre-amp applied before the curve's bands, changed alongside `eq_curve` by
     /// the same command. 0 dB by default.
     eq_preamp_db: f32,
+    /// Whether the automatic headroom is on, changed alongside `eq_curve` by the same
+    /// command. Off by default: pushing a band up then keeps that band's own gain
+    /// instead of turning the whole signal down to make room for it. The peak limiter
+    /// below applies either way, so this only decides whether headroom is pre-emptive
+    /// or purely reactive, not whether clipping is possible.
+    eq_auto_headroom: bool,
     /// The filters that curve was turned into, built on the first buffer that reaches the
     /// sink (which is where the output rate and channel count are known) and rebuilt when
     /// the curve or the format changes. `None` while the curve is flat and the pre-amp
     /// is 0 dB.
     equalizer: Option<Equalizer>,
+    /// The peak limiter that follows the equalizer's filters, built and rebuilt the same
+    /// way and for the same reason `equalizer` is, but tracked separately: a seek or a
+    /// fresh `Load` resets this one (it holds real, buffered audio) without disturbing
+    /// `equalizer`'s filter state (a few samples of history, harmless to carry over) —
+    /// see `commands::Worker::load`/`seek_by_bytes`/`seek_by_time` and this crate's
+    /// `equalizer` module docs.
+    limiter: Option<Limiter>,
     /// Whether the track being decoded is being measured as it plays.
     measure: bool,
     /// That track's meter, built on the first buffer that reaches the sink (which is
@@ -140,7 +153,9 @@ pub(super) fn run<F>(
         leveling: LevelingSettings::default(),
         eq_curve: EqCurve::flat(),
         eq_preamp_db: 0.0,
+        eq_auto_headroom: false,
         equalizer: None,
+        limiter: None,
         measure: false,
         meter: None,
         policy,
@@ -343,6 +358,12 @@ where
         // track's remaining audio is dropped rather than left mixing under a third track.
         self.fade = None;
         let Some(next) = self.next.take() else {
+            // Nothing will push another buffer through the limiter again, so whatever
+            // it is still holding back for its lookahead window has to come out now or
+            // be lost — the last couple of milliseconds of the track. Not done on the
+            // gapless path below: the limiter is a stage on the *output*, like the
+            // equalizer it follows, and keeps running across that boundary instead.
+            self.flush_limiter();
             self.decoder = None;
             self.sink.close();
             self.state = PlaybackState::Stopped;
@@ -355,6 +376,23 @@ where
         };
         self.emit(EngineEvent::TrackEnded);
         self.continue_gaplessly(next);
+    }
+
+    /// Releases whatever the limiter is still holding back for its lookahead window —
+    /// see `finish_track`'s only caller for why this matters and the gapless path's
+    /// absence of it.
+    fn flush_limiter(&mut self) {
+        let Some(limiter) = self.limiter.as_mut() else {
+            return;
+        };
+        let mut tail = limiter.flush();
+        if tail.is_empty() {
+            return;
+        }
+        self.gain
+            .apply(&mut tail, self.output_channels, self.output_rate, 1.0);
+        self.write_to_sink(&tail, self.output_channels);
+        self.maybe_emit_position();
     }
 
     /// Switches to a `QueueNext`-ed track at the current track's boundary.
@@ -488,27 +526,49 @@ where
         self.maybe_emit_position();
     }
 
-    /// Runs the equalizer over one buffer, building the filters on the first buffer that
-    /// needs them and rebuilding them when the rate or the channel count changes (the
-    /// coefficients are derived from the rate, and there is one filter chain per channel).
+    /// Runs the equalizer's filters, then its limiter, over one buffer — building each on
+    /// the first buffer that needs it and rebuilding it when the rate or the channel
+    /// count changes (both are derived from the format, and there is one filter chain —
+    /// and one limiter — per channel count rather than per channel). The two are tracked
+    /// independently rather than as one "fits" check: a seek or fresh `Load` resets
+    /// `self.limiter` on its own (see this struct's field docs) without touching
+    /// `self.equalizer`, and rebuilding only the one that is actually missing is what
+    /// lets the limiter come back on the next buffer without losing the filters'
+    /// continuity across that same reset.
+    ///
+    /// `buffer.samples` may come out shorter than it went in (the limiter buffers up to
+    /// its lookahead window before releasing anything) or, right after this stage is
+    /// built, empty — both are handled downstream: an empty slice is a no-op for the
+    /// volume ramp and the sink write that follow.
     ///
     /// Only called with a curve that is not flat or a pre-amp that is not 0 dB; a flat,
     /// preamp-less curve never gets this far, which is what keeps the bypass free.
     fn equalize(&mut self, buffer: &mut crate::decoder::AudioBuffer) {
-        let fits = self
+        let equalizer_fits = self
             .equalizer
             .as_ref()
             .is_some_and(|stage| stage.fits(buffer.sample_rate, buffer.channels));
-        if !fits {
+        if !equalizer_fits {
             self.equalizer = Some(Equalizer::new(
                 &self.eq_curve,
                 buffer.sample_rate,
                 buffer.channels,
                 self.eq_preamp_db,
+                self.eq_auto_headroom,
             ));
+        }
+        let limiter_fits = self
+            .limiter
+            .as_ref()
+            .is_some_and(|limiter| limiter.fits(buffer.sample_rate, buffer.channels));
+        if !limiter_fits {
+            self.limiter = Some(Limiter::new(buffer.sample_rate, buffer.channels));
         }
         if let Some(stage) = self.equalizer.as_mut() {
             stage.process(&mut buffer.samples);
+        }
+        if let Some(limiter) = self.limiter.as_mut() {
+            buffer.samples = limiter.process(&buffer.samples);
         }
     }
 
