@@ -232,7 +232,9 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
             Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
             filter.clone(),
         ),
-        library: Arc::new(tidal_api::TidalLibrary::new(handle.clone())),
+        library: Arc::new(tidal_api::CachedLibrary::new(Arc::new(
+            tidal_api::TidalLibrary::new(handle.clone()),
+        ))),
         player: engine_player.clone(),
         session,
         background: bridge,
