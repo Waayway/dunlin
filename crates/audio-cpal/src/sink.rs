@@ -68,6 +68,15 @@ impl AudioSink for CpalSink {
         )
     }
 
+    /// Resolves the system default to its real name rather than reporting it as
+    /// "default", so the output key a caller builds from this still means the same
+    /// physical device after the default moves — see the trait's own doc comment.
+    fn output_name(&self) -> Option<String> {
+        pick_device(self.device_name.as_deref())
+            .ok()
+            .map(|device| device.to_string())
+    }
+
     fn open(&mut self, sample_rate: u32, channels: u16) -> Result<(), SinkError> {
         let device = pick_device(self.device_name.as_deref())?;
         let config = cpal::StreamConfig {
@@ -155,6 +164,12 @@ mod tests {
         let mut sink = CpalSink::with_device(Some("definitely-not-a-real-device".to_string()));
         let err = sink.open(44_100, 2).expect_err("no such device");
         assert!(matches!(err, SinkError::NoDevice));
+    }
+
+    #[test]
+    fn output_name_is_none_for_a_device_that_does_not_exist_and_never_panics() {
+        let sink = CpalSink::with_device(Some("definitely-not-a-real-device".to_string()));
+        assert_eq!(sink.output_name(), None);
     }
 
     #[test]

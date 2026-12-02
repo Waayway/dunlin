@@ -31,6 +31,16 @@ pub trait AudioSink {
         None
     }
 
+    /// The name of the device actually in use, when the sink can tell — for a desktop
+    /// sink this must already be the *resolved* name, never the literal "default", so a
+    /// caller tracking "which output is this" cannot be handed a name that means
+    /// something different every time the system default moves. `None` (the default)
+    /// is right for a sink with no such concept at all (`NullSink`, `WavSink`) and is
+    /// also what a caller sees before this sink has ever picked a real device.
+    fn output_name(&self) -> Option<String> {
+        None
+    }
+
     /// Writes interleaved samples, returns how many were accepted (may be
     /// fewer than `samples.len()` under back-pressure).
     fn write(&mut self, samples: &[f32]) -> Result<usize, SinkError>;

@@ -5,6 +5,7 @@ mod device_rates;
 mod equalizer;
 mod gapless;
 mod loudness;
+mod output_changed;
 mod speed;
 mod transport;
 

@@ -36,4 +36,15 @@ pub enum EngineEvent {
         bit_depth: Option<u32>,
         channels: u16,
     },
+    /// The resolved name of the output the sink actually has open, from
+    /// [`crate::sink::AudioSink::output_name`] — emitted after every successful sink
+    /// open and after a `SetDevice` that reopens it, but only when the name itself
+    /// changed (a `None`-reporting sink, or the system default resolving to the same
+    /// device it already was, emits this at most once). What a caller tracking "which
+    /// output is this" (the per-output equalizer, Android's route callback) actually
+    /// watches, rather than the raw device name `SetDevice` was given — that name can be
+    /// `None` ("use the system default") or stale the moment the default moves.
+    OutputChanged {
+        name: Option<String>,
+    },
 }

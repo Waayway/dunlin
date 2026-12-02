@@ -42,6 +42,11 @@ struct Worker<F> {
     /// (an equalizer point dragged at 60 Hz is 60 of them a second), and tearing down and
     /// reopening the output for each one is audible as the stream stuttering or dropping.
     device: Option<String>,
+    /// The name `maybe_emit_output_changed` last reported (or `None`, at startup), so a
+    /// sink that keeps resolving to the same device across opens — overwhelmingly the
+    /// common case — emits `EngineEvent::OutputChanged` once rather than on every
+    /// `Load`.
+    last_output_name: Option<String>,
     decoder: Option<Decoder>,
     resampler: Option<Resampler>,
     next: Option<QueuedTrack>,
@@ -137,6 +142,7 @@ pub(super) fn run<F>(
         sink_factory,
         sink: initial_sink,
         device: None,
+        last_output_name: None,
         decoder: None,
         resampler: None,
         next: None,
@@ -222,6 +228,18 @@ where
 {
     fn emit(&self, event: EngineEvent) {
         let _ = self.events.send(event);
+    }
+
+    /// Emits `EngineEvent::OutputChanged` when the sink's own resolved name
+    /// (`AudioSink::output_name`) differs from what was last reported — see that
+    /// event's own doc comment for why this is keyed off the sink's answer rather than
+    /// the raw device name a `SetDevice` command carried.
+    pub(super) fn maybe_emit_output_changed(&mut self) {
+        let name = self.sink.output_name();
+        if name != self.last_output_name {
+            self.last_output_name = name.clone();
+            self.emit(EngineEvent::OutputChanged { name });
+        }
     }
 
     fn step(&mut self) {
@@ -412,6 +430,7 @@ where
                 self.emit(EngineEvent::StateChanged(PlaybackState::Stopped));
                 return;
             }
+            self.maybe_emit_output_changed();
             self.output_rate = target_rate;
             self.output_channels = next.format.channels;
         }

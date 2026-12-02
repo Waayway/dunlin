@@ -152,6 +152,7 @@ where
             self.emit(EngineEvent::Error(format!("failed to open sink: {e}")));
             return;
         }
+        self.maybe_emit_output_changed();
         self.output_rate = output_rate;
         self.output_channels = format.channels;
         self.resampler = self.resampler_for(format);
@@ -428,6 +429,7 @@ where
         self.device = name.clone();
         self.sink.close();
         self.sink = (self.sink_factory)(name.as_deref());
+        self.maybe_emit_output_changed();
         if self.output_rate == 0 {
             return;
         }
@@ -442,6 +444,8 @@ where
         }
         if let Err(e) = self.sink.open(self.output_rate, self.output_channels) {
             self.emit(EngineEvent::Error(format!("failed to open device: {e}")));
+            return;
         }
+        self.maybe_emit_output_changed();
     }
 }
