@@ -13,7 +13,7 @@ use integrations::presence::app_id_from_env;
 use integrations::{IntegrationState, IntegrationsHandle, SecretStore, keys};
 
 use crate::integrations_runtime::lock;
-use crate::os_media::OsMediaStatus;
+use crate::os_media::{LastEventTracker, OsMediaStatus};
 
 /// `app_core::IntegrationsControl` over the real `integrations` crate: the statuses the
 /// settings page shows, and the four actions it offers (check a ListenBrainz token,
@@ -46,6 +46,11 @@ struct Inner {
     /// `os_media_report`). `NotApplicable` everywhere else, which leaves the row exactly
     /// as `integrations::IntegrationsHandle` already reports it (Linux's real MPRIS).
     os_media: OsMediaStatus,
+    /// When a media key, headset button or Control Center command last reached this
+    /// process — `os_media::runtime`'s event pump is the only writer. Always real, even
+    /// where nothing ever writes to it, so the row has one thing to ask regardless of
+    /// platform.
+    os_media_last_event: Arc<LastEventTracker>,
 }
 
 impl AppIntegrationsControl {
@@ -55,6 +60,7 @@ impl AppIntegrationsControl {
         settings: Arc<SettingsHub>,
         runtime: tokio::runtime::Handle,
         os_media: OsMediaStatus,
+        os_media_last_event: Arc<LastEventTracker>,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -65,6 +71,7 @@ impl AppIntegrationsControl {
                 lastfm_request_token: Mutex::new(None),
                 listenbrainz_account: Mutex::new(None),
                 os_media,
+                os_media_last_event,
             }),
         }
     }
@@ -131,7 +138,9 @@ impl Inner {
                         report.env_ready = app_id_from_env(&config.presence).is_ok();
                     }
                     IntegrationKind::Mpris => {
-                        if let Some((health, detail)) = os_media_report(&self.os_media) {
+                        if let Some((health, detail)) =
+                            os_media_report(&self.os_media, self.os_media_last_event.describe())
+                        {
                             report.health = health;
                             report.detail = detail;
                         }
@@ -206,13 +215,25 @@ fn needs_setup_detail(kind: IntegrationKind, message: &str) -> String {
 /// `Unsupported` there, regardless of the toggle, because it has no D-Bus to try.
 /// `None` on every other OS, which leaves `running_detail`/`needs_setup_detail`'s own
 /// Mpris text (Linux's real MPRIS status) untouched.
-fn os_media_report(status: &OsMediaStatus) -> Option<(Health, String)> {
+///
+/// `last_event` (`os_media::LastEventTracker::describe`) is appended to a `Registered`
+/// row so the owner can tell "it works" from "it says it registered but nothing has ever
+/// come through" without a terminal — exactly the distinction the probe in
+/// `examples/media_keys_probe.rs` and `docs/macos-build.md` walk through.
+fn os_media_report(status: &OsMediaStatus, last_event: Option<String>) -> Option<(Health, String)> {
     match status {
         OsMediaStatus::NotApplicable => None,
-        OsMediaStatus::Registered => Some((
-            Health::Running,
-            "Active: media keys, headset buttons and Control Center can control Dunlin".to_string(),
-        )),
+        OsMediaStatus::Registered => {
+            let detail =
+                "Active: media keys, headset buttons and Control Center can control Dunlin";
+            Some((
+                Health::Running,
+                match last_event {
+                    Some(last_event) => format!("{detail} — {last_event}"),
+                    None => detail.to_string(),
+                },
+            ))
+        }
         OsMediaStatus::Failed(reason) => Some((
             Health::Failed,
             format!("OS media controls could not be registered: {reason}"),
@@ -348,6 +369,8 @@ impl IntegrationsControl for AppIntegrationsControl {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
     use integrations::MemorySecretStore;
 
@@ -365,6 +388,7 @@ mod tests {
             ))),
             runtime.handle().clone(),
             OsMediaStatus::NotApplicable,
+            Arc::new(LastEventTracker::new()),
         )
     }
 
@@ -472,20 +496,35 @@ mod tests {
 
     #[test]
     fn not_applicable_leaves_the_mpris_row_as_integrations_reports_it() {
-        assert_eq!(os_media_report(&OsMediaStatus::NotApplicable), None);
+        assert_eq!(os_media_report(&OsMediaStatus::NotApplicable, None), None);
     }
 
     #[test]
-    fn a_registered_os_media_controls_row_reads_active() {
-        let (health, detail) = os_media_report(&OsMediaStatus::Registered).unwrap();
+    fn a_registered_os_media_controls_row_reads_active_with_no_event_yet() {
+        let (health, detail) = os_media_report(&OsMediaStatus::Registered, None).unwrap();
         assert_eq!(health, Health::Running);
         assert!(detail.contains("Active"));
     }
 
     #[test]
+    fn a_registered_row_appends_the_last_event_line_when_there_is_one() {
+        let (health, detail) = os_media_report(
+            &OsMediaStatus::Registered,
+            Some("last OS media key received: Toggle, 3 s ago".to_string()),
+        )
+        .unwrap();
+        assert_eq!(health, Health::Running);
+        assert!(detail.contains("Active"));
+        assert!(detail.contains("last OS media key received: Toggle, 3 s ago"));
+    }
+
+    #[test]
     fn a_failed_registration_names_the_reason_instead_of_session_bus_wording() {
-        let (health, detail) =
-            os_media_report(&OsMediaStatus::Failed("no main-thread owner".to_string())).unwrap();
+        let (health, detail) = os_media_report(
+            &OsMediaStatus::Failed("no main-thread owner".to_string()),
+            None,
+        )
+        .unwrap();
         assert_eq!(health, Health::Failed);
         assert!(detail.contains("no main-thread owner"));
         assert!(!detail.contains("session bus"));
@@ -497,6 +536,8 @@ mod tests {
             .build()
             .expect("a current-thread runtime needs no reactor here");
         let runtime = Box::leak(Box::new(runtime));
+        let last_event = Arc::new(LastEventTracker::new());
+        last_event.record_at(crate::os_media::OsMediaEvent::Toggle, Instant::now());
         let control = AppIntegrationsControl::new(
             Arc::new(Mutex::new(IntegrationsHandle::default())),
             Arc::new(MemorySecretStore::new()),
@@ -505,10 +546,12 @@ mod tests {
             ))),
             runtime.handle().clone(),
             OsMediaStatus::Registered,
+            last_event,
         );
         let reports = control.reports();
         let mpris = &reports[IntegrationKind::Mpris.index()];
         assert_eq!(mpris.health, Health::Running);
         assert!(mpris.detail.contains("Active"));
+        assert!(mpris.detail.contains("last OS media key received: Toggle"));
     }
 }
