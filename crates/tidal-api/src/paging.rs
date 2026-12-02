@@ -116,11 +116,19 @@ where
         }
 
         if new_unseen == 0 {
-            tracing::warn!(
-                list_kind,
-                offset,
-                "paging: a page had no new items; stopping"
-            );
+            // Reaching the end looks like this too: with a filtered window the pages
+            // overlap, and the last one holds nothing new once `offset` has walked up
+            // to the reported total. That is the normal end of the list, not a problem;
+            // stopping *before* the total is the case worth a warning.
+            if total_reported.is_some_and(|total| offset >= total) {
+                tracing::debug!(list_kind, offset, "paging: reached the end of the list");
+            } else {
+                tracing::warn!(
+                    list_kind,
+                    offset,
+                    "paging: a page had no new items before the end; stopping"
+                );
+            }
             break;
         }
         if items.len() >= SAFETY_CEILING {

@@ -1,4 +1,5 @@
 mod browser_opener;
+mod cached_library;
 mod catalog;
 mod client_handle;
 mod error;
@@ -13,6 +14,7 @@ mod session;
 mod status_message;
 
 pub use browser_opener::{BrowserOpener, HostOpensBrowser, SystemBrowserOpener};
+pub use cached_library::{CachedLibrary, LIBRARY_CACHE_TTL};
 pub use catalog::TidalCatalog;
 pub use client_handle::ClientHandle;
 pub use error::TidalApiError;

@@ -60,7 +60,9 @@ pub(crate) fn build(
     let handle = session.handle();
     let catalog = CatalogServices {
         catalog: Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
-        library: Arc::new(tidal_api::TidalLibrary::new(handle.clone())),
+        library: Arc::new(tidal_api::CachedLibrary::new(Arc::new(
+            tidal_api::TidalLibrary::new(handle.clone()),
+        ))),
         lyrics: Arc::new(tidal_api::TidalLyrics::new(handle.clone())),
         radio: Arc::new(tidal_api::TidalRadio::new(handle.clone())),
         resolver: Arc::new(tidal_api::TidalStreamResolver::new(handle.clone())),

@@ -8,7 +8,7 @@ use crate::app::AppShell;
 use crate::components::badges::{ai_badge, explicit_badge};
 use crate::components::status::{detail_page_frame, loading_line, retry_block};
 use crate::components::track_list;
-use crate::components::track_row::{RowPosition, TrackRowOptions};
+use crate::components::track_row::{MIN_NUMBER_CHARS, RowPosition, TrackRowOptions};
 use crate::loadable::Loadable;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
@@ -62,6 +62,13 @@ impl AppShell {
         // The disc-number prefix ("1-3") only earns its place once the album actually
         // has more than one disc; a single-disc album just shows the track number.
         let multi_disc = tracks.iter().map(|t| t.disc_number).max().unwrap_or(1) > 1;
+        // "2-14" is wider than "14": size the column for the longest label this album prints.
+        let number_chars = tracks
+            .iter()
+            .map(|t| RowPosition::Track { multi_disc }.label(t).chars().count())
+            .max()
+            .unwrap_or(0)
+            .max(MIN_NUMBER_CHARS);
         let theme = *theme;
         let sizes = track_list::item_heights(
             tracks.len(),
@@ -86,6 +93,7 @@ impl AppShell {
                         track,
                         TrackRowOptions {
                             position: RowPosition::Track { multi_disc },
+                            number_chars,
                             ..TrackRowOptions::play_from(
                                 track,
                                 tracks.clone(),

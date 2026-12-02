@@ -46,7 +46,7 @@ pub(crate) enum RowPosition {
 }
 
 impl RowPosition {
-    fn label(self, track: &Track) -> String {
+    pub(crate) fn label(self, track: &Track) -> String {
         match self {
             RowPosition::Track { multi_disc: true } => {
                 format!("{}-{}", track.disc_number, track.track_number)
@@ -70,6 +70,9 @@ pub(crate) struct TrackRowOptions {
     pub(crate) trailing: Vec<AnyElement>,
     pub(crate) highlight: bool,
     pub(crate) position: RowPosition,
+    /// How many characters the longest number in this row's list has: sizes the number
+    /// column (see [`number_chars`]). Every row of one list must pass the same value.
+    pub(crate) number_chars: usize,
 }
 
 impl TrackRowOptions {
@@ -83,6 +86,7 @@ impl TrackRowOptions {
         context: PlayContext,
         context_title: impl Into<String>,
     ) -> Self {
+        let tracks_len = tracks.len();
         Self {
             key: track.id.as_str().to_string(),
             click: TrackRowClick::PlayFrom {
@@ -94,8 +98,24 @@ impl TrackRowOptions {
             trailing: Vec::new(),
             highlight: false,
             position: RowPosition::Index(index + 1),
+            number_chars: number_chars(tracks_len),
         }
     }
+}
+
+/// The fewest characters a number column is sized for: lists of up to 999 rows look as they
+/// always did.
+pub(crate) const MIN_NUMBER_CHARS: usize = 3;
+
+/// The column width, in characters, for a list of `count` rows numbered 1..=`count`.
+pub(crate) fn number_chars(count: usize) -> usize {
+    (count.max(1).ilog10() as usize + 1).max(MIN_NUMBER_CHARS)
+}
+
+/// The width of a number column `chars` characters wide.
+fn number_column_width(theme: &Theme, chars: usize) -> gpui::Pixels {
+    theme.row_number_width
+        + theme.row_number_extra_char_width * chars.saturating_sub(MIN_NUMBER_CHARS) as f32
 }
 
 impl AppShell {
@@ -138,6 +158,7 @@ impl AppShell {
             trailing,
             highlight,
             position,
+            number_chars,
         } = options;
         let position_label = position.label(track);
         let cover = self.cover(theme, track.id.as_str(), track.cover.as_ref(), px(32.0), cx);
@@ -191,8 +212,9 @@ impl AppShell {
             )
             .child(
                 div()
-                    .w(theme.row_number_width)
+                    .w(number_column_width(theme, number_chars))
                     .flex_shrink_0()
+                    .whitespace_nowrap()
                     .text_right()
                     .font_features(tabular_figures())
                     .text_color(theme.text_muted)
@@ -284,6 +306,23 @@ mod tests {
     use app_core::{AlbumId, ArtistId, Quality, TrackDuration, TrackId};
 
     use super::*;
+
+    #[test]
+    fn a_number_column_never_shrinks_below_three_characters() {
+        for count in [0, 1, 9, 99, 999] {
+            assert_eq!(number_chars(count), 3, "{count} rows");
+        }
+    }
+
+    #[test]
+    fn a_number_column_grows_one_character_per_digit_of_the_list_size() {
+        assert_eq!(number_chars(1_000), 4);
+        assert_eq!(number_chars(1_144), 4);
+        assert_eq!(number_chars(9_999), 4);
+        assert_eq!(number_chars(10_000), 5);
+        assert_eq!(number_chars(123_456), 6);
+        assert_eq!(number_chars(usize::MAX), 20);
+    }
 
     fn track(track_number: u32, disc_number: u32) -> Track {
         Track {

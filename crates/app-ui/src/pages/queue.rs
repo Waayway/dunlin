@@ -6,7 +6,7 @@ use gpui::{
 use crate::app::AppShell;
 use crate::components::status::empty_line;
 use crate::components::track_list;
-use crate::components::track_row::{RowPosition, TrackRowClick, TrackRowOptions};
+use crate::components::track_row::{RowPosition, TrackRowClick, TrackRowOptions, number_chars};
 use crate::player_bar_state::PlayerBarAction;
 use crate::queue_action::{QueueAction, UserQueueAction};
 use crate::theme::Theme;
@@ -269,6 +269,7 @@ impl AppShell {
                 trailing,
                 highlight: true,
                 position: RowPosition::Index(1),
+                number_chars: number_chars(state.queue.len()),
             },
             cx,
         )
@@ -328,6 +329,7 @@ impl AppShell {
                 trailing,
                 highlight: false,
                 position: RowPosition::Index(index + 1),
+                number_chars: number_chars(state.user_queue.len()),
             },
             cx,
         )
@@ -391,6 +393,7 @@ impl AppShell {
                 trailing,
                 highlight: false,
                 position: RowPosition::Index(position + 1),
+                number_chars: number_chars(state.queue.len()),
             },
             cx,
         )

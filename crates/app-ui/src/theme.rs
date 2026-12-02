@@ -47,9 +47,13 @@ pub struct Theme {
     pub gap: Pixels,
     pub gap_small: Pixels,
     pub padding: Pixels,
-    /// A track row's leading number column: wide enough for 3 digits, right-aligned,
-    /// the same width on every page so track titles line up across them.
+    /// A track row's leading number column at its minimum, 3 characters, right-aligned.
+    /// A list whose numbers are longer (see `components::track_row::number_chars`) grows
+    /// the column by [`Self::row_number_extra_char_width`] per extra character, so a
+    /// 12,000-track list fits as well as a 12-track one, and every row of one list shares
+    /// one width so titles still line up.
     pub row_number_width: Pixels,
+    pub row_number_extra_char_width: Pixels,
     /// Small square covers: sidebar playlist entries and "Add to playlist" submenu rows.
     pub small_cover_size: Pixels,
     /// How wide a one-line text field on a settings card is. A token is longer than
@@ -183,6 +187,7 @@ impl Theme {
             gap_small: px(6.0),
             padding: px(16.0),
             row_number_width: px(32.0),
+            row_number_extra_char_width: px(10.0),
             small_cover_size: px(28.0),
             field_width: px(360.0),
 
@@ -266,6 +271,7 @@ impl Theme {
             gap_small: px(6.0),
             padding: px(16.0),
             row_number_width: px(32.0),
+            row_number_extra_char_width: px(10.0),
             small_cover_size: px(28.0),
             field_width: px(360.0),
 

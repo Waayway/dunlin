@@ -19,7 +19,7 @@ serde_json = "1"
 thiserror = "2"
 quick-xml = "0.41"
 tidlers = "0.6.0"
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "sync"] }
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 
