@@ -6,6 +6,7 @@ mod http_client;
 mod library;
 mod lyrics;
 mod mapping;
+mod paging;
 mod playback;
 mod radio;
 mod session;

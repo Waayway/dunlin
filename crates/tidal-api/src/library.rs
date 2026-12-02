@@ -9,8 +9,8 @@ use tidlers::client::models::collection::SharingLevel;
 
 use crate::client_handle::ClientHandle;
 use crate::mapping;
+use crate::paging::{self, Page};
 
-const PAGE_CAP: usize = 500;
 const PAGE_SIZE: u32 = 100;
 
 /// The page size for the favourite ARTISTS, which TIDAL caps lower than every other list here.
@@ -39,58 +39,72 @@ impl Library for TidalLibrary {
     fn favorite_tracks(&self) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
         Box::pin(async move {
             tracing::info!("tidal get_collection_track_favorites");
-            let mut tracks = Vec::new();
-            let mut offset = 0u32;
-            loop {
-                let page = self
-                    .handle
-                    .call(|client| async move {
-                        client
-                            .get_collection_track_favorites(Some(PAGE_SIZE), Some(offset))
-                            .await
+            paging::paginate(
+                "favorite_tracks",
+                PAGE_SIZE,
+                |limit, offset| async move {
+                    let page = self
+                        .handle
+                        .call(move |client| async move {
+                            client
+                                .get_collection_track_favorites(Some(limit), Some(offset))
+                                .await
+                        })
+                        .await?;
+                    if offset == 0 {
+                        tracing::info!(
+                            requested_limit = limit,
+                            returned_limit = page.limit,
+                            returned_offset = page.offset,
+                            total = page.total_number_of_items,
+                            "tidal favorite tracks first page"
+                        );
+                    }
+                    Ok(Page {
+                        items: page.items,
+                        total: u32::try_from(page.total_number_of_items).ok(),
                     })
-                    .await?;
-                let page_len = page.items.len();
-                tracing::debug!(offset, page_len, "tidal favorite tracks page");
-                tracks.extend(page.items.iter().map(mapping::track::map_favorite_track));
-                offset += page_len as u32;
-                if page_len < PAGE_SIZE as usize || tracks.len() >= PAGE_CAP {
-                    break;
-                }
-            }
-            tracks.truncate(PAGE_CAP);
-            Ok(tracks)
+                },
+                |entry| entry.item.id,
+                |entry| Some(mapping::track::map_favorite_track(&entry)),
+            )
+            .await
         })
     }
 
     fn favorite_albums(&self) -> BoxFuture<'_, Result<Vec<Album>, CoreError>> {
         Box::pin(async move {
             tracing::info!("tidal get_collection_album_favorites");
-            let mut albums = Vec::new();
-            let mut offset = 0u32;
-            loop {
-                let page = self
-                    .handle
-                    .call(|client| async move {
-                        client
-                            .get_collection_album_favorites(Some(PAGE_SIZE), Some(offset))
-                            .await
+            paging::paginate(
+                "favorite_albums",
+                PAGE_SIZE,
+                |limit, offset| async move {
+                    let page = self
+                        .handle
+                        .call(move |client| async move {
+                            client
+                                .get_collection_album_favorites(Some(limit), Some(offset))
+                                .await
+                        })
+                        .await?;
+                    if offset == 0 {
+                        tracing::info!(
+                            requested_limit = limit,
+                            returned_limit = page.limit,
+                            returned_offset = page.offset,
+                            total = page.total_number_of_items,
+                            "tidal favorite albums first page"
+                        );
+                    }
+                    Ok(Page {
+                        items: page.items,
+                        total: u32::try_from(page.total_number_of_items).ok(),
                     })
-                    .await?;
-                let page_len = page.items.len();
-                tracing::debug!(offset, page_len, "tidal favorite albums page");
-                albums.extend(
-                    page.items
-                        .iter()
-                        .map(|entry| mapping::album::map_favorite_album(&entry.item)),
-                );
-                offset += page_len as u32;
-                if page_len < PAGE_SIZE as usize || albums.len() >= PAGE_CAP {
-                    break;
-                }
-            }
-            albums.truncate(PAGE_CAP);
-            Ok(albums)
+                },
+                |entry| entry.item.id,
+                |entry| Some(mapping::album::map_favorite_album(&entry.item)),
+            )
+            .await
         })
     }
 
@@ -118,11 +132,21 @@ impl Library for TidalLibrary {
                         .map(|entry| mapping::artist::map_followed_artist(&entry.data)),
                 );
                 cursor = page.cursor;
-                if cursor.is_none() || artists.len() >= PAGE_CAP {
+                if cursor.is_none() {
+                    break;
+                }
+                if artists.len() >= paging::SAFETY_CEILING {
+                    tracing::warn!(
+                        count = artists.len(),
+                        "tidal favorite artists: hit the safety ceiling; the list was cut"
+                    );
                     break;
                 }
             }
-            artists.truncate(PAGE_CAP);
+            tracing::info!(
+                received = artists.len(),
+                "tidal favorite artists: list loaded"
+            );
             Ok(artists)
         })
     }
@@ -130,25 +154,26 @@ impl Library for TidalLibrary {
     fn playlists(&self) -> BoxFuture<'_, Result<Vec<Playlist>, CoreError>> {
         Box::pin(async move {
             tracing::info!("tidal list_playlists_page");
-            let mut playlists = Vec::new();
-            let mut offset = 0u32;
-            loop {
-                let page = self
-                    .handle
-                    .call(
-                        |client| async move { client.list_playlists_page(PAGE_SIZE, offset).await },
-                    )
-                    .await?;
-                let page_len = page.items.len();
-                tracing::debug!(offset, page_len, "tidal playlists page");
-                playlists.extend(page.items.iter().map(mapping::playlist::map_playlist));
-                offset += page_len as u32;
-                if page_len < PAGE_SIZE as usize || playlists.len() >= PAGE_CAP {
-                    break;
-                }
-            }
-            playlists.truncate(PAGE_CAP);
-            Ok(playlists)
+            paging::paginate(
+                "playlists",
+                PAGE_SIZE,
+                |limit, offset| async move {
+                    let page = self
+                        .handle
+                        .call(move |client| async move {
+                            client.list_playlists_page(limit, offset).await
+                        })
+                        .await?;
+                    Ok(Page {
+                        items: page.items,
+                        // `UserPlaylistsResponse` carries no total at all.
+                        total: None,
+                    })
+                },
+                |entry| entry.uuid.clone(),
+                |entry| Some(mapping::playlist::map_playlist(&entry)),
+            )
+            .await
         })
     }
 
