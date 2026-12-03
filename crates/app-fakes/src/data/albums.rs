@@ -12,7 +12,7 @@ struct AlbumFixture {
     ai: bool,
 }
 
-const ALBUMS: [AlbumFixture; 8] = [
+const ALBUMS: [AlbumFixture; 9] = [
     AlbumFixture {
         id: "album-amber-static",
         title: "Amber Static",
@@ -100,6 +100,21 @@ const ALBUMS: [AlbumFixture; 8] = [
         release_year: 2025,
         track_count: 5,
         quality: Quality::HiRes,
+        explicit: false,
+        ai: false,
+    },
+    AlbumFixture {
+        id: "album-world-mix",
+        // Not a real-world title, but every track title on it is a real phrase in its
+        // script (see `tracks.rs`) — `--fake-open-mixed-script`'s one fixture for the
+        // "a title can be in any script" screenshot (Latin, Cyrillic, Greek,
+        // Vietnamese, Japanese, Arabic).
+        title: "World Mix",
+        artist_id: "artist-polyglot-radio",
+        artist_name: "Polyglot Radio",
+        release_year: 2026,
+        track_count: 6,
+        quality: Quality::Lossless,
         explicit: false,
         ai: false,
     },

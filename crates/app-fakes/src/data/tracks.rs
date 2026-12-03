@@ -8,10 +8,10 @@ struct AlbumTracks {
     quality: Quality,
     explicit: bool,
     ai: bool,
-    tracks: [(&'static str, &'static str, u32, u64); 5],
+    tracks: &'static [(&'static str, &'static str, u32, u64)],
 }
 
-const ALBUM_TRACKS: [AlbumTracks; 8] = [
+const ALBUM_TRACKS: [AlbumTracks; 9] = [
     AlbumTracks {
         album_id: "album-amber-static",
         album_title: "Amber Static",
@@ -20,7 +20,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         quality: Quality::Lossless,
         explicit: false,
         ai: false,
-        tracks: [
+        tracks: &[
             ("track-amber-static-01", "Static Bloom", 1, 198),
             ("track-amber-static-02", "Halflight", 2, 221),
             ("track-amber-static-03", "Amber Static", 3, 254),
@@ -36,7 +36,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         quality: Quality::Lossless,
         explicit: false,
         ai: false,
-        tracks: [
+        tracks: &[
             ("track-low-tide-radio-01", "Low Tide", 1, 210),
             ("track-low-tide-radio-02", "Radio Silence", 2, 245),
             ("track-low-tide-radio-03", "Salt Years", 3, 198),
@@ -52,7 +52,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         quality: Quality::Normal,
         explicit: false,
         ai: false,
-        tracks: [
+        tracks: &[
             ("track-paper-weather-01", "Paper Weather", 1, 189),
             ("track-paper-weather-02", "Thin Ice", 2, 204),
             ("track-paper-weather-03", "Siren Call", 3, 256),
@@ -68,7 +68,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         quality: Quality::High,
         explicit: false,
         ai: false,
-        tracks: [
+        tracks: &[
             ("track-sundown-freight-01", "Sundown Freight", 1, 212),
             ("track-sundown-freight-02", "Boxcar Blues", 2, 198),
             ("track-sundown-freight-03", "Rust Belt Prayer", 3, 267),
@@ -84,7 +84,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         quality: Quality::HiRes,
         explicit: true,
         ai: false,
-        tracks: [
+        tracks: &[
             ("track-gravel-hymn-01", "Gravel Hymn", 1, 223),
             ("track-gravel-hymn-02", "Dust and Bone", 2, 201),
             ("track-gravel-hymn-03", "Windbreak", 3, 178),
@@ -102,7 +102,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         // The one fixture album flagged AI-generated, so fake mode always has one to
         // screenshot without hand-editing the fixtures each time.
         ai: true,
-        tracks: [
+        tracks: &[
             ("track-analog-ghosts-01", "Analog Ghosts", 1, 198),
             ("track-analog-ghosts-02", "Static Pulse", 2, 212),
             ("track-analog-ghosts-03", "Tape Hiss", 3, 165),
@@ -125,7 +125,7 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         quality: Quality::Normal,
         explicit: false,
         ai: false,
-        tracks: [
+        tracks: &[
             ("track-bluebird-lane-01", "Bluebird Lane", 1, 187),
             ("track-bluebird-lane-02", "Porch Light", 2, 201),
             ("track-bluebird-lane-03", "Sunday Slow", 3, 234),
@@ -141,12 +141,34 @@ const ALBUM_TRACKS: [AlbumTracks; 8] = [
         quality: Quality::HiRes,
         explicit: false,
         ai: false,
-        tracks: [
+        tracks: &[
             ("track-nocturne-engines-01", "Nocturne Engines", 1, 245),
             ("track-nocturne-engines-02", "Glasswork", 2, 198),
             ("track-nocturne-engines-03", "Midnight Vector", 3, 267),
             ("track-nocturne-engines-04", "Horizon Drift", 4, 223),
             ("track-nocturne-engines-05", "Last Transmission", 5, 312),
+        ],
+    },
+    AlbumTracks {
+        album_id: "album-world-mix",
+        album_title: "World Mix",
+        artist_id: "artist-polyglot-radio",
+        artist_name: "Polyglot Radio",
+        quality: Quality::Lossless,
+        explicit: false,
+        ai: false,
+        // One real phrase per script (all "by moonlight"/"midnight" in theme, so the
+        // album reads as one playlist rather than six unrelated test strings) —
+        // `--fake-open-mixed-script`'s fixture for proving the type scale and the row's
+        // fixed-width trailing columns hold up outside Latin text: Latin, Cyrillic,
+        // Greek, Vietnamese, Japanese (kanji+hiragana), Arabic (right-to-left).
+        tracks: &[
+            ("track-world-mix-01", "Midnight Caravan", 1, 214),
+            ("track-world-mix-02", "Полуночный свет", 2, 198),
+            ("track-world-mix-03", "Φως του φεγγαριού", 3, 231),
+            ("track-world-mix-04", "Ánh trăng khuya", 4, 205),
+            ("track-world-mix-05", "夜明けの光", 5, 189),
+            ("track-world-mix-06", "ضوء القمر", 6, 222),
         ],
     },
 ];

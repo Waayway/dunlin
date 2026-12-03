@@ -14,9 +14,9 @@ mod tests {
 
     #[test]
     fn fixture_counts_match_the_brief() {
-        assert_eq!(build_tracks().len(), 40);
-        assert_eq!(build_albums().len(), 8);
-        assert_eq!(build_artists().len(), 6);
+        assert_eq!(build_tracks().len(), 46);
+        assert_eq!(build_albums().len(), 9);
+        assert_eq!(build_artists().len(), 7);
         assert_eq!(build_playlists().len(), 9);
     }
 

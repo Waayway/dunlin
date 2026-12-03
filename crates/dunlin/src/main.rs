@@ -88,6 +88,11 @@ struct Cli {
     /// startup, for the same reason as `fake_open_album_ai`.
     #[arg(long, hide = true)]
     fake_open_playlist_ai: bool,
+    /// Fakes only, hidden: open the "World Mix" fixture album (one track title per
+    /// script: Latin, Cyrillic, Greek, Vietnamese, Japanese, Arabic) immediately at
+    /// startup, for the same reason as `fake_open_album_ai`.
+    #[arg(long, hide = true)]
+    fake_open_mixed_script: bool,
     /// Fakes only: also start the desktop integrations (MPRIS, scrobbling, Discord
     /// presence) against the fake player. Off by default, because a `--fake` run must not
     /// claim the real app's bus name or send a fake listen to a real account; with the
@@ -421,6 +426,8 @@ fn main() {
         Some(NavAction::OpenPlaylist(PlaylistId::new(
             "playlist-deep-focus",
         )))
+    } else if cli.fake_open_mixed_script {
+        Some(NavAction::OpenAlbum(AlbumId::new("album-world-mix")))
     } else {
         None
     };
