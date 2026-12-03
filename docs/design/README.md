@@ -30,11 +30,19 @@ bill is the flag. No wave glyph, no cyan, no TIDAL lettering. No illustrations a
 - Wordmark: "dunlin", Manrope ExtraBold, tracking -2.5%, outlined paths (`wordmark.svg`). Lockups: `lockup-on-dark.svg`,
   `lockup-on-light.svg`. Clear space around a lockup is half the bowl's diameter; minimum height 16 px for the mark, 24 px
   for the lockup. Use the single-colour mark (`mark-mono.svg`) at 24 px and below.
-- Files: `app-icon.svg` (full-bleed slate tile: Linux, Windows, web), `app-icon-macos.svg` (824 px tile inset on the
-  1024 grid), `android/ic_launcher_{background,foreground,monochrome}.svg` (adaptive icon, mark inside the 66 dp safe
-  zone), `mark-dark.svg`, `mark-light.svg`, `mark-mono.svg`, `params.json` (paths, eye, colours).
-- The SVGs use an SVG `<mask>` for the gap between neck and bowl and for the eye. ImageMagick and Android vector
-  drawables do not render masks reliably, so the repo's own icon source must carry the same shape as plain geometry.
+- Files here: `app-icon.svg` and `app-icon-macos.svg` (the original masked artwork, kept as the reference the plain
+  geometry below is checked against — nothing renders these two directly any more), `android/ic_launcher_*.svg` (the
+  masked design spec for the adaptive icon; `apps/android/.../res/drawable/` carries the built VectorDrawables),
+  `mark-dark.svg`, `mark-light.svg` (still masked; nothing consumes them yet), `mark-mono.svg`, `lockup-on-dark.svg`,
+  `lockup-on-light.svg` (plain geometry), `wordmark.svg` (always plain, outlined paths), `params.json` (paths, eye,
+  colours). The repo ships icons from `assets/icons/dunlin.svg` (full-bleed: Linux, Windows, web) and
+  `assets/icons/dunlin-macos.svg` (824 px tile inset on the 1024 grid).
+- The masked files draw the gap between neck and bowl, and the eye, with an SVG `<mask>`. ImageMagick and Android
+  vector drawables do not render masks reliably, so every file the repo actually ships from or builds a
+  VectorDrawable's `pathData` out of is plain geometry instead: the gap is an arc of the bowl's own circle (radius
+  248 about its centre, not a mask-cut ring) and the eye is a second subpath removed by an even-odd fill. See
+  `docs/design/implementation-20b.md` for the derivation and the pixel-equivalence checks against the masked
+  originals.
 
 ## Colour
 
@@ -147,7 +155,7 @@ over the FFI so the two cannot drift.
 | Phase | Scope | State |
 |---|---|---|
 | 20a | Tokens and type: rust colours, Manrope, the one 16 px scale, size tokens, desktop and phone | in progress |
-| 20b | Logo and icons: artwork, every platform icon size, outlined wordmark, Android adaptive icon | in progress |
+| 20b | Logo and icons: artwork, every platform icon size, outlined wordmark, Android adaptive icon | done |
 | 21a | `vibes` crate: resolve, extract, exhaustive guard test, settings v16, no UI | after 20a |
 | 21b | Vibes panel and live theme on the desktop | after 21a |
 | 21c | Vibes screen on the phone and parity of the resolved tokens | after 21a |
