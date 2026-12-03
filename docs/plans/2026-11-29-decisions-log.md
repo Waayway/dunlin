@@ -172,3 +172,30 @@ Decided, and worth writing down because none of it is derivable from the desktop
   than a single compact row — at 360 dp a label plus the desktop's 200 dp slider plus its 72 dp value column is 300 dp
   before any gap, which fits only by accident and not at all at a larger font scale; stacked, the slider gets the full
   328 dp (360 dp width) or 379 dp (411 dp width), so the phone's drag resolution beats the desktop's.
+
+## D14. Shuffle: spread, not greedy (phase 19)
+
+The owner: "the shuffle algorithm isnt quite good as it tends to put 2 artists together and alternate". The old
+scheduler (`crates/app-queue/src/shuffle/order.rs`'s `pick`/`Counts`/`without_dead_ends`, deleted this phase) always
+placed the artist with the most units still waiting among legal candidates — provably optimal for "no two equal
+neighbours", but exactly what front-loads big artists into long `A B A B ...` runs once the small ones are used up.
+Full writeup, the measured before/after table, the `SPREAD_JITTER` sweep and the known limits: `docs/shuffle.md`.
+
+Replaced with the Spotify-2014 / KTH-2024-thesis "spread" (group by artist, then by album within an artist,
+position each unit with `(i + offset) / n + jitter` and flatten by sorting) followed by a bounded local repair pass
+that swaps units to clear same-artist boundaries the spread left behind, looking both ahead and behind a clash
+(forward-only cannot reach a clash sitting at the very end of the queue). `SPREAD_JITTER = 0.5`, chosen by
+simulation over the brief's suggested range — the smallest value that keeps an artist's own spacing from reading as
+a periodic beat (CV ≥ 0.25), with margin, and markedly better on a 73%-concentrated library than the narrower
+values that edge it out on a realistic one.
+
+Two measured, honest differences from the old guarantee, not regressions hiding behind a loosened test: the
+exhaustive small-N spacing test now allows at most one clash above the true minimum (914 of 14,240 cases land
+there, none further, because a repair that only ever swaps two units cannot reach the rare clash that needs two
+coordinated swaps at once); and album spacing within one artist's own run is a measured tendency (mean 0.4
+same-album neighbours per cycle on an adversarial fixture) rather than a guarantee, because nothing plays `repair`'s
+role for album boundaries — only the artist-level complaint the owner actually raised gets the hard guarantee.
+
+Follow-ups not done here: featured artists (needs `Track` to carry every credited artist, not just the primary
+one, before a feature can be kept off the same spot as a solo track by the same artist) and a "recently played"
+memory across shuffle cycles.
