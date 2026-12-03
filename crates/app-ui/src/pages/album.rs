@@ -12,6 +12,7 @@ use crate::components::track_row::{MIN_NUMBER_CHARS, RowPosition, TrackRowOption
 use crate::loadable::Loadable;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// The album header's fixed slot height: the virtual list needs every item's exact
 /// height up front (see `track_list::virtual_list`'s doc), so the header's info column
@@ -178,6 +179,7 @@ impl AppShell {
                                     .child(
                                         div()
                                             .text_color(theme.text)
+                                            .type_title1()
                                             .child(detail.album.title.clone()),
                                     )
                                     .when(detail.album.explicit, |row| {
@@ -194,12 +196,16 @@ impl AppShell {
                                     .child(sort),
                             )
                             .child(artist)
-                            .child(div().text_color(theme.text_muted).child(
-                                match detail.album.release_year {
-                                    Some(year) => year.to_string(),
-                                    None => String::new(),
-                                },
-                            )),
+                            .child(
+                                div()
+                                    .text_color(theme.text_muted)
+                                    .type_caption()
+                                    .numeric()
+                                    .child(match detail.album.release_year {
+                                        Some(year) => year.to_string(),
+                                        None => String::new(),
+                                    }),
+                            ),
                     ),
             )
             .into_any_element()

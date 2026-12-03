@@ -22,6 +22,7 @@ use gpui::{Context, IntoElement, Styled, div, prelude::*};
 
 use crate::app::AppShell;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 pub(crate) use controls::{button, radio_group, radio_row, section, setting_row, toggle_row};
 
@@ -37,7 +38,7 @@ impl AppShell {
             .flex_col()
             .gap(theme.gap)
             .p(theme.page_padding)
-            .child(div().text_color(theme.text).child("Settings"))
+            .child(div().text_color(theme.text).type_title1().child("Settings"))
             .children(error.map(|message| {
                 div()
                     .text_color(theme.danger)

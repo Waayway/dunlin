@@ -10,6 +10,7 @@ use crate::components::track_row::{RowPosition, TrackRowClick, TrackRowOptions, 
 use crate::player_bar_state::PlayerBarAction;
 use crate::queue_action::{QueueAction, UserQueueAction};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// One item of the queue's single virtual list (see `queue_contents`'s doc): a section
 /// heading or a track row, carrying just enough to build that one item without
@@ -112,7 +113,7 @@ impl AppShell {
                     .items_center()
                     .justify_between()
                     .gap(theme.gap)
-                    .child(div().text_color(theme.text).child("Queue"))
+                    .child(div().text_color(theme.text).type_title1().child("Queue"))
                     .child(
                         div()
                             .flex()
@@ -122,6 +123,8 @@ impl AppShell {
                             .child(
                                 div()
                                     .text_color(theme.text_muted)
+                                    .type_caption()
+                                    .numeric()
                                     .child(format!("{count} tracks")),
                             )
                             .children(radio),
@@ -205,6 +208,7 @@ impl AppShell {
             QueueSlot::UserQueueEmptyHint => div()
                 .h(theme.list_heading_height)
                 .text_color(theme.text_muted)
+                .type_body()
                 .child("Use \"Add to queue\" on any track.")
                 .into_any_element(),
             QueueSlot::UserQueueRow(index) => self.user_queue_row(theme, state, *index, cx),
@@ -468,7 +472,12 @@ fn heading_row(
         .items_center()
         .justify_between()
         .gap(theme.gap)
-        .child(div().text_color(theme.text_muted).child(label.into()))
+        .child(
+            div()
+                .text_color(theme.text_muted)
+                .type_title2()
+                .child(label.into()),
+        )
         .children(trailing)
         .into_any_element()
 }

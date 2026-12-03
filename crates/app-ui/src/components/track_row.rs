@@ -248,8 +248,13 @@ impl AppShell {
                             .gap(theme.gap_small)
                             .child(artist)
                             .when_some(album, |row, album| {
-                                row.child(div().text_color(theme.text_muted).child("·"))
-                                    .child(album)
+                                row.child(
+                                    div()
+                                        .text_color(theme.text_muted)
+                                        .type_caption()
+                                        .child("·"),
+                                )
+                                .child(album)
                             }),
                     ),
             )

@@ -6,6 +6,7 @@ use crate::assets::HEART_FILLED_ICON_PATH;
 use crate::components::icon::icon;
 use crate::components::tooltip::simple_tooltip;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// The small pill used for both the "E" explicit badge and quality labels ("FLAC",
 /// "HI-RES", ...), so every badge in the app looks the same.
@@ -25,6 +26,7 @@ fn pill(
         .rounded(theme.radius_small)
         .bg(bg)
         .text_color(text_color)
+        .type_label()
         .child(label)
 }
 
@@ -53,6 +55,7 @@ pub fn ai_badge(theme: &Theme, key: impl std::fmt::Display) -> impl IntoElement 
         .rounded(theme.radius_small)
         .bg(theme.ai_badge_bg)
         .text_color(theme.ai_badge_text)
+        .type_label()
         .child("AI")
         .tooltip(simple_tooltip("AI-generated (labelled by TIDAL)"))
 }

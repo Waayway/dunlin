@@ -6,6 +6,7 @@ use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     pub(crate) fn render_artist(
@@ -99,6 +100,7 @@ impl AppShell {
                             .child(
                                 div()
                                     .text_color(theme.text)
+                                    .type_title1()
                                     .child(detail.artist.name.clone()),
                             )
                             .child(favorite),
@@ -106,7 +108,12 @@ impl AppShell {
             )
             .when(!track_rows.is_empty(), |column| {
                 column
-                    .child(div().text_color(theme.text).child("Top Tracks"))
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .type_title2()
+                            .child("Top Tracks"),
+                    )
                     .child(
                         div()
                             .flex()
@@ -117,7 +124,13 @@ impl AppShell {
             })
             .when(!album_cards.is_empty(), |column| {
                 column
-                    .child(div().text_color(theme.text).mt(theme.gap).child("Albums"))
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .type_title2()
+                            .mt(theme.gap)
+                            .child("Albums"),
+                    )
                     .child(
                         div()
                             .flex()

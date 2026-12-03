@@ -12,6 +12,7 @@ use crate::loadable::Loadable;
 use crate::menu_state::MenuTarget;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// The playlist header's fixed slot height: the virtual list needs every item's exact
 /// height up front (see `track_list::virtual_list`'s doc), so the header's info column
@@ -166,6 +167,7 @@ impl AppShell {
                                     .child(
                                         div()
                                             .text_color(theme.text)
+                                            .type_title1()
                                             .child(detail.playlist.name.clone()),
                                     )
                                     .child(favorite)
@@ -176,16 +178,24 @@ impl AppShell {
                                 column.child(
                                     div()
                                         .text_color(theme.text_muted)
+                                        .type_caption()
                                         .child(format!("By {creator}")),
                                 )
                             })
                             .child(
                                 div()
                                     .text_color(theme.text_muted)
+                                    .type_caption()
+                                    .numeric()
                                     .child(format!("{} tracks", detail.playlist.track_count)),
                             )
                             .when_some(detail.playlist.description.clone(), |column, text| {
-                                column.child(div().text_color(theme.text_muted).child(text))
+                                column.child(
+                                    div()
+                                        .text_color(theme.text_muted)
+                                        .type_caption()
+                                        .child(text),
+                                )
                             }),
                     ),
             )

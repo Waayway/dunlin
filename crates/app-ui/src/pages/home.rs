@@ -7,6 +7,7 @@ use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::nav::NavAction;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     pub(crate) fn render_home(
@@ -73,7 +74,7 @@ impl AppShell {
             .flex()
             .flex_col()
             .gap(theme.gap_small)
-            .child(div().text_color(theme.text).child(section.title))
+            .child(div().text_color(theme.text).type_title2().child(section.title))
             .child(
                 div()
                     .flex()
@@ -144,6 +145,7 @@ impl AppShell {
                             .min_w(px(0.0))
                             .truncate()
                             .text_color(theme.text)
+                            .type_title3()
                             .child(album.title),
                     )
                     .when(album.explicit, |row| row.child(explicit_badge(theme)))
@@ -178,11 +180,14 @@ impl AppShell {
                     .min_w(px(0.0))
                     .truncate()
                     .text_color(theme.text)
+                    .type_title3()
                     .child(playlist.name),
             )
             .child(
                 div()
                     .text_color(theme.text_muted)
+                    .type_caption()
+                    .numeric()
                     .child(format!("{} tracks", playlist.track_count)),
             )
     }
@@ -217,6 +222,7 @@ impl AppShell {
                     .min_w(px(0.0))
                     .truncate()
                     .text_color(theme.text)
+                    .type_title3()
                     .child(artist.name),
             )
     }

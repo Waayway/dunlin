@@ -4,6 +4,7 @@ use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude:
 use crate::app::AppShell;
 use crate::nav::NavAction;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// A clickable artist name, navigating to that artist's page. One implementation
@@ -21,6 +22,7 @@ impl AppShell {
             .id(SharedString::from(format!("artist-link-{id}")))
             .cursor_pointer()
             .text_color(theme.text_muted)
+            .type_caption()
             .hover(|style| style.text_color(theme.text))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 // These links are nearly always nested inside a card/row that is
@@ -45,6 +47,7 @@ impl AppShell {
             .id(SharedString::from(format!("album-link-{id}")))
             .cursor_pointer()
             .text_color(theme.text_muted)
+            .type_caption()
             .hover(|style| style.text_color(theme.text))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 cx.stop_propagation();
