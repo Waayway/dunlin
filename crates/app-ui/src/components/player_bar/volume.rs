@@ -12,6 +12,7 @@ use crate::components::slider::{fraction_from_x, slider_rail};
 use crate::components::tooltip::simple_tooltip;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 use crate::volume_action::wheel_delta;
 
 impl AppShell {
@@ -60,6 +61,7 @@ impl AppShell {
                     .flex_none()
                     .whitespace_nowrap()
                     .text_right()
+                    .numeric()
                     .text_color(theme.text_muted)
                     .child(vm.volume_label.clone()),
             )

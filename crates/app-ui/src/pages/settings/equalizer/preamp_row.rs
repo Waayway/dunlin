@@ -4,6 +4,7 @@ use gpui::{AnyElement, Context, IntoElement, Styled, div, prelude::*};
 use crate::app::AppShell;
 use crate::pages::settings::{button, radio_row};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 const PREAMP_STEP_DB: f32 = 1.0;
 
@@ -72,6 +73,7 @@ impl AppShell {
                     .flex_none()
                     .w(theme.eq_field_value_width)
                     .text_center()
+                    .numeric()
                     .text_color(theme.text)
                     .child(format!("{preamp_db:+.0} dB")),
             )

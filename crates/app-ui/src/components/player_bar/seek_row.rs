@@ -10,6 +10,7 @@ use crate::app::AppShell;
 use crate::components::slider::fraction_from_x;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// Row 1: the full-width seek bar, elapsed on the left and the track's total on
@@ -35,6 +36,7 @@ impl AppShell {
             .child(
                 div()
                     .w(theme.row_duration_width)
+                    .numeric()
                     .text_color(theme.text_muted)
                     .child(vm.position_label.clone()),
             )
@@ -43,6 +45,7 @@ impl AppShell {
                 div()
                     .w(theme.row_duration_width)
                     .text_right()
+                    .numeric()
                     .text_color(theme.text_muted)
                     .child(vm.duration_label.clone()),
             )

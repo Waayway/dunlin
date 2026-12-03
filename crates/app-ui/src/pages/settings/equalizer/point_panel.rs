@@ -5,6 +5,7 @@ use crate::app::AppShell;
 use crate::equalizer_action::{step_frequency_hz, step_gain_db, step_q};
 use crate::pages::settings::{button, setting_row, toggle_row};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 use super::axis;
 use super::field_slider::eq_slider_field;
@@ -225,6 +226,7 @@ fn eq_field_row(
                 div()
                     .flex_none()
                     .w(theme.eq_field_value_width)
+                    .numeric()
                     .text_color(theme.text)
                     .child(value.into()),
             )
