@@ -50,7 +50,6 @@ pub(super) fn base() -> Theme {
         palette_list_height: px(320.0),
         palette_top_gap: px(96.0),
 
-        lyrics_text: px(24.0),
         lyrics_line_gap: px(14.0),
         lyrics_edge_pad: px(260.0),
 

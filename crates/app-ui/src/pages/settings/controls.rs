@@ -19,7 +19,12 @@ pub(crate) fn section(
         .bg(theme.surface)
         .border_1()
         .border_color(theme.border)
-        .child(div().text_color(theme.text).type_title2().child(title.into()))
+        .child(
+            div()
+                .text_color(theme.text)
+                .type_title2()
+                .child(title.into()),
+        )
         .children(rows)
         .into_any_element()
 }
@@ -47,9 +52,12 @@ pub(crate) fn setting_row(
         .gap(theme.gap_small)
         .py(theme.gap_small)
         .child(div().text_color(theme.text).type_body().child(label.into()))
-        .children(
-            hint.map(|hint| div().text_color(theme.text_muted).type_caption().child(hint)),
-        )
+        .children(hint.map(|hint| {
+            div()
+                .text_color(theme.text_muted)
+                .type_caption()
+                .child(hint)
+        }))
         .child(control)
         .into_any_element()
 }

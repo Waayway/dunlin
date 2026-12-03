@@ -11,6 +11,7 @@ use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::lyrics_scroll::{self, Line, Viewport};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// The lyrics panel: the current track's lyrics, filling the content area.
@@ -255,13 +256,13 @@ impl AppShell {
         let row = div()
             .id(SharedString::from(format!("lyric-{index}")))
             .flex_shrink_0()
-            .text_size(theme.lyrics_text)
             .text_color(if is_current {
                 theme.text
             } else {
                 theme.text_muted
             })
-            .when(is_current, |row| row.font_weight(gpui::FontWeight::BOLD))
+            .when(is_current, |row| row.type_lyrics_active())
+            .when(!is_current, |row| row.type_lyrics_inactive())
             .child(text);
 
         match line.time {

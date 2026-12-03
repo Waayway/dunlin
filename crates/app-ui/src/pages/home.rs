@@ -74,7 +74,12 @@ impl AppShell {
             .flex()
             .flex_col()
             .gap(theme.gap_small)
-            .child(div().text_color(theme.text).type_title2().child(section.title))
+            .child(
+                div()
+                    .text_color(theme.text)
+                    .type_title2()
+                    .child(section.title),
+            )
             .child(
                 div()
                     .flex()

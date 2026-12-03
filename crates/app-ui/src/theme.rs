@@ -96,9 +96,9 @@ pub struct Theme {
     /// still recognisable.
     pub palette_top_gap: Pixels,
 
-    /// Lyrics are read from across a room, so they get their own, much larger type size
-    /// and a matching line gap rather than the body size every other page uses.
-    pub lyrics_text: Pixels,
+    /// Lyrics are read from across a room: `theme::type_scale::LYRICS_ACTIVE`/
+    /// `LYRICS_INACTIVE` carry the size, this is the extra gap between lines on top of
+    /// that, rather than the body spacing every other page uses.
     pub lyrics_line_gap: Pixels,
     /// Blank space above the first and below the last lyric line, so either can still be
     /// scrolled to the middle of the view.
