@@ -36,7 +36,7 @@ impl AppShell {
             .flex()
             .flex_col()
             .gap(theme.gap)
-            .p(theme.padding)
+            .p(theme.page_padding)
             .child(div().text_color(theme.text).child("Settings"))
             .children(error.map(|message| {
                 div()

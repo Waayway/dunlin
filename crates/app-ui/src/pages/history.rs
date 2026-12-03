@@ -35,7 +35,7 @@ impl AppShell {
             .flex_col()
             .size_full()
             .min_h(px(0.0))
-            .p(theme.padding)
+            .p(theme.page_padding)
             .gap(theme.gap)
             .child(
                 div()

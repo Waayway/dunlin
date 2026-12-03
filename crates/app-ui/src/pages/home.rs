@@ -55,7 +55,7 @@ impl AppShell {
             .flex()
             .flex_col()
             .gap(theme.gap)
-            .p(theme.padding)
+            .p(theme.page_padding)
             .child(body)
     }
 

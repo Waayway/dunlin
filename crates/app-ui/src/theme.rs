@@ -2,6 +2,8 @@ use app_settings::ThemeChoice;
 use gpui::component::{Theme as KitTheme, ThemeMode};
 use gpui::{App, Global, Pixels, Rgba, WindowAppearance};
 
+#[cfg(test)]
+mod contrast_tests;
 mod dark;
 mod kit;
 mod light;
@@ -51,9 +53,20 @@ pub struct Theme {
     pub list_heading_height: Pixels,
     pub radius: Pixels,
     pub radius_small: Pixels,
+    /// Cards and menus: the settings page's titled sections, the command palette's
+    /// result rows.
+    pub radius_md: Pixels,
+    /// Sheets and dialogs: the confirm/new-playlist modal, the command palette's own
+    /// overlay.
+    pub radius_lg: Pixels,
     pub gap: Pixels,
     pub gap_small: Pixels,
     pub padding: Pixels,
+    /// The outer margin of a page's own content, inside `content_area` — bigger than
+    /// [`Self::padding`] (which every smaller box: a card, a dialog, the sidebar, the
+    /// player bar, still uses) so a page's edges read as more generous than its own
+    /// internals.
+    pub page_padding: Pixels,
     /// A track row's leading number column at its minimum, 3 characters, right-aligned.
     /// A list whose numbers are longer (see `components::track_row::number_chars`) grows
     /// the column by [`Self::row_number_extra_char_width`] per extra character, so a
@@ -61,7 +74,8 @@ pub struct Theme {
     /// one width so titles still line up.
     pub row_number_width: Pixels,
     pub row_number_extra_char_width: Pixels,
-    /// Small square covers: sidebar playlist entries and "Add to playlist" submenu rows.
+    /// Small square covers: sidebar playlist entries, "Add to playlist" submenu rows,
+    /// and a track row's own leading cover thumbnail.
     pub small_cover_size: Pixels,
     /// How wide a one-line text field on a settings card is. A token is longer than
     /// this, which is fine: the box scrolls with the caret. Full width would make the

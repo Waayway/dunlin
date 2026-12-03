@@ -218,7 +218,7 @@ fn dialog_frame(
                 .flex_col()
                 .gap(theme.gap)
                 .p(theme.padding)
-                .rounded(theme.radius)
+                .rounded(theme.radius_lg)
                 .bg(theme.surface)
                 .border_1()
                 .border_color(theme.border)

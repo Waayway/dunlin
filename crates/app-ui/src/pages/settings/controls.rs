@@ -14,7 +14,7 @@ pub(crate) fn section(
         .flex_col()
         .gap(theme.gap_small)
         .p(theme.padding)
-        .rounded(theme.radius)
+        .rounded(theme.radius_md)
         .bg(theme.surface)
         .border_1()
         .border_color(theme.border)

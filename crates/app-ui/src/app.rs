@@ -631,7 +631,7 @@ impl Render for AppShell {
         // next to the playlist the user was editing.
         let error_line = self.playlist_error.clone().map(|message| {
             div()
-                .px(theme.padding)
+                .px(theme.page_padding)
                 .pt(theme.gap_small)
                 .text_color(theme.danger)
                 .child(format!("Error: {message}"))

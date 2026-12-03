@@ -118,7 +118,7 @@ impl AppShell {
                     .items_center()
                     .justify_between()
                     .gap(theme.gap)
-                    .px(theme.padding)
+                    .px(theme.page_padding)
                     .py(theme.gap)
                     .border_b_1()
                     .border_color(theme.border)
@@ -221,7 +221,7 @@ impl AppShell {
                             Some(Instant::now() + lyrics_scroll::MANUAL_PAUSE);
                         cx.notify();
                     }))
-                    .px(theme.padding)
+                    .px(theme.page_padding)
                     .flex()
                     .flex_col()
                     .gap(theme.lyrics_line_gap)

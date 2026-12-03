@@ -161,7 +161,13 @@ impl AppShell {
             number_chars,
         } = options;
         let position_label = position.label(track);
-        let cover = self.cover(theme, track.id.as_str(), track.cover.as_ref(), px(32.0), cx);
+        let cover = self.cover(
+            theme,
+            track.id.as_str(),
+            track.cover.as_ref(),
+            theme.small_cover_size,
+            cx,
+        );
         let artist = self.artist_link(
             theme,
             &track.artist_id,
