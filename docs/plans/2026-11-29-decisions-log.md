@@ -199,3 +199,38 @@ role for album boundaries — only the artist-level complaint the owner actually
 Follow-ups not done here: featured artists (needs `Track` to carry every credited artist, not just the primary
 one, before a feature can be kept off the same spot as a solo track by the same artist) and a "recently played"
 memory across shuffle cycles.
+
+## D15. Visual identity: logo, rust accent, Manrope, one 16 px scale (phases 20a, 20b)
+
+The owner asked to beautify the desktop and phone apps with a style guide and a better logo, reviewed three drafts, and
+settled on 2026-12-03: the ring-and-hook mark "A bird, a note and a letter" (his words: the first version, after he
+saw a real-bird alternative and preferred this one), a rust accent, Manrope as the interface font, a 16 px body on both
+platforms, and no illustrations anywhere in the product. The whole guide is `docs/design/` (PDF, interactive HTML, the
+logo SVGs, a README with every token); the static fonts are `assets/fonts/manrope/`.
+
+Before: no font and no type scale on the desktop (everything the platform UI font at 16 px, two weights), a generic sky-blue
+accent, three nearly identical greys separated by 1 px rules, and an icon that was a sand-coloured chick on navy that blurred
+at 16 px. After: warm neutrals and one rust accent from the dunlin's summer back, one bundled typeface with three weights
+and tabular figures for numbers, one eight-step scale shared with the phone, tone-based depth, a 4 px grid.
+
+One measured correction made along the way, and a rule that came from it: the first light accent `#b8481a` was 4.32:1 on
+the light hover tone, but a playing row's title is accent TEXT on that tone and needs 4.5:1; the first contrast table
+checked that pair against the 3:1 UI bar. The light accent is now `#b24212`. An accent used as text is checked at 4.5:1 on
+every surface it sits on.
+
+Not decided or proven: how gpui renders bundled static Manrope on each platform, and the fallback for scripts Manrope does
+not cover (CJK, Arabic, Hebrew, Thai, Devanagari); both are checked by phase 20a with screenshots.
+
+## D16. Vibes: a customisable Appearance panel that can follow the music (phases 21a to 21c)
+
+The owner asked for a customisable "vibes" settings panel and for the accent to respond to the music and album art. Scope
+as drawn in `docs/design/README.md`: six vibes (Dunlin, Dusk, Studio, Cover art, Daylight, Clear) and controls for theme,
+accent (eight presets, a custom hue, or Follow the music), surface tint, corners, density, the Now Playing backdrop and
+contrast. The typeface, scale, weights, icons, layout and text size are deliberately not customisable.
+
+Every choice passes through one contrast guard that moves an accent's lightness until its pairs pass, so no setting can
+make the app unreadable. The guard and the cover-colour extraction are pure functions in a new shared crate (`vibes`), so
+the desktop and the phone render identical resolved tokens; settings schema version 16 stores the choices. An HTML
+prototype in the style guide runs the real algorithm: an exhaustive loop over every combination (5,376) found zero failures,
+and the same loop written as a Rust test is the acceptance test for 21a. Extraction quality on real TIDAL covers, a smooth
+accent change in gpui and Compose parity are unproven until 21b and 21c.
