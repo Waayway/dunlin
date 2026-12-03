@@ -105,7 +105,7 @@ every line.
 | 10 | Bluetooth headphones | connect while playing; then disconnect mid-track and say what happens (silence, a crash, a resume on speakers) |
 | 11 | Discord presence | if you run Discord: Settings → Integrations → Discord, then play something. It talks over a Unix socket on macOS and is expected to work |
 | 12 | Scrobbling | ListenBrainz / Last.fm are plain HTTPS and have no OS-specific part; a quick check is still worth it |
-| 13 | Dock icon | the shorebird, not a generic blank page |
+| 13 | Dock icon | the rust ring and cream mark on slate, not a generic blank page |
 
 ### 7. Media-controls checklist
 
