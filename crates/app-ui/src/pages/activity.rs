@@ -4,6 +4,7 @@ use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// My Activity: one calendar month's top tracks and top artists, with a step back
@@ -51,11 +52,17 @@ impl AppShell {
                     .flex_row()
                     .items_center()
                     .gap(theme.gap_small)
-                    .child(div().text_color(theme.text).child("My activity"))
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .type_title1()
+                            .child("My activity"),
+                    )
                     .child(self.month_step(theme, "activity-previous", "‹", true, cx))
                     .child(
                         div()
                             .text_color(theme.text_muted)
+                            .type_caption()
                             .child(SharedString::from(month.label())),
                     )
                     .child(self.month_step(theme, "activity-next", "›", false, cx)),
