@@ -680,6 +680,7 @@ impl Render for AppShell {
             )
             .size_full()
             .font(crate::theme::root_font())
+            .line_height(crate::theme::type_scale::ROOT.line_height)
             // `relative` so the context menu and the dialogs, which are absolutely
             // positioned, are placed against the whole window.
             .relative()

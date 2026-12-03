@@ -11,6 +11,7 @@ mod light;
 mod sizes;
 #[cfg(test)]
 mod tests;
+pub mod type_scale;
 
 pub use fonts::register as register_fonts;
 pub(crate) use fonts::root_font;
