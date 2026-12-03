@@ -29,6 +29,7 @@ impl AppShell {
 
         div()
             .size_full()
+            .font(crate::theme::root_font())
             .flex()
             .flex_col()
             .items_center()

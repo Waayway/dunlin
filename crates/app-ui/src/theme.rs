@@ -5,11 +5,15 @@ use gpui::{App, Global, Pixels, Rgba, WindowAppearance};
 #[cfg(test)]
 mod contrast_tests;
 mod dark;
+mod fonts;
 mod kit;
 mod light;
 mod sizes;
 #[cfg(test)]
 mod tests;
+
+pub use fonts::register as register_fonts;
+pub(crate) use fonts::root_font;
 
 /// Every color and size used by the shell, in one place, so no view hardcodes a value.
 /// Two palettes (`dark`/`light`) share the same token names and sizes; only the colors
@@ -227,7 +231,11 @@ pub fn set_theme(cx: &mut App, theme: Theme) {
     };
     KitTheme::change(mode, None, cx);
     let colors = kit::kit_colors(&theme);
-    KitTheme::update(cx, |kit| kit.colors = colors);
+    let font_family = fonts::family();
+    KitTheme::update(cx, |kit| {
+        kit.colors = colors;
+        kit.font_family = font_family;
+    });
     cx.set_global(theme);
 }
 

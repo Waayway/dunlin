@@ -13,7 +13,7 @@ use std::sync::Arc;
 use app_core::{AlbumId, ImageSize, LoginState, PlayerSettings, PlaylistId, Services, Session};
 use app_settings::{Settings, SettingsHub, ThemeChoice};
 use app_ui::nav::NavAction;
-use app_ui::{AppAssets, AppShell, Theme, set_theme};
+use app_ui::{AppAssets, AppShell, Theme, register_fonts, set_theme};
 use audio_cpal::CpalSink;
 use clap::Parser;
 use gpui::{App, AppContext, Focusable, TitlebarOptions, WindowOptions, px, size};
@@ -429,6 +429,7 @@ fn main() {
         .with_assets(AppAssets)
         .run(move |cx: &mut App| {
             gpui::init(cx);
+            register_fonts(cx);
             // Before any window exists, as the API asks: on Windows this is the
             // AppUserModelID (taskbar grouping, jump list, notifications) and on macOS the
             // process identity the system presents the app under. The `.app` bundle's
