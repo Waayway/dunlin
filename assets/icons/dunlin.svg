@@ -1,50 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Dunlin's application icon: an original stylised shorebird in profile on a sand-coloured
-  rounded square, with three water lines under it. Drawn from scratch for this repository
-  (Apache-2.0, same as the rest of Dunlin). It deliberately resembles no TIDAL mark: no
-  wave glyph, no gradient teal, no lettering.
-
-  1024x1024 is the largest size macOS asks for, so every rendered PNG is a downscale.
-  scripts/render-icons.sh turns this file into assets/icons/png/, Dunlin.ico and
-  Dunlin.iconset/ — nothing generated is committed.
+  Dunlin's application icon: the ring-and-hook mark on the slate tile, full bleed.
+  Plain geometry, no SVG <mask> — ImageMagick and Android vector drawables do not render
+  masks reliably. The gap between neck and bowl is cut by an arc of the bowl's own circle
+  (radius 248 around its centre); the eye is a second subpath removed by an even-odd fill.
+  See docs/design/logo/final/params.json and docs/design/README.md "Logo" for the source
+  values and docs/design/implementation-20b.md for how this shape was derived and checked
+  against the masked reference. scripts/render-icons.sh turns this file into
+  assets/icons/png/, Dunlin.ico and Dunlin.iconset/ — nothing generated is committed.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <rect width="1024" height="1024" rx="224" fill="#1b2430"/>
-  <circle cx="512" cy="470" r="330" fill="#2b3a4d"/>
-
-  <!-- Body, head and the long down-curved bill a dunlin is recognised by. -->
-  <path fill="#e8dcc6" d="
-    M 336 596
-    C 306 556 316 500 360 474
-    C 404 448 466 452 512 464
-    C 548 416 596 392 644 400
-    C 668 404 684 418 690 438
-    L 760 408
-    C 772 403 780 416 770 425
-    L 712 476
-    C 724 520 712 566 678 598
-    C 630 644 548 660 470 650
-    C 414 643 362 628 336 596
-    Z"/>
-  <!-- Wing, a shade darker so the silhouette reads at 16px. -->
-  <path fill="#c9b894" d="
-    M 400 520
-    C 448 496 520 500 568 522
-    C 610 541 630 572 620 600
-    C 576 626 506 634 452 624
-    C 408 616 382 592 384 566
-    C 385 547 390 531 400 520
-    Z"/>
-  <circle cx="648" cy="446" r="14" fill="#1b2430"/>
-  <!-- Legs. -->
-  <path stroke="#1b2430" stroke-width="18" stroke-linecap="round" d="M 470 650 L 462 714"/>
-  <path stroke="#1b2430" stroke-width="18" stroke-linecap="round" d="M 554 652 L 562 716"/>
-
-  <!-- Waterline: three strokes, shortest at the front, so the bird reads as wading. -->
-  <g stroke="#6aa7c4" stroke-width="22" stroke-linecap="round" fill="none">
-    <path d="M 288 768 L 736 768"/>
-    <path d="M 352 828 L 672 828"/>
-    <path d="M 424 884 L 600 884"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><rect width="1024" height="1024" rx="224" fill="#14171a"/><g transform="translate(512.0 512.0) scale(0.94) translate(-555 -564)"><path d="M 556 485.3383 L 556 340 C 556 292 586 248 640 244 C 744 232 872 262 940 384 C 954 410 958 430 958 444 C 870 344 780 322 690 330 C 650 334 630 342 624 362 L 624 601.518 A 248 248 0 0 0 556 485.3383 Z M 617 299 A 15 15 0 1 0 587 299 A 15 15 0 1 0 617 299 Z" fill="#efe6d6" fill-rule="evenodd"/><circle cx="384" cy="664" r="190" fill="none" stroke="#e0703c" stroke-width="84"/></g></svg>
