@@ -25,6 +25,21 @@ impl Rng {
         }
         (self.next() % limit as u64) as usize
     }
+
+    /// A float in `[0, 1)`, the unit the spread's offset and jitter are drawn from.
+    /// Taking the top 53 bits is the usual way to turn a `u64` into an `f64` without the
+    /// low bits (which xorshift mixes least) biasing the result.
+    pub(super) fn unit_interval(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Shuffles `items` in place with a seeded Fisher-Yates — the within-group randomness
+/// the spread builds its groups out of before spreading them.
+pub(super) fn shuffle<T>(items: &mut [T], rng: &mut Rng) {
+    for i in (1..items.len()).rev() {
+        items.swap(i, rng.below(i + 1));
+    }
 }
 
 /// The seed to run the next shuffle cycle on, derived from this one's — so a queue that
@@ -70,5 +85,29 @@ mod tests {
         assert_ne!(first, 1);
         assert_ne!(second, first);
         assert_eq!(next_seed(1), first, "deriving a seed must be reproducible");
+    }
+
+    #[test]
+    fn unit_interval_stays_inside_zero_one() {
+        let mut rng = Rng::new(99);
+        for _ in 0..200 {
+            let value = rng.unit_interval();
+            assert!((0.0..1.0).contains(&value), "{value} out of range");
+        }
+    }
+
+    #[test]
+    fn shuffle_keeps_every_element_and_can_move_them() {
+        let mut items: Vec<u32> = (0..10).collect();
+        let original = items.clone();
+        let mut rng = Rng::new(3);
+        shuffle(&mut items, &mut rng);
+        let mut sorted = items.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, original, "shuffle must not lose or duplicate items");
+        assert_ne!(
+            items, original,
+            "a shuffle of ten items should not land on the identity"
+        );
     }
 }

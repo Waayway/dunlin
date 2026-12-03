@@ -1,4 +1,4 @@
-use app_core::{ArtistId, ShuffleMode, Track, TrackId};
+use app_core::{AlbumId, ArtistId, ShuffleMode, Track, TrackId};
 
 /// One block the shuffle moves around as a whole: a single track in
 /// [`ShuffleMode::Tracks`], everything by one album in [`ShuffleMode::AlbumRuns`],
@@ -16,18 +16,25 @@ pub(super) struct Unit {
     /// The artist the unit ends on. The same as `first_artist` for everything except a
     /// multi-artist album run (a compilation).
     pub(super) last_artist: ArtistId,
+    /// The album the unit starts on — what the spread groups by inside an artist, so an
+    /// artist's own albums get spread along the artist's sequence rather than played in
+    /// the order they happened to be added.
+    pub(super) first_album: AlbumId,
 }
 
 impl Unit {
-    /// `None` when `tracks` is empty, which is what keeps the artist fields free of
-    /// `Option` (and this module free of indexing) everywhere else.
+    /// `None` when `tracks` is empty, which is what keeps the artist and album fields
+    /// free of `Option` (and this module free of indexing) everywhere else.
     fn new(tracks: Vec<Track>) -> Option<Self> {
-        let first_artist = tracks.first()?.artist_id.clone();
+        let first = tracks.first()?;
+        let first_artist = first.artist_id.clone();
+        let first_album = first.album_id.clone();
         let last_artist = tracks.last()?.artist_id.clone();
         Some(Self {
             tracks,
             first_artist,
             last_artist,
+            first_album,
         })
     }
 
@@ -42,6 +49,7 @@ impl Unit {
         self.tracks.rotate_left(at);
         if let Some(first) = self.tracks.first() {
             self.first_artist = first.artist_id.clone();
+            self.first_album = first.album_id.clone();
         }
         if let Some(last) = self.tracks.last() {
             self.last_artist = last.artist_id.clone();

@@ -1,5 +1,7 @@
 mod order;
+mod repair;
 mod rng;
+mod spread;
 #[cfg(test)]
 mod tests;
 mod unit;

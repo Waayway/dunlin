@@ -1,4 +1,8 @@
+mod distribution;
 mod fixtures;
+mod libraries;
+mod metric_helpers;
+mod metrics_report;
 mod spacing;
 
 use app_core::{ArtistId, ShuffleMode, TrackId};
