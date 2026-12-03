@@ -1,6 +1,7 @@
 use gpui::{AnyElement, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// A titled card. Every section of the settings page is one of these, so they all line
 /// up and a new section is one call rather than a copied block of styling.
@@ -14,11 +15,16 @@ pub(crate) fn section(
         .flex_col()
         .gap(theme.gap_small)
         .p(theme.padding)
-        .rounded(theme.radius)
+        .rounded(theme.radius_md)
         .bg(theme.surface)
         .border_1()
         .border_color(theme.border)
-        .child(div().text_color(theme.text).child(title.into()))
+        .child(
+            div()
+                .text_color(theme.text)
+                .type_title2()
+                .child(title.into()),
+        )
         .children(rows)
         .into_any_element()
 }
@@ -45,8 +51,13 @@ pub(crate) fn setting_row(
         .items_start()
         .gap(theme.gap_small)
         .py(theme.gap_small)
-        .child(div().text_color(theme.text).child(label.into()))
-        .children(hint.map(|hint| div().text_color(theme.text_muted).child(hint)))
+        .child(div().text_color(theme.text).type_body().child(label.into()))
+        .children(hint.map(|hint| {
+            div()
+                .text_color(theme.text_muted)
+                .type_caption()
+                .child(hint)
+        }))
         .child(control)
         .into_any_element()
 }
@@ -84,6 +95,7 @@ pub(crate) fn radio_row(
         .when(!selected, |row| {
             row.hover(|row| row.bg(theme.surface_hover))
         })
+        .type_body()
         .on_click(on_click)
         .child(label.into())
         .into_any_element()
@@ -120,6 +132,7 @@ pub(crate) fn button(
         .cursor_pointer()
         .bg(theme.surface_active)
         .text_color(theme.text)
+        .type_body()
         .hover(|button| button.bg(theme.surface_hover))
         .on_click(on_click)
         .child(label.into())

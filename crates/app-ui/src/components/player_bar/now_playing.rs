@@ -8,6 +8,7 @@ use crate::components::tooltip::simple_tooltip;
 use crate::nav::NavAction;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// The bar's left zone: cover, title/artist (both truncating to one line, both
@@ -63,6 +64,7 @@ impl AppShell {
                     .flex_1()
                     .truncate()
                     .text_color(theme.text)
+                    .type_body_strong()
                     .child(vm.title.clone()),
             )
             .when(vm.ai, |row| row.child(ai_badge(theme, "player-bar")))
@@ -152,6 +154,7 @@ impl AppShell {
             .whitespace_nowrap()
             .gap(theme.gap_small)
             .text_color(theme.text_muted)
+            .type_caption()
             .children(artist)
             .when(has_artist && has_album, |row| row.child("-"))
             .when(has_album, |row| row.child(vm.album_title.clone()))

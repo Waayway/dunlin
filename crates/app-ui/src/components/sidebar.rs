@@ -13,6 +13,7 @@ use crate::login_action::LoginAction;
 use crate::menu_state::MenuTarget;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     pub(crate) fn render_sidebar(
@@ -72,6 +73,7 @@ impl AppShell {
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate()
+                        .type_body()
                         .child(playlist.name.clone())
                         .tooltip(simple_tooltip(playlist.name.clone()));
                     rows.push(
@@ -130,6 +132,7 @@ impl AppShell {
                     .child(
                         div()
                             .text_color(theme.text)
+                            .type_title3()
                             .mb(theme.gap)
                             .child(crate::brand::APP_NAME),
                     )
@@ -175,7 +178,12 @@ impl AppShell {
                             .items_center()
                             .justify_between()
                             .mt(theme.gap)
-                            .child(div().text_color(theme.text_muted).child("Playlists"))
+                            .child(
+                                div()
+                                    .text_color(theme.text_muted)
+                                    .type_label()
+                                    .child("Playlists"),
+                            )
                             .child(
                                 div()
                                     .id("sidebar-new-playlist")
@@ -226,7 +234,12 @@ impl AppShell {
             .pt(theme.gap)
             .border_t_1()
             .border_color(theme.border)
-            .child(div().text_color(theme.text_muted).child(user))
+            .child(
+                div()
+                    .text_color(theme.text_muted)
+                    .type_caption()
+                    .child(user),
+            )
             .child(
                 div()
                     .flex()
@@ -252,6 +265,7 @@ impl AppShell {
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.navigate(NavAction::GoSettings, cx);
                             }))
+                            .type_body()
                             .child("Settings"),
                     )
                     .child(
@@ -266,6 +280,7 @@ impl AppShell {
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.dispatch_login_action(LoginAction::SignOut, cx);
                             }))
+                            .type_body()
                             .child("Sign out"),
                     ),
             )
@@ -291,6 +306,7 @@ impl AppShell {
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.navigate(action.clone(), cx);
             }))
+            .type_body()
             .child(label)
     }
 }

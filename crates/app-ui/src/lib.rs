@@ -50,4 +50,4 @@ pub use app_actions::ActionId;
 pub use assets::AppAssets;
 pub use brand::APP_NAME;
 pub use loadable::Loadable;
-pub use theme::{Theme, set_theme};
+pub use theme::{Theme, register_fonts, set_theme};

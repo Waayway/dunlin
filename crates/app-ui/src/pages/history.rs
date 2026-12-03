@@ -13,6 +13,7 @@ use crate::history_state::{self, HistoryTab, HistoryTop};
 use crate::loadable::Loadable;
 use crate::nav::NavAction;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// The local play history: "Recently played" with a text filter and paging, or
@@ -35,7 +36,7 @@ impl AppShell {
             .flex_col()
             .size_full()
             .min_h(px(0.0))
-            .p(theme.padding)
+            .p(theme.page_padding)
             .gap(theme.gap)
             .child(
                 div()
@@ -50,7 +51,7 @@ impl AppShell {
                             .flex_row()
                             .items_center()
                             .gap(theme.gap_small)
-                            .child(div().text_color(theme.text).child("History"))
+                            .child(div().text_color(theme.text).type_title1().child("History"))
                             .child(self.history_tab_button(
                                 theme,
                                 "history-tab-recent",
@@ -213,12 +214,14 @@ impl AppShell {
                     .child(
                         div()
                             .text_color(theme.text)
+                            .type_body_strong()
                             .truncate()
                             .child(play.title.clone()),
                     )
                     .child(
                         div()
                             .text_color(theme.text_muted)
+                            .type_caption()
                             .truncate()
                             .child(play.artist_name),
                     ),
@@ -227,6 +230,8 @@ impl AppShell {
                 div()
                     .flex_shrink_0()
                     .text_color(theme.text_muted)
+                    .type_caption()
+                    .numeric()
                     .child(detail),
             )
             .child(self.history_delete_button(theme, id, cx))
@@ -288,6 +293,7 @@ impl AppShell {
                     .child(
                         div()
                             .text_color(theme.text_muted)
+                            .type_title2()
                             .child(format!("Top tracks · {period_label}")),
                     )
                     .children(tracks),
@@ -300,6 +306,7 @@ impl AppShell {
                     .child(
                         div()
                             .text_color(theme.text_muted)
+                            .type_title2()
                             .child(format!("Top artists · {period_label}")),
                     )
                     .children(artists),
@@ -340,6 +347,8 @@ impl AppShell {
                 div()
                     .w(theme.gap)
                     .text_color(theme.text_muted)
+                    .type_caption()
+                    .numeric()
                     .child(format!("{}", rank + 1)),
             )
             .child(cover)
@@ -352,12 +361,14 @@ impl AppShell {
                     .child(
                         div()
                             .text_color(theme.text)
+                            .type_body_strong()
                             .truncate()
                             .child(entry.title.clone()),
                     )
                     .child(
                         div()
                             .text_color(theme.text_muted)
+                            .type_caption()
                             .truncate()
                             .child(entry.artist_name.clone()),
                     ),
@@ -366,6 +377,8 @@ impl AppShell {
                 div()
                     .flex_shrink_0()
                     .text_color(theme.text_muted)
+                    .type_caption()
+                    .numeric()
                     .child(history_state::plays_label(entry.plays)),
             )
             .into_any_element()
@@ -397,6 +410,8 @@ impl AppShell {
                 div()
                     .w(theme.gap)
                     .text_color(theme.text_muted)
+                    .type_caption()
+                    .numeric()
                     .child(format!("{}", rank + 1)),
             )
             .child(
@@ -404,6 +419,7 @@ impl AppShell {
                     .flex_1()
                     .min_w(px(0.0))
                     .text_color(theme.text)
+                    .type_body_strong()
                     .truncate()
                     .child(entry.name.clone()),
             )
@@ -411,6 +427,8 @@ impl AppShell {
                 div()
                     .flex_shrink_0()
                     .text_color(theme.text_muted)
+                    .type_caption()
+                    .numeric()
                     .child(history_state::plays_label(entry.plays)),
             )
             .into_any_element()

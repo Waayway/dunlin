@@ -8,6 +8,7 @@ pub fn build_artists() -> Vec<Artist> {
         ("artist-kilo-static", "Kilo Static"),
         ("artist-esme-carraway", "Esme Carraway"),
         ("artist-glass-horizon", "Glass Horizon"),
+        ("artist-polyglot-radio", "Polyglot Radio"),
     ]
     .into_iter()
     .map(|(id, name)| Artist {

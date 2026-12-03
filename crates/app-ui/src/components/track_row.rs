@@ -1,9 +1,7 @@
-use std::sync::Arc;
-
 use app_core::{PlayContext, Track};
 use gpui::{
-    AnyElement, Context, FontFeatures, IntoElement, MouseButton, MouseDownEvent, SharedString,
-    Styled, div, prelude::*, px,
+    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
+    prelude::*, px,
 };
 
 use crate::app::AppShell;
@@ -12,12 +10,7 @@ use crate::components::track_title::track_title_line;
 use crate::menu_state::MenuTarget;
 use crate::nav::Route;
 use crate::theme::Theme;
-
-/// OpenType tabular figures (`tnum`): every digit the same advance width, so "10" and
-/// "11" line up with single digits by their last digit instead of their first.
-fn tabular_figures() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".to_string(), 1)]))
-}
+use crate::theme::type_scale::TypeScaleExt;
 
 /// What clicking a track row does. Catalog pages start a fresh queue from the list the
 /// row came from; the queue page jumps within the queue it is already showing.
@@ -161,7 +154,13 @@ impl AppShell {
             number_chars,
         } = options;
         let position_label = position.label(track);
-        let cover = self.cover(theme, track.id.as_str(), track.cover.as_ref(), px(32.0), cx);
+        let cover = self.cover(
+            theme,
+            track.id.as_str(),
+            track.cover.as_ref(),
+            theme.small_cover_size,
+            cx,
+        );
         let artist = self.artist_link(
             theme,
             &track.artist_id,
@@ -216,7 +215,7 @@ impl AppShell {
                     .flex_shrink_0()
                     .whitespace_nowrap()
                     .text_right()
-                    .font_features(tabular_figures())
+                    .numeric()
                     .text_color(theme.text_muted)
                     .child(position_label),
             )
@@ -249,8 +248,10 @@ impl AppShell {
                             .gap(theme.gap_small)
                             .child(artist)
                             .when_some(album, |row, album| {
-                                row.child(div().text_color(theme.text_muted).child("·"))
-                                    .child(album)
+                                row.child(
+                                    div().text_color(theme.text_muted).type_caption().child("·"),
+                                )
+                                .child(album)
                             }),
                     ),
             )
@@ -277,7 +278,7 @@ impl AppShell {
                     .w(theme.row_duration_width)
                     .flex_shrink_0()
                     .text_right()
-                    .font_features(tabular_figures())
+                    .numeric()
                     .text_color(theme.text_muted)
                     .child(track.duration.to_string()),
             )

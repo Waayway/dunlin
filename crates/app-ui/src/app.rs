@@ -631,7 +631,7 @@ impl Render for AppShell {
         // next to the playlist the user was editing.
         let error_line = self.playlist_error.clone().map(|message| {
             div()
-                .px(theme.padding)
+                .px(theme.page_padding)
                 .pt(theme.gap_small)
                 .text_color(theme.danger)
                 .child(format!("Error: {message}"))
@@ -679,6 +679,8 @@ impl Render for AppShell {
                 }),
             )
             .size_full()
+            .font(crate::theme::root_font())
+            .line_height(crate::theme::type_scale::ROOT.line_height)
             // `relative` so the context menu and the dialogs, which are absolutely
             // positioned, are placed against the whole window.
             .relative()

@@ -15,6 +15,7 @@ use crate::loadable::Loadable;
 use crate::menu_state::{self, MenuAction, MenuTarget};
 use crate::nav::NavAction;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// Width of the popup, wide enough for "Remove favorite" and a playlist name.
 const MENU_WIDTH: Pixels = px(240.0);
@@ -269,6 +270,7 @@ fn heading_item(heading: SharedString, ai: bool) -> PopupMenuItem {
                     .min_w(px(0.0))
                     .truncate()
                     .text_color(theme.text_muted)
+                    .type_body()
                     .child(heading.clone())
                     .tooltip(simple_tooltip(heading.clone())),
             )

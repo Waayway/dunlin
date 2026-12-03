@@ -13,7 +13,7 @@ use std::sync::Arc;
 use app_core::{AlbumId, ImageSize, LoginState, PlayerSettings, PlaylistId, Services, Session};
 use app_settings::{Settings, SettingsHub, ThemeChoice};
 use app_ui::nav::NavAction;
-use app_ui::{AppAssets, AppShell, Theme, set_theme};
+use app_ui::{AppAssets, AppShell, Theme, register_fonts, set_theme};
 use audio_cpal::CpalSink;
 use clap::Parser;
 use gpui::{App, AppContext, Focusable, TitlebarOptions, WindowOptions, px, size};
@@ -88,6 +88,11 @@ struct Cli {
     /// startup, for the same reason as `fake_open_album_ai`.
     #[arg(long, hide = true)]
     fake_open_playlist_ai: bool,
+    /// Fakes only, hidden: open the "World Mix" fixture album (one track title per
+    /// script: Latin, Cyrillic, Greek, Vietnamese, Japanese, Arabic) immediately at
+    /// startup, for the same reason as `fake_open_album_ai`.
+    #[arg(long, hide = true)]
+    fake_open_mixed_script: bool,
     /// Fakes only: also start the desktop integrations (MPRIS, scrobbling, Discord
     /// presence) against the fake player. Off by default, because a `--fake` run must not
     /// claim the real app's bus name or send a fake listen to a real account; with the
@@ -421,6 +426,8 @@ fn main() {
         Some(NavAction::OpenPlaylist(PlaylistId::new(
             "playlist-deep-focus",
         )))
+    } else if cli.fake_open_mixed_script {
+        Some(NavAction::OpenAlbum(AlbumId::new("album-world-mix")))
     } else {
         None
     };
@@ -429,6 +436,7 @@ fn main() {
         .with_assets(AppAssets)
         .run(move |cx: &mut App| {
             gpui::init(cx);
+            register_fonts(cx);
             // Before any window exists, as the API asks: on Windows this is the
             // AppUserModelID (taskbar grouping, jump list, notifications) and on macOS the
             // process identity the system presents the app under. The `.app` bundle's

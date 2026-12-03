@@ -29,6 +29,10 @@
 #   album-ai      --fake-open-album-ai's "Analog Ghosts" album page (phase 6h), the one
 #                 fixture album flagged AI: header badge and every track row's badge.
 #                 No click sequence either.
+#   mixed-script  --fake-open-mixed-script's "World Mix" album page (phase 20a): six
+#                 track titles, one per script (Latin, Cyrillic, Greek, Vietnamese,
+#                 Japanese, Arabic), proving the type scale and a row's fixed-width
+#                 trailing columns hold up outside Latin text. No click sequence.
 #   playing       as album, then clicks the first track row so the player bar is live.
 #   seeking       as playing, then clicks ~70% along the seek bar (proves seek works).
 #   player-paused   as playing, then clicks the play/pause button again (the paused icon).
@@ -177,6 +181,8 @@
 #     immediately at startup, for the album-ai page (hidden app flag).
 #   --fake-open-playlist-ai  opens the "Deep Focus" fixture playlist (mixed AI/ordinary
 #     tracks) immediately at startup, for the playlist-ai page (hidden app flag).
+#   --fake-open-mixed-script  opens the "World Mix" fixture album (one track title per
+#     script) immediately at startup, for the mixed-script page (hidden app flag).
 #   --fake-integration-state <name>  all-off, connected or unconfigured: which situation
 #     the Integrations section shows (reports only; nothing real is started).
 #   --theme <name>  dark, light or system (default: dark, so screenshots are
@@ -203,7 +209,7 @@ display=":${display_num}"
 
 case "$page" in
   home | search | album | artist | playlist | playlist-mosaic | playlist-numbers | \
-    playlist-ai | album-ai | playlist-sort-menu | playlist-sorted | \
+    playlist-ai | album-ai | mixed-script | playlist-sort-menu | playlist-sorted | \
     playing | seeking | player-paused | player-shuffle | player-shuffle-album | \
     player-shuffle-artist | player-repeat-one | \
     player-muted | collection | queue | queue-shuffled | queue-radio | queue-long-title | \
@@ -228,7 +234,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, settings-equalizer-highpass, settings-equalizer-12-points, settings-equalizer-own-output-eq, settings-equalizer-outputs-list, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, mixed-script, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, settings-equalizer-highpass, settings-equalizer-12-points, settings-equalizer-own-output-eq, settings-equalizer-outputs-list, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -245,6 +251,7 @@ fake_player_ai=""
 fake_open_now_playing=""
 fake_open_album_ai=""
 fake_open_playlist_ai=""
+fake_open_mixed_script=""
 fake_integration_state=""
 fake_many_playlists=""
 fake_tracks=""
@@ -327,6 +334,10 @@ while [ $# -gt 0 ]; do
       fake_open_playlist_ai="1"
       shift
       ;;
+    --fake-open-mixed-script)
+      fake_open_mixed_script="1"
+      shift
+      ;;
     --fake-integration-state)
       fake_integration_state="${2:?--fake-integration-state needs a value}"
       shift 2
@@ -397,6 +408,7 @@ app_args=(--fake --fake-login-state "$fake_login_state" --theme "$theme")
 [ -n "$fake_open_now_playing" ] && app_args+=(--fake-open-now-playing)
 [ -n "$fake_open_album_ai" ] && app_args+=(--fake-open-album-ai)
 [ -n "$fake_open_playlist_ai" ] && app_args+=(--fake-open-playlist-ai)
+[ -n "$fake_open_mixed_script" ] && app_args+=(--fake-open-mixed-script)
 [ -n "$fake_integration_state" ] && app_args+=(--fake-integration-state "$fake_integration_state")
 [ -n "$fake_tracks" ] && app_args+=(--fake-tracks "$fake_tracks")
 [ -n "$fake_volume" ] && app_args+=(--fake-volume "$fake_volume")
@@ -412,7 +424,7 @@ sleep 5
 
 case "$page" in
   home | login | login-device | now-playing | now-playing-long-title | \
-    playlist-ai | album-ai) ;;
+    playlist-ai | album-ai | mixed-script) ;;
   now-playing-no-lyrics)
     # "Halflight" (Amber Static's second track) has no lyrics fixture, unlike the
     # first track every other --fake-player-playing/--fake-open-now-playing shot

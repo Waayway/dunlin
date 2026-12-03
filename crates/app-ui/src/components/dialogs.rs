@@ -5,6 +5,7 @@ use gpui::{
 
 use crate::app::AppShell;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// Both of the shell's small modal panels: the new-playlist name box and the
 /// before-you-delete confirmation. They share one centred-overlay shape so a second
@@ -45,6 +46,7 @@ impl AppShell {
         let body = vec![
             div()
                 .text_color(theme.text_muted)
+                .type_body()
                 .child(format!(
                     "{} already uses {}. Giving it to {} leaves {} with no shortcut.",
                     holder.unwrap_or("Another action"),
@@ -68,6 +70,7 @@ impl AppShell {
         let body = vec![
             div()
                 .text_color(theme.text_muted)
+                .type_body()
                 .child(
                     "This deletes every play recorded on this computer. Nothing is removed \
                      from your TIDAL account, and it cannot be undone.",
@@ -104,6 +107,7 @@ impl AppShell {
         let body = vec![
             div()
                 .text_color(theme.text_muted)
+                .type_body()
                 .child(if track_count == 0 {
                     "Empty to start with.".to_string()
                 } else {
@@ -143,6 +147,7 @@ impl AppShell {
         let body = vec![
             div()
                 .text_color(theme.text_muted)
+                .type_body()
                 .child(format!(
                     "This deletes {playlist} from your TIDAL account. It cannot be undone."
                 ))
@@ -181,6 +186,7 @@ impl AppShell {
             } else {
                 theme.text
             })
+            .type_body()
             .hover(|row| row.bg(theme.surface_hover))
             .on_click(cx.listener(move |this, _event, _window, cx| match id {
                 "new-playlist-create" => this.submit_new_playlist(cx),
@@ -218,11 +224,11 @@ fn dialog_frame(
                 .flex_col()
                 .gap(theme.gap)
                 .p(theme.padding)
-                .rounded(theme.radius)
+                .rounded(theme.radius_lg)
                 .bg(theme.surface)
                 .border_1()
                 .border_color(theme.border)
-                .child(div().text_color(theme.text).child(heading))
+                .child(div().text_color(theme.text).type_title3().child(heading))
                 .children(body)
                 .child(
                     div()

@@ -2,6 +2,7 @@ use gpui::{IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::components::badges::{ai_badge, explicit_badge};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// A track row's first line: the title, with the "E" (explicit) and "AI" badges
 /// immediately after the title text.
@@ -40,6 +41,7 @@ pub(crate) fn track_title_line(
                 .flex_initial()
                 .min_w(px(0.0))
                 .text_color(theme.text)
+                .type_body_strong()
                 .truncate()
                 // Compiled out of release builds; this module's layout tests read the
                 // box's painted bounds through it.

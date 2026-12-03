@@ -154,7 +154,7 @@ over the FFI so the two cannot drift.
 
 | Phase | Scope | State |
 |---|---|---|
-| 20a | Tokens and type: rust colours, Manrope, the one 16 px scale, size tokens, desktop and phone | in progress |
+| 20a | Tokens and type: rust colours, Manrope, the one 16 px scale, size tokens, desktop and phone | desktop done, android mirrors next |
 | 20b | Logo and icons: artwork, every platform icon size, outlined wordmark, Android adaptive icon | done |
 | 21a | `vibes` crate: resolve, extract, exhaustive guard test, settings v16, no UI | after 20a |
 | 21b | Vibes panel and live theme on the desktop | after 21a |
@@ -163,9 +163,17 @@ over the FFI so the two cannot drift.
 
 ## Not proven yet
 
-- That gpui draws bundled static Manrope correctly on Wayland, macOS and Windows, and that `tnum` works through its font features.
-- How the system fallback draws CJK, Arabic and Hebrew titles beside Manrope, and whether row heights stay fixed.
-- That 16 px body fits the sidebar, rows and player bar at the owner's fractional scale of 1.5 on Hyprland.
+- Phase 20a proved, on this headless Linux/X11 host (Xvfb + Mesa lavapipe, `scripts/shot.sh`): Manrope draws for Latin,
+  Cyrillic, Greek and Vietnamese (diacritics included), `tnum` really does line up tabular figures (the row number
+  column, durations, the player bar's dB readout, the equalizer's value columns), row heights stay fixed with mixed
+  scripts on the same row, a long title in any of those scripts still truncates to one line before the row's
+  fixed-width trailing columns, and the Arabic fallback renders correctly including right-to-left shaping — see
+  `docs/screenshots/tokens/after/mixed-script{,-light}.png`. Still not proven: that gpui draws bundled static Manrope
+  correctly on Wayland, macOS and Windows (only this X11 host was available); Hebrew (not in the mixed-script fixture);
+  and CJK, which this host's fallback font does not cover at all — the mixed-script screenshot shows the Japanese row
+  as empty glyph boxes, which says nothing about the owner's own machines' CJK fallback.
+- That 16 px body fits the sidebar, rows and player bar at the owner's fractional scale of 1.5 on Hyprland (desktop;
+  untested here — no real display).
 - That Follow the music picks good colours from real TIDAL covers (the prototype used six synthetic ones), and that gpui can
   change the accent smoothly and keep the kit theme in sync on every track change.
 - All mockups are browser renderings at 1x, not screenshots of the gpui or Compose apps.

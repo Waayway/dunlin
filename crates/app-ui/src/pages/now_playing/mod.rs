@@ -64,8 +64,8 @@ impl AppShell {
                 .flex()
                 .flex_row()
                 .justify_center()
-                .gap(theme.padding)
-                .p(theme.padding)
+                .gap(theme.page_padding)
+                .p(theme.page_padding)
                 .child(left)
                 .children(right),
             PanelLayout::Stacked => div()
@@ -76,8 +76,8 @@ impl AppShell {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(theme.padding)
-                .p(theme.padding)
+                .gap(theme.page_padding)
+                .p(theme.page_padding)
                 .child(left)
                 .children(right),
         };

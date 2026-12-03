@@ -19,8 +19,8 @@ pub fn detail_page_frame<E: IntoElement>(
         .flex_col()
         .size_full()
         .min_h(px(0.0))
-        .px(theme.padding)
-        .child(div().pt(theme.padding).pb(theme.gap).child(back))
+        .px(theme.page_padding)
+        .child(div().pt(theme.page_padding).pb(theme.gap).child(back))
         .child(div().flex_1().min_h(px(0.0)).child(body))
 }
 

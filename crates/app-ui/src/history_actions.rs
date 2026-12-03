@@ -8,6 +8,7 @@ use crate::history_state::{self, HistoryTab, HistoryTop};
 use crate::loadable::Loadable;
 use crate::pages::history::recent_query;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// Now, in Unix seconds — what "3 hours ago" and the 30-day window are measured
@@ -160,6 +161,7 @@ impl AppShell {
             // accent background for the hover grey and leave `accent_text` (near-black in
             // the dark theme) on it, which is unreadable.
             .when(!active, |row| row.hover(|row| row.bg(theme.surface_hover)))
+            .type_body()
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.set_history_tab(tab, cx);
             }))
@@ -180,6 +182,7 @@ impl AppShell {
             .bg(theme.surface_active)
             .text_color(theme.text)
             .hover(|row| row.bg(theme.surface_hover))
+            .type_body()
             .on_click(cx.listener(|this, _event, _window, cx| {
                 this.ask_clear_history(cx);
             }))
@@ -235,6 +238,8 @@ impl AppShell {
             .child(
                 div()
                     .text_color(theme.text_muted)
+                    .type_caption()
+                    .numeric()
                     .child(format!("Page {}", page + 1)),
             )
             .children(next)
@@ -256,6 +261,7 @@ impl AppShell {
             .cursor_pointer()
             .bg(theme.surface_active)
             .text_color(theme.text)
+            .type_body()
             .hover(|row| row.bg(theme.surface_hover))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.change_history_page(delta, cx);

@@ -1,6 +1,6 @@
 use gpui::{
-    Context, FontWeight, IntoElement, MouseButton, MouseDownEvent, Pixels, SharedString, Styled,
-    div, prelude::*,
+    Context, IntoElement, MouseButton, MouseDownEvent, Pixels, SharedString, Styled, div,
+    prelude::*,
 };
 
 use crate::app::AppShell;
@@ -8,6 +8,7 @@ use crate::components::badges::{ai_badge, quality_badge};
 use crate::nav::NavAction;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     /// The view's left column: the big cover, then title (links to the album), artist
@@ -45,7 +46,7 @@ impl AppShell {
             .max_w(cover_size)
             .truncate()
             .text_color(theme.text)
-            .font_weight(FontWeight::BOLD)
+            .type_display()
             .child(vm.title.clone())
             .when_some(album_id, |title, album_id| {
                 title
@@ -69,6 +70,7 @@ impl AppShell {
             .items_center()
             .gap(theme.gap_small)
             .text_color(theme.text_muted)
+            .type_caption()
             .children(artist)
             .when(vm.artist_id.is_some() && has_album, |row| row.child("·"))
             .when(has_album, |row| row.child(vm.album_title.clone()));

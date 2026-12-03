@@ -84,7 +84,7 @@ impl AppShell {
                         .id("palette")
                         .mt(theme.palette_top_gap)
                         .w(theme.palette_width)
-                        .rounded(theme.radius)
+                        .rounded(theme.radius_lg)
                         .bg(theme.surface)
                         .border_1()
                         .border_color(theme.border)
