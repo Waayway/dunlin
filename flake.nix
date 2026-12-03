@@ -122,6 +122,10 @@
             # a workspace member), and `importCargoLock` only fetches entries that have
             # one. See vendor/tidlers/VENDOR.md.
             ./vendor
+            # `include_bytes!` in app-ui embeds the bundled Manrope files from outside the crate;
+            # without this the Nix build cannot read them (cargo outside Nix can, which is how
+            # the tests passed while the package build failed).
+            ./assets/fonts
           ];
         };
         cargoLock.lockFile = ./Cargo.lock;
