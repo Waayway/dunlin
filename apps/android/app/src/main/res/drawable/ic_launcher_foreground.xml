@@ -1,22 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A dunlin's bill and a wave: no TIDAL mark anywhere. -->
+<!-- The ring-and-hook mark, scaled 0.70 and centred so it sits inside the adaptive icon's
+     66 dp safe circle (docs/design/logo/final/android/ic_launcher_foreground.svg uses the
+     same transform). Plain geometry, no mask: the neck/bowl gap is an arc of the bowl's own
+     circle and the eye is a second subpath removed by an even-odd fill, same as
+     assets/icons/dunlin.svg. See docs/design/implementation-20b.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#FF3BA7E0"
-        android:pathData="M58,34 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
-    <path
-        android:fillColor="#FF3BA7E0"
-        android:pathData="M49,42 L36,66 L58,66 L70,46 Z" />
-    <path
-        android:fillColor="#FF3BA7E0"
-        android:pathData="M64,30 L84,24 L66,38 Z" />
-    <path
-        android:strokeColor="#FF0F6FA3"
-        android:strokeWidth="4"
-        android:fillColor="#00000000"
-        android:pathData="M28,78 C38,70 48,86 58,78 C68,70 78,86 88,78" />
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:translateX="512"
+        android:translateY="512">
+        <group
+            android:scaleX="0.7"
+            android:scaleY="0.7">
+            <group
+                android:translateX="-555"
+                android:translateY="-564">
+                <path
+                    android:fillColor="#FFEFE6D6"
+                    android:fillType="evenOdd"
+                    android:pathData="M 556 485.3383 L 556 340 C 556 292 586 248 640 244 C 744 232 872 262 940 384 C 954 410 958 430 958 444 C 870 344 780 322 690 330 C 650 334 630 342 624 362 L 624 601.518 A 248 248 0 0 0 556 485.3383 Z M 617 299 A 15 15 0 1 0 587 299 A 15 15 0 1 0 617 299 Z" />
+                <path
+                    android:fillColor="#00000000"
+                    android:strokeColor="#FFE0703C"
+                    android:strokeWidth="84"
+                    android:pathData="M 574 664 A 190 190 0 1 1 194 664 A 190 190 0 1 1 574 664 Z" />
+            </group>
+        </group>
+    </group>
 </vector>

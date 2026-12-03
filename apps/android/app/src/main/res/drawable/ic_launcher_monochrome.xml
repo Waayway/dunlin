@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13 themed icon: a single-colour silhouette the system tints. Same transform
+     and geometry as ic_launcher_foreground.xml, one opaque colour the OS recolours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:translateX="512"
+        android:translateY="512">
+        <group
+            android:scaleX="0.7"
+            android:scaleY="0.7">
+            <group
+                android:translateX="-555"
+                android:translateY="-564">
+                <path
+                    android:fillColor="#FF000000"
+                    android:fillType="evenOdd"
+                    android:pathData="M 556 485.3383 L 556 340 C 556 292 586 248 640 244 C 744 232 872 262 940 384 C 954 410 958 430 958 444 C 870 344 780 322 690 330 C 650 334 630 342 624 362 L 624 601.518 A 248 248 0 0 0 556 485.3383 Z M 617 299 A 15 15 0 1 0 587 299 A 15 15 0 1 0 617 299 Z" />
+                <path
+                    android:fillColor="#00000000"
+                    android:strokeColor="#FF000000"
+                    android:strokeWidth="84"
+                    android:pathData="M 574 664 A 190 190 0 1 1 194 664 A 190 190 0 1 1 574 664 Z" />
+            </group>
+        </group>
+    </group>
+</vector>

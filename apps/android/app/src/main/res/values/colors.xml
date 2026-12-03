@@ -5,7 +5,8 @@
          colour the app does not use. DesktopTokenParityTest checks this value against
          ui/theme/DesktopTokens.kt. -->
     <color name="window_background">#FF121212</color>
-    <!-- The adaptive icon's plate and, in ic_launcher_foreground.xml, the bird: the
-         desktop's dark `surface` and its two accents (theme.rs:144 / :153 / :221). -->
-    <color name="ic_launcher_background">#FF181818</color>
+    <!-- The adaptive icon's plate: the logo's slate tile, docs/design/README.md "Logo"
+         (ic_launcher_foreground.xml and ic_launcher_monochrome.xml carry the mark's own
+         cream and rust, matching docs/design/logo/final/params.json). -->
+    <color name="ic_launcher_background">#FF14171A</color>
 </resources>
