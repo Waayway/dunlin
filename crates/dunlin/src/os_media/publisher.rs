@@ -1,10 +1,10 @@
-use app_core::PlayerState;
+use app_core::{PlaybackStatus, PlayerState};
 use integrations::ArtUrlSource;
 use integrations::mpris::MprisSnapshot;
 
 use super::OsMediaControls;
 use super::diff::{metadata_differs, playback_differs};
-use super::metadata::{now_playing_from, playback_from};
+use super::metadata::{PlaybackReport, now_playing_from, playback_from};
 
 /// Turns a stream of `PlayerState`s into the fewest possible calls into
 /// [`OsMediaControls`]: metadata and playback are only republished when they actually
@@ -56,6 +56,18 @@ impl Publisher {
             } else {
                 tracing::debug!(?playback, "playback state published");
             }
+            // macOS sends the media keys only to an app that has *played* in this session;
+            // an app that only ever said "paused" (a restored queue after launch) loses
+            // them to Music, which then opens. So when the first thing we ever say is
+            // "paused with a track loaded", say "playing" first for an instant: the
+            // owner's report was that F8 right after launching Dunlin opened Music.
+            if first && playback.status == PlaybackStatus::Paused && next.title.is_some() {
+                tracing::info!("claiming Now Playing at startup (Playing, then Paused)");
+                controls.set_playback(PlaybackReport {
+                    status: PlaybackStatus::Playing,
+                    ..playback
+                });
+            }
             controls.set_playback(playback);
         }
         self.last = Some(next);
@@ -66,8 +78,80 @@ impl Publisher {
 mod tests {
     use super::*;
     use crate::os_media::FakeOsMediaControls;
-    use app_core::{PlaybackStatus, TrackDuration};
+    use app_core::TrackDuration;
     use integrations::NoArtUrls;
+
+    #[test]
+    fn a_restored_paused_track_claims_now_playing_with_playing_then_paused() {
+        let mut publisher = Publisher::new();
+        let mut controls = FakeOsMediaControls::default();
+        publisher.publish(
+            &mut controls,
+            &state_at(0, PlaybackStatus::Paused, 220),
+            &NoArtUrls,
+        );
+        let statuses: Vec<_> = controls.playback_calls.iter().map(|c| c.status).collect();
+        assert_eq!(
+            statuses,
+            vec![PlaybackStatus::Playing, PlaybackStatus::Paused]
+        );
+        // Both carry the restored position: the widget never shows 0:00.
+        assert!(
+            controls
+                .playback_calls
+                .iter()
+                .all(|c| c.position == TrackDuration::from_secs(220))
+        );
+    }
+
+    #[test]
+    fn the_claim_is_made_once_not_on_every_pause() {
+        let mut publisher = Publisher::new();
+        let mut controls = FakeOsMediaControls::default();
+        publisher.publish(
+            &mut controls,
+            &state_at(0, PlaybackStatus::Paused, 5),
+            &NoArtUrls,
+        );
+        publisher.publish(
+            &mut controls,
+            &state_at(0, PlaybackStatus::Playing, 6),
+            &NoArtUrls,
+        );
+        publisher.publish(
+            &mut controls,
+            &state_at(0, PlaybackStatus::Paused, 9),
+            &NoArtUrls,
+        );
+        let statuses: Vec<_> = controls.playback_calls.iter().map(|c| c.status).collect();
+        assert_eq!(
+            statuses,
+            vec![
+                PlaybackStatus::Playing,
+                PlaybackStatus::Paused,
+                PlaybackStatus::Playing,
+                PlaybackStatus::Paused
+            ],
+            "startup claim, then the user's own play and pause, with no extra claim"
+        );
+    }
+
+    #[test]
+    fn nothing_loaded_and_already_playing_need_no_claim() {
+        let mut publisher = Publisher::new();
+        let mut controls = FakeOsMediaControls::default();
+        publisher.publish(&mut controls, &PlayerState::default(), &NoArtUrls);
+        assert_eq!(controls.playback_calls.len(), 1);
+
+        let mut publisher = Publisher::new();
+        let mut controls = FakeOsMediaControls::default();
+        publisher.publish(
+            &mut controls,
+            &state_at(0, PlaybackStatus::Playing, 3),
+            &NoArtUrls,
+        );
+        assert_eq!(controls.playback_calls.len(), 1);
+    }
 
     fn state_at(index: usize, status: PlaybackStatus, position: u64) -> PlayerState {
         PlayerState {

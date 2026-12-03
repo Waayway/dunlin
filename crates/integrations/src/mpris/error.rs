@@ -18,8 +18,8 @@ pub enum MprisError {
     /// the settings row then says why the media keys do nothing instead of claiming the
     /// integration is merely "off", which is what a user would try to switch on.
     #[error(
-        "MPRIS is a D-Bus interface and this OS has none; the OS media controls for \
-         macOS/Windows are not implemented yet"
+        "MPRIS is a D-Bus interface and this OS has none (on macOS the media keys are \
+         handled by Dunlin's own OS media controls instead; Windows has none yet)"
     )]
     Unsupported,
 }
