@@ -37,16 +37,16 @@ class SettingsStore(private val prefs: SharedPreferences) {
     fun setReduceMotion(reduce: Boolean) = write(current.copy(reduceMotion = reduce))
 
     /**
-     * Debug and staging only (see [com.vanwaaij.dunlin.perf.PerfTools]). Takes effect on
-     * the next app start: the backend is built once per process and swapping it under a
+     * Debug builds only (see [com.vanwaaij.dunlin.perf.showDeveloperTools]). Takes effect
+     * on the next app start: the backend is built once per process and swapping it under a
      * running player would leave the media session pointing at a dead transport.
      */
     fun setBackendChoice(choice: BackendChoice) = write(current.copy(backend = choice))
 
-    /** Debug and staging only; [AppContainer] pushes it into the Kotlin fake immediately. */
+    /** Debug builds only; [AppContainer] pushes it into the Kotlin fake immediately. */
     fun setLoginScenario(scenario: LoginScenario) = write(current.copy(loginScenario = scenario))
 
-    /** Debug and staging only; [AppContainer] pushes it into the Kotlin fake immediately. */
+    /** Debug builds only; [AppContainer] pushes it into the Kotlin fake immediately. */
     fun setFakeOutput(output: FakeOutput) = write(current.copy(fakeOutput = output))
 
     fun setResumeChoice(choice: ResumeChoice) = write(current.copy(resume = current.resume.copy(choice = choice)))

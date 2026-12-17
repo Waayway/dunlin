@@ -10,8 +10,8 @@ package com.vanwaaij.dunlin.backend
  * single login or stream is involved, and it is the first owner test stage.
  *
  * The default comes from `BuildConfig.BACKEND` (the Gradle property `dunlin.backend`);
- * a debug or staging build can override it in Settings > Developer, which takes effect on
- * the next app start because the backend is built once per process.
+ * a debug build can override it in Settings > Developer, which takes effect on the next
+ * app start because the backend is built once per process.
  */
 enum class BackendChoice(val id: String, val label: String, val summary: String) {
     Fake(

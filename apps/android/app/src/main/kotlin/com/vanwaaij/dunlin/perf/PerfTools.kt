@@ -3,11 +3,10 @@ package com.vanwaaij.dunlin.perf
 import com.vanwaaij.dunlin.BuildConfig
 
 /**
- * Whether the measuring tools may be offered at all. They exist in the debug and staging
- * builds only: a release build must not carry a frame-stats overlay or a logcat firehose.
- *
- * The switch itself still defaults to off, so even a debug build measures nothing until the
- * owner asks for it — JankStats adds a per-frame listener, and that is not free.
+ * Whether StrictMode's logging may run at all ([com.vanwaaij.dunlin.DunlinApplication]).
+ * Debug and staging only: a release build must not carry a logcat firehose. For the
+ * backend switch, fake sign-in, pretend output and frame-stats switch, which are debug
+ * only, see [com.vanwaaij.dunlin.perf.showDeveloperTools] instead.
  */
 object PerfTools {
 
