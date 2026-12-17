@@ -480,14 +480,14 @@ speaker. Install the staging APK, then:
    notification and no lock-screen controls; the app appears under "Active apps" / Settings → Apps →
    Dunlin → Running instead. Dunlin must not ask again.
 5. **If it still dies in your pocket**, read `battery:` in Diagnostics. `optimised` is normal; on a few
-   manufacturers the system kills apps anyway, and **Open battery settings** in Settings → Developer →
+   manufacturers the system kills apps anyway, and **Open battery settings** in Settings →
    Diagnostics opens the system list where that can be changed. Dunlin never asks for the exemption
    itself.
 6. **What to send back:**
    ```sh
    adb logcat -s DunlinService DunlinImage DunlinAudio DunlinCore AndroidRuntime
    ```
-   plus **Copy diagnostics** (Settings → Developer → Diagnostics). The copied block carries no token,
+   plus **Copy diagnostics** (Settings → Diagnostics). The copied block carries no token,
    no email, no track title and no id.
 
 ## Looking like the desktop (phase 9j; re-coloured and re-typed in phase 20a)
@@ -625,9 +625,10 @@ The staging APK is built with the **`rust`** backend by default now — the real
 you want the old fixtures-only builds, Settings → Developer → Backend still offers "Kotlin fake" and "Rust
 core, fake data"; both take effect on the next app start.
 
-Settings → Developer → **Diagnostics** has a **Copy diagnostics** button. It carries the build, which
+Settings → **Diagnostics** has a **Copy diagnostics** button. It carries the build, which
 backend was asked for and which is live, how the native library loaded, how the core came up (including
-which certificate store HTTPS trusts), the library load result, the sign-in state, the audio-sink counters
+which certificate store HTTPS trusts), the library load result, the sign-in state, the audio-sink counters,
+the `buffering:` line (network stalls and audio underruns, D17/phase 22a — see `docs/audio-buffering.md`)
 and the last fifty core errors. It contains **no token, no email, no track title and no id** — the account
 appears only as a four-character hash. It is the single most useful thing to paste back from any stage.
 
@@ -645,7 +646,7 @@ adb install -r apps/android/app/build/outputs/apk/staging/app-staging.apk
 adb shell monkey -p com.vanwaaij.dunlin.staging -c android.intent.category.LAUNCHER 1
 ```
 
-Open **Settings → Developer → Diagnostics** and read four lines:
+Open **Settings → Diagnostics** and read four lines:
 
 | line | what it should say |
 | --- | --- |
@@ -657,7 +658,7 @@ Open **Settings → Developer → Diagnostics** and read four lines:
 Send back: the copied diagnostics. If `native lib` says `FAILED`, that line names the exception and is the
 whole answer to "which ABI or symbol is missing" — send it and stop here.
 
-There is also **Settings → Developer → Diagnostics** on the Kotlin fake and on `rustfake`, and switching to
+There is also **Settings → Diagnostics** on the Kotlin fake and on `rustfake`, and switching to
 `rustfake` is still the quickest way to tell "the native library is broken" from "TIDAL is broken": it is the
 real FFI over fake data, with no network and no account.
 
@@ -714,6 +715,12 @@ from Diagnostics — it reads like
 `48000 Hz, 2 ch, float, buffer 170 ms, latency 120 ms, 1 open(s), 812 write(s), 37 short, 0 underrun(s)`.
 `16-bit` instead of `float` means your output refused float PCM (it still works; worth knowing). Underruns
 climbing while you listen is the number that explains a stutter.
+
+If playback stops for a moment and then continues (the owner's report while driving), also send the
+`buffering:` line, right above `audio sink:` — it reads like `Network: 3 stall(s), 11.2 s waited; Audio: 0
+underrun(s)` and says which of the two possible causes it was: a stall count climbing means the network ran
+dry (what Settings → Read-ahead's `Long` option, on by default, is meant to prevent on a weak connection);
+an underrun count climbing means the audio thread itself ran dry instead. See `docs/audio-buffering.md`.
 
 ### Stage E — ten minutes in the background
 
