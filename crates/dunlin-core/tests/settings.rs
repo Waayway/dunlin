@@ -3,7 +3,7 @@
 
 mod support;
 
-use dunlin_core::dto::{PlaySource, PlaybackStatus};
+use dunlin_core::dto::{BufferAhead, PlaySource, PlaybackStatus};
 use dunlin_core::{Core, FacadeError};
 use support::{AI_ALBUM, AI_TRACK_TITLE, SEED, run};
 
@@ -58,6 +58,24 @@ fn the_ai_toggle_round_trips_and_changes_what_plays() {
             .tracks
             .is_empty()
     );
+}
+
+#[test]
+fn the_buffer_ahead_setting_round_trips_and_reaches_the_player() {
+    let core = Core::fake(SEED);
+    assert_eq!(core.buffer_ahead(), BufferAhead::Long, "D17: on by default");
+    assert_eq!(core.settings().buffer_ahead, app_core::BufferAhead::Long);
+
+    run(core.set_buffer_ahead(BufferAhead::Standard)).expect("saved");
+    assert_eq!(core.buffer_ahead(), BufferAhead::Standard);
+    assert_eq!(
+        core.settings().buffer_ahead,
+        app_core::BufferAhead::Standard,
+        "and it is in the document"
+    );
+
+    run(core.set_buffer_ahead(BufferAhead::Long)).expect("saved");
+    assert_eq!(core.buffer_ahead(), BufferAhead::Long);
 }
 
 #[test]

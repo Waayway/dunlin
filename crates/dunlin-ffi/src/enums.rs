@@ -4,9 +4,15 @@
 //! this file.
 
 use dunlin_core::dto::{
-    BandKind, EqEditTarget, EqPreset, HomeItem, LoginStatus, OutputKind, PlaySource,
+    BandKind, BufferAhead, EqEditTarget, EqPreset, HomeItem, LoginStatus, OutputKind, PlaySource,
     PlaybackStatus, Quality, RepeatMode, ShuffleMode, SleepTimer,
 };
+
+#[uniffi::remote(Enum)]
+pub enum BufferAhead {
+    Standard,
+    Long,
+}
 
 #[uniffi::remote(Enum)]
 pub enum Quality {

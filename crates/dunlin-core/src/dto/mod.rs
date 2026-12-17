@@ -6,6 +6,7 @@
 
 mod album;
 mod artist;
+mod buffer_ahead;
 mod eq_edit_target;
 mod equalizer;
 mod history_entry;
@@ -28,6 +29,7 @@ mod track;
 
 pub use album::{Album, AlbumDetail};
 pub use artist::{Artist, ArtistDetail};
+pub use buffer_ahead::BufferAhead;
 pub use eq_edit_target::EqEditTarget;
 pub use equalizer::{BandKind, EqPoint, EqPreset, EqualizerSettings};
 pub use history_entry::HistoryEntry;
