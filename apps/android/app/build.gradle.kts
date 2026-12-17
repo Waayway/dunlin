@@ -113,6 +113,26 @@ val generateUniffiBindings = tasks.register<Sync>("generateUniffiBindings") {
     into(uniffiGeneratedDir)
 }
 
+/**
+ * The three bundled Manrope weights (phase 20a), as a generated `font/` resource
+ * directory copied from the repository's one copy of the files
+ * (`assets/fonts/manrope/`) — the same files `crates/app-ui`'s `include_bytes!` embeds on
+ * the desktop. NOT committed: `app/build/generated/fonts/res` is regenerated on every
+ * build, so there is no second copy of the `.ttf`s to let drift from the desktop's.
+ * Android resource file names must be lowercase, hence the rename.
+ */
+val fontsResDir = layout.buildDirectory.dir("generated/fonts/res")
+
+val copyManropeFonts = tasks.register<Copy>("copyManropeFonts") {
+    group = "fonts"
+    description = "Copies the bundled Manrope weights into a generated font/ res directory."
+    from(File(repoRoot, "assets/fonts/manrope")) {
+        include("Manrope-Regular.ttf", "Manrope-SemiBold.ttf", "Manrope-Bold.ttf")
+        rename { name -> "manrope_${name.removePrefix("Manrope-").removeSuffix(".ttf").lowercase()}.ttf" }
+    }
+    into(fontsResDir.map { it.dir("font") })
+}
+
 android {
     namespace = "com.vanwaaij.dunlin"
     compileSdk = 36
@@ -204,6 +224,8 @@ android {
             // produces. Pointing straight at the cargo output means there is no copy of a
             // 4 MiB binary inside apps/android and nothing to forget to refresh.
             jniLibs.srcDirs(rustLibsDir)
+            // copyManropeFonts' output: see its own doc comment above.
+            res.srcDirs(fontsResDir)
         }
         getByName("test") { java.srcDirs("src/test/kotlin") }
         getByName("androidTest") { java.srcDirs("src/androidTest/kotlin") }
@@ -246,6 +268,12 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 tasks.named("preBuild") { dependsOn(buildRustLibs) }
 tasks.matching { it.name.contains("JniLibFolders") || it.name.contains("NativeLibs") }
     .configureEach { dependsOn(buildRustLibs) }
+
+// Same reasoning as buildRustLibs above, for the generated font/ resource directory: the
+// .ttf files have to exist before AGP merges resources, or a cold build packages an APK
+// (and, worse, a lint/resource-compile pass) with no Manrope in it.
+tasks.named("preBuild") { dependsOn(copyManropeFonts) }
+tasks.matching { it.name.contains("Resources") }.configureEach { dependsOn(copyManropeFonts) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)

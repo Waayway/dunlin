@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The window the Activity shows before the first Compose frame: the desktop's dark
-         `background` token (crates/app-ui/src/theme.rs:142), so a cold start cannot flash a
+         `background` token (crates/app-ui/src/theme/dark.rs), so a cold start cannot flash a
          colour the app does not use. DesktopTokenParityTest checks this value against
          ui/theme/DesktopTokens.kt. -->
-    <color name="window_background">#FF121212</color>
+    <color name="window_background">#FF101214</color>
     <!-- The adaptive icon's plate: the logo's slate tile, docs/design/README.md "Logo"
          (ic_launcher_foreground.xml and ic_launcher_monochrome.xml carry the mark's own
          cream and rust, matching docs/design/logo/final/params.json). -->

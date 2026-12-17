@@ -5,38 +5,43 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 
 /**
- * Every text style in the app, derived from the desktop's own type (see [DesktopType] for
- * what the desktop actually asks for and where that was read).
+ * Every text style in the app, derived from the desktop's own eight-step type scale (see
+ * [DesktopType] for what the desktop asks for and where that was read).
  *
  * | Material role | desktop step | weight | what it sets on a phone |
  * |---|---|---|---|
- * | `displayLarge/Medium/Small` | `lyrics` 24/39 | 400 | lyric lines, the one thing the desktop sizes by hand |
- * | `headlineLarge/Medium` | `xl` 20/28 | 700 | a screen's own heading |
- * | `headlineSmall`, `titleLarge` | `lg` 18/28 | 700 | section and shelf headings |
- * | `titleMedium`, `bodyLarge` | `md` 16/24 | 400 | **the body of the app**: the size every Dunlin desktop view renders at |
- * | `titleSmall`, `bodyMedium`, `labelLarge` | `sm` 14/20 | 400 | second lines, buttons |
- * | `bodySmall`, `labelMedium`, `labelSmall` | `xs` 12/16 | 400 | the muted metadata line, pills, badges |
+ * | `displayLarge`, `displayMedium` | `lyrics` 24/36 | regular / semibold | the lyrics view's other lines / its current line (`LyricsPane.kt`) |
+ * | `displaySmall` | `display` 40/44 | bold | the sign-in code (`DeviceCodePanel.kt`) — the phone's own "full-screen, first-run" moment |
+ * | `headlineLarge`, `headlineMedium` | `title1` 28/34 | bold | page headings: an album/playlist/artist header, the Now Playing title |
+ * | `headlineSmall` | `title3` 18/24 | semibold | card and dialog titles |
+ * | `titleLarge` | `title2` 22/28 | bold | section headings (a shelf's title, a search section) |
+ * | `titleMedium` | `body` 16/22 | semibold | row and card titles — the README's "row titles 600" |
+ * | `titleSmall` | `caption` 13/18 | semibold | a title one notch under `titleMedium` |
+ * | `bodyLarge`, `bodyMedium` | `body` 16/22 | regular | **the body of the app**: paragraph and menu text |
+ * | `bodySmall` | `caption` 13/18 | regular | the artist line, metadata, helper text |
+ * | `labelLarge` | `body` 16/22 | semibold | button and chip text |
+ * | `labelMedium`, `labelSmall` | `label` 12/16 | bold | pills and badges (`Badges.kt`) |
  *
- * Two weights only, the two the desktop has. Material's defaults put `Medium` (500) on half
- * of these roles, which is a third weight the desktop never asks for — so every style is
- * written out here rather than copied from `Typography()` and patched.
+ * Three weights only, the three the desktop has. Material's defaults put `Medium` (500) on
+ * several of these roles, which is a fourth weight the desktop never asks for — so every
+ * style is written out here rather than copied from `Typography()` and patched.
  */
 internal val DunlinTypography = Typography(
-    displayLarge = style(DesktopType.lyrics),
-    displayMedium = style(DesktopType.lyrics),
-    displaySmall = style(DesktopType.lyrics),
-    headlineLarge = style(DesktopType.xl, DesktopType.bold),
-    headlineMedium = style(DesktopType.xl, DesktopType.bold),
-    headlineSmall = style(DesktopType.lg, DesktopType.bold),
-    titleLarge = style(DesktopType.lg, DesktopType.bold),
-    titleMedium = style(DesktopType.md),
-    titleSmall = style(DesktopType.sm),
-    bodyLarge = style(DesktopType.md),
-    bodyMedium = style(DesktopType.sm),
-    bodySmall = style(DesktopType.xs),
-    labelLarge = style(DesktopType.sm),
-    labelMedium = style(DesktopType.xs),
-    labelSmall = style(DesktopType.xs),
+    displayLarge = style(DesktopType.lyrics, DesktopType.regular),
+    displayMedium = style(DesktopType.lyrics, DesktopType.semiBold),
+    displaySmall = style(DesktopType.display, DesktopType.bold),
+    headlineLarge = style(DesktopType.title1, DesktopType.bold),
+    headlineMedium = style(DesktopType.title1, DesktopType.bold),
+    headlineSmall = style(DesktopType.title3, DesktopType.semiBold),
+    titleLarge = style(DesktopType.title2, DesktopType.bold),
+    titleMedium = style(DesktopType.body, DesktopType.semiBold),
+    titleSmall = style(DesktopType.caption, DesktopType.semiBold),
+    bodyLarge = style(DesktopType.body, DesktopType.regular),
+    bodyMedium = style(DesktopType.body, DesktopType.regular),
+    bodySmall = style(DesktopType.caption, DesktopType.regular),
+    labelLarge = style(DesktopType.body, DesktopType.semiBold),
+    labelMedium = style(DesktopType.label, DesktopType.bold),
+    labelSmall = style(DesktopType.label, DesktopType.bold),
 )
 
 // Material 3 carries a second half to its scale — the fifteen `*Emphasized` roles — that
@@ -47,10 +52,7 @@ internal val DunlinTypography = Typography(
 // which appear in any screen. `TypographyTest` therefore checks the fifteen that are ours,
 // and docs/theme-parity.md lists this as a known gap rather than a solved problem.
 
-private fun style(
-    step: DesktopType.Step,
-    weight: FontWeight = DesktopType.regular,
-) = TextStyle(
+private fun style(step: DesktopType.Step, weight: FontWeight) = TextStyle(
     fontFamily = DesktopType.family,
     fontWeight = weight,
     fontSize = step.size,

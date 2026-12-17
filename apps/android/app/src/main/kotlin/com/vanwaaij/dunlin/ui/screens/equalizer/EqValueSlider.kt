@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.vanwaaij.dunlin.ui.theme.Dimens
+import com.vanwaaij.dunlin.ui.theme.numeric
 
 /**
  * One labelled control: its name, its exact value, and a slider that works in the control's
@@ -49,7 +50,7 @@ fun EqValueSlider(
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.numeric(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

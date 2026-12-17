@@ -15,10 +15,12 @@ import org.junit.Test
 class ShapeAndSizeTest {
 
     @Test
-    fun `the shape tiers are the desktop's two radii`() {
+    fun `the shape tiers are the desktop's four radii`() {
         assertEquals(RoundedCornerShape(DesktopSizes.radiusSmall), DunlinShapes.extraSmall)
-        listOf(DunlinShapes.small, DunlinShapes.medium, DunlinShapes.large, DunlinShapes.extraLarge)
-            .forEach { assertEquals(RoundedCornerShape(DesktopSizes.radius), it) }
+        assertEquals(RoundedCornerShape(DesktopSizes.radius), DunlinShapes.small)
+        assertEquals(RoundedCornerShape(DesktopSizes.radiusMd), DunlinShapes.medium)
+        listOf(DunlinShapes.large, DunlinShapes.extraLarge)
+            .forEach { assertEquals(RoundedCornerShape(DesktopSizes.radiusLg), it) }
     }
 
     @Test
@@ -53,10 +55,11 @@ class ShapeAndSizeTest {
 
     @Test
     fun `a two-line row is tall enough for the type it holds`() {
-        // The row height has to clear the two lines a track row draws (the title at `md`,
-        // the artist at `xs`) plus its own vertical padding, or the text clips on a phone
-        // whose font scale is 1. This is the arithmetic that decided `rowHeight`.
-        val lines: Dp = (DesktopType.md.lineHeight.value + DesktopType.xs.lineHeight.value).dp
+        // The row height has to clear the two lines a track row draws (the title at
+        // `titleMedium`/`body`, the artist at `bodySmall`/`caption`) plus its own vertical
+        // padding, or the text clips on a phone whose font scale is 1. This is the
+        // arithmetic that decided `rowHeight`.
+        val lines: Dp = (DesktopType.body.lineHeight.value + DesktopType.caption.lineHeight.value).dp
         assertTrue(
             "rowHeight ${Dimens.rowHeight} does not clear $lines of text plus padding",
             Dimens.rowHeight >= lines + Dimens.gapTiny * 2,
