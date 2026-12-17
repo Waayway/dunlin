@@ -234,3 +234,27 @@ the desktop and the phone render identical resolved tokens; settings schema vers
 prototype in the style guide runs the real algorithm: an exhaustive loop over every combination (5,376) found zero failures,
 and the same loop written as a Rust test is the acceptance test for 21a. Extraction quality on real TIDAL covers, a smooth
 accent change in gpui and Compose parity are unproven until 21b and 21c.
+
+## D17. Audio buffering and an optional local audio cache (phases 22a, 22b); supersedes D2 for the owner's own builds
+
+The owner drives with the Android app and reports that playback "many times stops for a brief second and then continues", and asked for
+caching of music, knowing it is against TIDAL's terms. D2 said no audio caching in any release; this is the owner's explicit, informed
+reversal, so D2 no longer applies to builds he makes for himself. What stays true from D2: Dunlin is unofficial and already plays streams
+outside TIDAL's player terms, and nothing here is meant for a store release.
+
+Two different things are built, kept apart on purpose:
+
+1. **Read-ahead (22a), always allowed:** the player fetches the current track, and the next one, ahead of time into a temporary spool
+   file, and deletes it when the track ends or the queue changes. This is buffering, not storage. It fills the gap where today the
+   engine holds only about 4 MB (HTTP, roughly 30 s of lossless) or 3 segments (DASH hi-res, roughly 12 s) ahead of the speaker. A dropped
+   connection resumes at the byte it stopped at instead of failing.
+2. **A local cache of played tracks (22b), a setting, OFF by default:** completed tracks are kept in the app's private storage up to a size
+   limit the owner picks, least recently used first out, and replayed from disk (also with no network). It has no export, no file names
+   with titles, a visible size, and a Clear button. It lives in the owner's setting, not in a release default.
+
+Evidence before the fix: the stutter has two possible causes and the app told us about only one. The Android Diagnostics line already
+counts audio-track underruns (the phone's audio thread running dry). Nothing counted the network side (the source's buffer running dry).
+22a adds that second counter next to the first, so after one drive the Diagnostics screen says which it was.
+
+Cost, said plainly: reading ahead uses mobile data for a track that may then be skipped (up to one extra track), and a played-tracks
+cache uses storage up to the limit.
