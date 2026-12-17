@@ -48,6 +48,17 @@ impl DashServer {
     /// Serves the fixture set with `missing` paths answered `404`, standing in
     /// for a segment the CDN does not have.
     pub(crate) fn start_without(missing: &[&str]) -> Self {
+        Self::start_inner(missing, Duration::ZERO)
+    }
+
+    /// Serves the whole fixture set, sleeping `delay` before answering every request —
+    /// a stand-in for a weak connection slow enough that the fetch thread cannot keep
+    /// the reader's buffer full.
+    pub(crate) fn start_slow(delay: Duration) -> Self {
+        Self::start_inner(&[], delay)
+    }
+
+    fn start_inner(missing: &[&str], delay: Duration) -> Self {
         let mut files: HashMap<String, &'static [u8]> = HashMap::new();
         files.insert("/init.mp4".to_string(), INIT);
         files.insert("/seg-1.m4s".to_string(), SEG1);
@@ -76,6 +87,9 @@ impl DashServer {
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
                                 .push(path.clone());
+                            if !delay.is_zero() {
+                                std::thread::sleep(delay);
+                            }
                             match files.get(&path) {
                                 Some(body) => respond(&mut stream, "200 OK", body),
                                 None => respond(&mut stream, "404 Not Found", b"missing"),
@@ -217,6 +231,37 @@ fn the_prefetch_window_bounds_how_far_ahead_the_fetch_thread_runs() {
         "a 1-segment window should not have fetched the whole track: {requests:?}"
     );
     assert_eq!(requests.first().map(String::as_str), Some("/init.mp4"));
+}
+
+#[test]
+fn a_slow_server_counts_a_stall_and_its_waited_time() {
+    let server = DashServer::start_slow(Duration::from_millis(150));
+    let stall = Arc::new(crate::source::stall::StallCounters::default());
+    stall.track_started("t1");
+
+    let mut source = DashSource::with_stalls(
+        server.stream(),
+        DashSourceConfig::default(),
+        Some(Arc::clone(&stall)),
+    )
+    .expect("open");
+    let mut out = Vec::new();
+    source
+        .read_to_end(&mut out)
+        .expect("read all despite the slow server");
+    assert_eq!(out.len(), [INIT, SEG1, SEG2, SEG3, SEG4].concat().len());
+
+    let stats = stall.snapshot();
+    assert!(
+        stats.total_stalls >= 1,
+        "a 150ms server should have stalled the reader"
+    );
+    assert!(
+        stats.total_waited_ms >= 100,
+        "waited {} ms, expected at least one full 150ms round trip",
+        stats.total_waited_ms
+    );
+    assert_eq!(stats.track_stalls, stats.total_stalls);
 }
 
 #[test]

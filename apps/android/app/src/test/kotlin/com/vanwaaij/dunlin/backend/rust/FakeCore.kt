@@ -13,6 +13,7 @@ import uniffi.dunlin_ffi.HomeFeed
 import uniffi.dunlin_ffi.LibraryPage
 import uniffi.dunlin_ffi.LoginStatus
 import uniffi.dunlin_ffi.Lyrics
+import uniffi.dunlin_ffi.NetworkStats
 import uniffi.dunlin_ffi.NoHandle
 import uniffi.dunlin_ffi.OutputInfo
 import uniffi.dunlin_ffi.OutputProfile
@@ -150,6 +151,8 @@ internal open class FakeCore(
         errors = 0uL,
         lastError = null,
     )
+
+    override fun networkStats(): NetworkStats = NetworkStats(stalls = 0uL, waitedMs = 0uL)
 
     // ---- equalizer, and a profile per output ----
     //

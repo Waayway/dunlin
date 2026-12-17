@@ -3,8 +3,8 @@ use std::sync::Arc;
 use dunlin_core::Core;
 use dunlin_core::dto::{
     AlbumDetail, ArtistDetail, EqEditTarget, EqPoint, EqualizerSettings, HistoryEntry, HomeFeed,
-    LibraryPage, LoginStatus, Lyrics, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot,
-    PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
+    LibraryPage, LoginStatus, Lyrics, NetworkStats, OutputInfo, OutputProfile, PlaySource,
+    PlayerSnapshot, PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
@@ -284,6 +284,13 @@ impl DunlinCore {
         self.runtime
             .run(async move { core.set_sleep_timer(timer).await })
             .await
+    }
+
+    /// How much the network side has had to wait since the player started — the
+    /// counterpart to [`DunlinCore::audio_sink_stats`], for the other half of a
+    /// diagnostics screen's buffering line. All zero for a fake core.
+    pub fn network_stats(&self) -> NetworkStats {
+        self.core.network_stats()
     }
 
     /// One step of the core's own clock, for a shell that does not hold a subscription

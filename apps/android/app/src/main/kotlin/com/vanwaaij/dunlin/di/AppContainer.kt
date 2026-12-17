@@ -136,6 +136,7 @@ class AppContainer private constructor(
         library = libraryLoad,
         notifications = notifications(),
         batteryExempt = batteryExempt(),
+        network = backend.networkStats(),
     )
 
     /** What the last `library()` call answered; the one fact Diagnostics cannot read. */

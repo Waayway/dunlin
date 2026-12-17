@@ -2,12 +2,14 @@ pub(crate) mod dash;
 mod file;
 mod http;
 mod memory;
+mod stall;
 mod time_seek;
 
 pub use dash::{DashSegments, DashSource, DashSourceConfig, DashStream};
 pub use file::FileSource;
 pub use http::{HttpSource, HttpSourceConfig};
 pub use memory::MemorySource;
+pub use stall::{StallCounters, StallStats};
 pub use time_seek::{TimeSeekRestart, TimeSeekSource};
 
 use std::io::{Read, Seek};

@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use app_core::{
@@ -5,6 +6,7 @@ use app_core::{
     ShuffleMode, StreamResolver, Track,
 };
 use audio_engine::engine::Command;
+use audio_engine::source::StallCounters;
 
 use crate::events::finish_current_listen;
 use crate::load::{resolve_and_load, resolve_and_queue_next};
@@ -21,6 +23,7 @@ pub(crate) struct Ops<'a> {
     pub(crate) loudness: &'a dyn LoudnessCache,
     pub(crate) reporter: &'a dyn PlayReporter,
     pub(crate) preference: QualityPreference,
+    pub(crate) stall: &'a Arc<StallCounters>,
 }
 
 impl Ops<'_> {
@@ -172,6 +175,7 @@ impl Ops<'_> {
                 self.resolver,
                 self.loudness,
                 self.preference,
+                self.stall,
                 track,
             )
             .await
@@ -202,6 +206,7 @@ impl Ops<'_> {
             self.resolver,
             self.loudness,
             self.preference,
+            self.stall,
             track,
         )
         .await

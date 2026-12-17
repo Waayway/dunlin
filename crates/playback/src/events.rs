@@ -8,6 +8,7 @@ use app_core::{
     PlayReporter, PlaybackSpeed, PlaybackStatus, StreamInfo, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
+use audio_engine::source::StallCounters;
 
 use crate::eq_profiles_cell::EqProfilesCell;
 use crate::equalizer_curve::equalizer_command;
@@ -39,6 +40,10 @@ pub(crate) struct Deps {
     /// current output should play. See [`crate::engine_player::EnginePlayer`]'s own
     /// field of the same type, which `PlayerSettings::set_equalizer_profiles` writes.
     pub(crate) eq_profiles: Arc<EqProfilesCell>,
+    /// Shared with every source the event thread's loads build, so a blocked read
+    /// reports into the one counter `EnginePlayer::network_stats` reads back from. Reset
+    /// per track on `EngineEvent::TrackStarted`, below.
+    pub(crate) stall: Arc<StallCounters>,
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -88,6 +93,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                                 deps.resolver.as_ref(),
                                 deps.loudness.as_ref(),
                                 deps.preference.get(),
+                                &deps.stall,
                                 next_track,
                             )
                             .await
@@ -118,7 +124,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
             }
         }
         EngineEvent::TrackStarted { .. } => {
-            hub.mutate(|inner| {
+            let started = hub.mutate(|inner| {
                 if inner.expecting_gapless_continue {
                     inner.queue.advance();
                     inner.expecting_gapless_continue = false;
@@ -133,7 +139,13 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 inner.last_credit_position = None;
                 start_new_listen_tracker(inner);
                 recompute_stream_info(inner);
+                inner.queue.current().map(|track| track.id.clone())
             });
+            // Resets the per-track half of the network-stall counter at the one place
+            // that reliably knows a new track just became current, gapless or not.
+            if let Some(track) = started {
+                deps.stall.track_started(track.as_str());
+            }
         }
         // The engine emits this just before the `TrackEnded` of the track it measured, so
         // the queue has not moved on yet and `current()` is still that track.
@@ -317,6 +329,7 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
                 deps.resolver.as_ref(),
                 deps.loudness.as_ref(),
                 deps.preference.get(),
+                &deps.stall,
                 track,
             )
             .await;

@@ -22,6 +22,7 @@ import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.LyricsLine
+import com.vanwaaij.dunlin.domain.NetworkStats
 import com.vanwaaij.dunlin.domain.OutputInfo
 import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -344,6 +345,11 @@ class FakeBackend(
     }
 
     override fun allowAiTracks(): Boolean = allowAi
+
+    // ---- diagnostics ----
+
+    /** Nothing here ever touches the network, so there is nothing to have waited for. */
+    override fun networkStats(): NetworkStats = NetworkStats(stalls = 0, waitedMs = 0)
 
     // ---- session ----
     //

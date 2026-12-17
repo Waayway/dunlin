@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use app_core::{CoreError, DashSegments, DashStream, ReplayGainTags, StreamSource};
 use audio_engine::engine::TrackGain;
 use audio_engine::loudness::LoudnessMeasurement;
 use audio_engine::replaygain::ReplayGainInfo;
 use audio_engine::source::{
     AudioSource, DashSegments as EngineSegments, DashSource, DashStream as EngineDash, FileSource,
-    HttpSource,
+    HttpSource, StallCounters,
 };
 
 /// Builds the `audio-engine` byte source a `StreamSource` describes: a `Dash` segment set
@@ -15,7 +17,13 @@ use audio_engine::source::{
 /// gapless prefetch (`load::resolve_and_queue_next`) has the next track's first segments
 /// in hand well before the boundary — the same lead time `HttpSource`'s read-ahead gives
 /// a BTS track.
-pub(crate) fn build_source(source: &StreamSource) -> Result<Box<dyn AudioSource>, CoreError> {
+///
+/// `stall` is where a blocked read reports itself (phase 22a's network-stall counter);
+/// `None` only in this module's own tests, which never read from the source they build.
+pub(crate) fn build_source(
+    source: &StreamSource,
+    stall: Option<&Arc<StallCounters>>,
+) -> Result<Box<dyn AudioSource>, CoreError> {
     match source {
         StreamSource::Url(url) => {
             if let Some(path) = url.strip_prefix("file://") {
@@ -23,7 +31,7 @@ pub(crate) fn build_source(source: &StreamSource) -> Result<Box<dyn AudioSource>
                     .map(|source| Box::new(source) as Box<dyn AudioSource>)
                     .map_err(|err| CoreError::Other(err.to_string()))
             } else if url.starts_with("http://") || url.starts_with("https://") {
-                HttpSource::open(url.clone())
+                HttpSource::with_stalls(url.clone(), Default::default(), stall.cloned())
                     .map(|source| Box::new(source) as Box<dyn AudioSource>)
                     .map_err(|err| CoreError::Other(err.to_string()))
             } else {
@@ -32,9 +40,11 @@ pub(crate) fn build_source(source: &StreamSource) -> Result<Box<dyn AudioSource>
                 )))
             }
         }
-        StreamSource::Dash(stream) => DashSource::open(to_engine_dash(stream))
-            .map(|source| Box::new(source) as Box<dyn AudioSource>)
-            .map_err(|err| CoreError::Other(err.to_string())),
+        StreamSource::Dash(stream) => {
+            DashSource::with_stalls(to_engine_dash(stream), Default::default(), stall.cloned())
+                .map(|source| Box::new(source) as Box<dyn AudioSource>)
+                .map_err(|err| CoreError::Other(err.to_string()))
+        }
         // `StreamSource` is `#[non_exhaustive]`, so this arm is required even with
         // every variant above handled.
         _ => Err(CoreError::Other("unsupported stream source".to_string())),
@@ -110,15 +120,19 @@ mod tests {
 
     #[test]
     fn an_unsupported_scheme_is_a_core_error_not_a_panic() {
-        let result = build_source(&StreamSource::Url("ftp://example.com/track".to_string()));
+        let result = build_source(
+            &StreamSource::Url("ftp://example.com/track".to_string()),
+            None,
+        );
         assert!(result.is_err());
     }
 
     #[test]
     fn a_missing_file_is_a_core_error_not_a_panic() {
-        let result = build_source(&StreamSource::Url(
-            "file:///no/such/file-ever.flac".to_string(),
-        ));
+        let result = build_source(
+            &StreamSource::Url("file:///no/such/file-ever.flac".to_string()),
+            None,
+        );
         assert!(result.is_err());
     }
 

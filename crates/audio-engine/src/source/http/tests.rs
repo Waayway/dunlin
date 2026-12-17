@@ -152,6 +152,38 @@ fn spawn_no_range_server(file: &'static [u8]) -> (String, std::sync::Arc<AtomicU
     (url, count)
 }
 
+/// A server that honours `Range`, like [`spawn_range_server`], but sleeps `delay` before
+/// answering every request — a stand-in for a weak connection slow enough that the
+/// reader's buffer runs dry and `HttpSource::read` has to wait.
+fn spawn_slow_range_server(file: &'static [u8], delay: Duration) -> String {
+    let (listener, url) = bind();
+    std::thread::spawn(move || {
+        loop {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let (_, range) = read_request(&stream);
+            std::thread::sleep(delay);
+            let (start, end) = range.unwrap_or((0, Some(file.len() as u64 - 1)));
+            let end = end
+                .unwrap_or(file.len() as u64 - 1)
+                .min(file.len() as u64 - 1);
+            let start = start.min(file.len() as u64);
+            let slice =
+                &file[start as usize..=(end as usize).max(start as usize).min(file.len() - 1)];
+            let headers = format!(
+                "Content-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\n",
+                start,
+                end,
+                file.len(),
+                slice.len()
+            );
+            write_full(&mut stream, "206 Partial Content", &headers, slice);
+        }
+    });
+    url
+}
+
 /// A server that accepts the connection but never writes a response.
 fn spawn_stalling_server() -> String {
     let (listener, url) = bind();
@@ -232,6 +264,54 @@ fn server_ignoring_range_is_reported_non_seekable() {
         .seek(SeekFrom::Start(123))
         .expect_err("seek must fail");
     assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+}
+
+#[test]
+fn a_slow_server_counts_a_stall_and_its_waited_time() {
+    let file: &'static [u8] = Box::leak(pattern_bytes(20_000).into_boxed_slice());
+    let url = spawn_slow_range_server(file, Duration::from_millis(150));
+    let config = HttpSourceConfig {
+        // A small chunk forces more than one round trip, so the reader is sure to
+        // outrun a fetch thread throttled to one slow request at a time.
+        chunk_size: 4 * 1024,
+        ..HttpSourceConfig::default()
+    };
+    let stall = Arc::new(StallCounters::default());
+    stall.track_started("t1");
+
+    let mut source = HttpSource::with_stalls(url, config, Some(Arc::clone(&stall))).expect("open");
+    let mut out = Vec::new();
+    source
+        .read_to_end(&mut out)
+        .expect("read all despite the slow server");
+    assert_eq!(out, file);
+
+    let stats = stall.snapshot();
+    assert!(
+        stats.total_stalls >= 1,
+        "a 150ms server should have stalled the reader at least once"
+    );
+    assert!(
+        stats.total_waited_ms >= 100,
+        "waited {} ms, expected at least one full 150ms round trip",
+        stats.total_waited_ms
+    );
+    assert_eq!(
+        stats.track_stalls, stats.total_stalls,
+        "one track played so far"
+    );
+}
+
+#[test]
+fn with_no_counters_a_slow_server_is_still_read_in_full() {
+    // `None` is what every test above this one uses, and it has to keep working:
+    // nothing here may require a counter to be wired in.
+    let file: &'static [u8] = Box::leak(pattern_bytes(2_000).into_boxed_slice());
+    let url = spawn_slow_range_server(file, Duration::from_millis(20));
+    let mut source = HttpSource::with_stalls(url, HttpSourceConfig::default(), None).expect("open");
+    let mut out = Vec::new();
+    source.read_to_end(&mut out).expect("read all");
+    assert_eq!(out, file);
 }
 
 #[test]

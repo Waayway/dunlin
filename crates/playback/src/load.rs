@@ -1,7 +1,9 @@
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use app_core::{CoreError, LoudnessCache, QualityPreference, StreamResolver, Track};
 use audio_engine::engine::{Command, TrackMeta};
+use audio_engine::source::StallCounters;
 
 use crate::source_factory;
 use crate::state_hub::StateHub;
@@ -10,12 +12,14 @@ use crate::state_hub::StateHub;
 /// methods (awaited directly by whoever called them, e.g. `app-ui` via
 /// `services.background`) and, wrapped through `events::spawn`, by the event thread's
 /// failed-track-skip and non-gapless fallback paths.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn resolve_and_load(
     hub: &StateHub,
     sender: &Sender<Command>,
     resolver: &dyn StreamResolver,
     loudness: &dyn LoudnessCache,
     preference: QualityPreference,
+    stall: &Arc<StallCounters>,
     track: Track,
 ) -> Result<(), CoreError> {
     hub.mutate(|inner| {
@@ -33,7 +37,7 @@ pub(crate) async fn resolve_and_load(
             return Err(err);
         }
     };
-    let source = match source_factory::build_source(&resolved.source) {
+    let source = match source_factory::build_source(&resolved.source, Some(stall)) {
         Ok(source) => source,
         Err(err) => {
             fail(hub, &err);
@@ -69,10 +73,11 @@ pub(crate) async fn resolve_and_queue_next(
     resolver: &dyn StreamResolver,
     loudness: &dyn LoudnessCache,
     preference: QualityPreference,
+    stall: &Arc<StallCounters>,
     track: Track,
 ) -> Result<(), CoreError> {
     let resolved = resolver.resolve(track.id.clone(), preference).await?;
-    let source = source_factory::build_source(&resolved.source)?;
+    let source = source_factory::build_source(&resolved.source, Some(stall))?;
     let gain = source_factory::to_track_gain(&resolved, loudness.get(&track.id));
     let hint = TrackMeta {
         title: Some(track.title.clone()),
@@ -119,18 +124,28 @@ pub(crate) const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 /// never for an explicit `Player::next`/`previous`/`load_queue` call, which should surface
 /// that one track's failure to the caller rather than silently cascading through the rest
 /// of the queue.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn load_with_retry(
     hub: &StateHub,
     sender: &Sender<Command>,
     resolver: &dyn StreamResolver,
     loudness: &dyn LoudnessCache,
     preference: QualityPreference,
+    stall: &Arc<StallCounters>,
     mut track: Track,
 ) {
     loop {
-        if resolve_and_load(hub, sender, resolver, loudness, preference, track.clone())
-            .await
-            .is_ok()
+        if resolve_and_load(
+            hub,
+            sender,
+            resolver,
+            loudness,
+            preference,
+            stall,
+            track.clone(),
+        )
+        .await
+        .is_ok()
         {
             return;
         }

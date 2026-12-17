@@ -7,14 +7,16 @@ use std::time::Duration;
 
 use app_core::{
     BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessCache,
-    LoudnessTarget, OutputEq, OutputInfo, OutputKey, OutputRatePolicy, PlayContext, PlayReporter,
-    PlaybackSpeed, PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference,
-    RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track, TrackDuration,
+    LoudnessTarget, NetworkStats, OutputEq, OutputInfo, OutputKey, OutputRatePolicy, PlayContext,
+    PlayReporter, PlaybackSpeed, PlaybackStatus, Player, PlayerSettings, PlayerState,
+    QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track,
+    TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::loudness::LevelingSettings;
 use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
+use audio_engine::source::StallCounters;
 
 use crate::crossfade_cell::CrossfadeCell;
 use crate::eq_profiles_cell::EqProfilesCell;
@@ -62,6 +64,10 @@ pub struct EnginePlayer {
     /// `PlayerSettings::set_equalizer_profiles`. Shared with the event thread, which
     /// re-resolves against it whenever `EngineEvent::OutputChanged` fires.
     eq_profiles: Arc<EqProfilesCell>,
+    /// How much the network side has had to wait, since this player started — shared
+    /// with every source the event thread's own loads build. See
+    /// [`Player::network_stats`].
+    stall: Arc<StallCounters>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -125,6 +131,7 @@ impl EnginePlayer {
         // Flat, with no output profiles, until `PlayerSettings::set_equalizer_profiles`
         // is called — the same bypass-by-default `EqualizerSettings::flat` already is.
         let eq_profiles = Arc::new(EqProfilesCell::default());
+        let stall = Arc::new(StallCounters::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
@@ -134,6 +141,7 @@ impl EnginePlayer {
             speed: speed.clone(),
             loudness: loudness.clone(),
             eq_profiles: eq_profiles.clone(),
+            stall: stall.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -154,6 +162,7 @@ impl EnginePlayer {
             crossfade,
             speed,
             eq_profiles,
+            stall,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -186,6 +195,7 @@ impl EnginePlayer {
             loudness: self.loudness.as_ref(),
             reporter: self.reporter.as_ref(),
             preference: self.preference.get(),
+            stall: &self.stall,
         }
     }
 }
@@ -229,6 +239,7 @@ impl Player for EnginePlayer {
                         self.resolver.as_ref(),
                         self.loudness.as_ref(),
                         self.preference.get(),
+                        &self.stall,
                         track,
                     )
                     .await
@@ -262,6 +273,7 @@ impl Player for EnginePlayer {
                     self.resolver.as_ref(),
                     self.loudness.as_ref(),
                     self.preference.get(),
+                    &self.stall,
                     track,
                 )
                 .await;
@@ -325,6 +337,7 @@ impl Player for EnginePlayer {
                         self.resolver.as_ref(),
                         self.loudness.as_ref(),
                         self.preference.get(),
+                        &self.stall,
                         track,
                     )
                     .await
@@ -362,6 +375,7 @@ impl Player for EnginePlayer {
                         self.resolver.as_ref(),
                         self.loudness.as_ref(),
                         self.preference.get(),
+                        &self.stall,
                         track,
                     )
                     .await
@@ -466,6 +480,14 @@ impl Player for EnginePlayer {
         // means the app is shutting down, not something this synchronous setter can
         // usefully report.
         let _ = self.resend_active_equalizer(output.as_ref().map(|info| &info.key));
+    }
+
+    fn network_stats(&self) -> NetworkStats {
+        let stats = self.stall.snapshot();
+        NetworkStats {
+            stalls: stats.total_stalls,
+            waited_ms: stats.total_waited_ms,
+        }
     }
 }
 
@@ -1082,6 +1104,25 @@ mod tests {
         );
 
         cleanup(&dir);
+    }
+
+    /// `network_stats` has to read back whatever the shared counter already holds — the
+    /// half of the plumbing that is this crate's own (the counting itself is
+    /// `audio_engine::source::stall`'s, proven there with real slow servers).
+    #[test]
+    fn network_stats_reports_the_shared_counters_snapshot() {
+        let player = player_with(
+            |_| Box::new(PacedSink::default()),
+            FixtureResolver::default(),
+        );
+        assert_eq!(player.network_stats(), app_core::NetworkStats::default());
+
+        player.stall.record_stall(Duration::from_millis(250));
+        player.stall.record_stall(Duration::from_millis(100));
+
+        let stats = player.network_stats();
+        assert_eq!(stats.stalls, 2);
+        assert_eq!(stats.waited_ms, 350);
     }
 
     #[test]

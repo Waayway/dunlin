@@ -2,6 +2,7 @@ mod shared;
 mod worker;
 
 use super::AudioSource;
+use super::stall::StallCounters;
 use crate::error::AudioError;
 use shared::State;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -38,6 +39,7 @@ pub struct HttpSource {
     seekable: bool,
     timeout: Duration,
     join: Option<JoinHandle<()>>,
+    stall: Option<Arc<StallCounters>>,
 }
 
 impl HttpSource {
@@ -48,6 +50,17 @@ impl HttpSource {
     pub fn with_config(
         url: impl Into<String>,
         config: HttpSourceConfig,
+    ) -> Result<Self, AudioError> {
+        Self::with_stalls(url, config, None)
+    }
+
+    /// As [`HttpSource::with_config`], additionally reporting into `stall` every time a
+    /// read blocks on the network — see [`StallCounters`]. `None` is a plain source with
+    /// nothing to report into, which is what every test above this module uses.
+    pub fn with_stalls(
+        url: impl Into<String>,
+        config: HttpSourceConfig,
+        stall: Option<Arc<StallCounters>>,
     ) -> Result<Self, AudioError> {
         let url = url.into();
         // Through `app_http`, so a stream trusts the same certificate authorities as the
@@ -94,7 +107,16 @@ impl HttpSource {
             seekable,
             timeout: config.timeout,
             join,
+            stall,
         })
+    }
+
+    /// Reports one blocked read to `self.stall`, if there is one to report into and the
+    /// read actually had to wait (`wait_started` is `None` otherwise).
+    fn report_stall(&self, wait_started: Option<Instant>) {
+        if let (Some(start), Some(stall)) = (wait_started, &self.stall) {
+            stall.record_stall(start.elapsed());
+        }
     }
 }
 
@@ -115,8 +137,10 @@ impl Read for HttpSource {
         }
         let deadline = Instant::now() + self.timeout;
         let mut shared = self.state.mutex.lock().unwrap_or_else(|e| e.into_inner());
+        let mut wait_started: Option<Instant> = None;
         loop {
             if let Some(message) = shared.error.take() {
+                self.report_stall(wait_started);
                 return Err(io::Error::other(message));
             }
             if !shared.buffer.is_empty() {
@@ -126,13 +150,17 @@ impl Read for HttpSource {
                 }
                 shared.start_pos += n as u64;
                 self.state.cv.notify_all();
+                self.report_stall(wait_started);
                 return Ok(n);
             }
             if shared.eof {
+                self.report_stall(wait_started);
                 return Ok(0);
             }
+            wait_started.get_or_insert_with(Instant::now);
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
+                self.report_stall(wait_started);
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "timed out waiting for data",
