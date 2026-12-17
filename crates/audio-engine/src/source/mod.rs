@@ -3,6 +3,7 @@ mod file;
 mod http;
 mod memory;
 mod retry;
+mod spool;
 mod stall;
 mod time_seek;
 
@@ -11,6 +12,7 @@ pub use file::FileSource;
 pub use http::{HttpSource, HttpSourceConfig};
 pub use memory::MemorySource;
 pub use retry::RetryPolicy;
+pub use spool::{BufferAhead, SpoolConfig, SpoolSource, spool_if_configured, wipe_spool_dir};
 pub use stall::{StallCounters, StallStats};
 pub use time_seek::{TimeSeekRestart, TimeSeekSource};
 

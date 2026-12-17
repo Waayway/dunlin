@@ -843,6 +843,7 @@ dependencies = [
  "reqwest",
  "rubato",
  "symphonia",
+ "sysinfo",
  "thiserror 2.0.21",
  "tracing",
 ]
