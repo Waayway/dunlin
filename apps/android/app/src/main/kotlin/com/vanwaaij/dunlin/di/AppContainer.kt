@@ -30,7 +30,7 @@ import com.vanwaaij.dunlin.images.CoverLoaders
 import com.vanwaaij.dunlin.notify.NotificationAccess
 import com.vanwaaij.dunlin.notify.NotificationAccessReader
 import com.vanwaaij.dunlin.notify.SystemSettingsLinks
-import com.vanwaaij.dunlin.perf.PerfTools
+import com.vanwaaij.dunlin.perf.showDeveloperTools
 import com.vanwaaij.dunlin.playback.Media3SessionConnector
 import com.vanwaaij.dunlin.playback.PlaybackLink
 import com.vanwaaij.dunlin.secrets.EncryptedFileSecrets
@@ -316,6 +316,17 @@ class AppContainer private constructor(
         )
 
         /**
+         * The backend a build opens with. A debug build may be left with a stored fake from
+         * an earlier test; a staging or release build must ignore that and run what it was
+         * assembled with, or the owner would be stuck in the fake with no switch to undo it.
+         */
+        internal fun requestedBackend(
+            debug: Boolean,
+            stored: BackendChoice,
+            fallbackId: String,
+        ): BackendChoice = if (debug) stored else BackendChoice.of(fallbackId)
+
+        /**
          * The Keystore-backed secret store, in its own subdirectory of the app's private
          * files. Null when the AndroidKeyStore is unavailable (it is a device provider, so
          * it is absent in a JVM test), in which case the core gets no store and the app
@@ -346,10 +357,9 @@ class AppContainer private constructor(
                 application.getSharedPreferences("dunlin-settings", Context.MODE_PRIVATE),
             )
             val scope = CoroutineScope(SupervisorJob())
-            // The developer switch only exists in a debug or staging build; a release
+            // The developer switch only exists in a debug build; a staging or release
             // build always runs what it was assembled with.
-            val requested =
-                if (PerfTools.available) settings.current.backend else BackendChoice.of(BuildConfig.BACKEND)
+            val requested = requestedBackend(showDeveloperTools, settings.current.backend, BuildConfig.BACKEND)
             val factory = CoreFactory(scope)
             val (backend, active) = backendFor(requested, settings, scope, application, factory)
             diagnostics = Diagnostics.of(requested = requested, active = active)

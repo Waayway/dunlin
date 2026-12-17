@@ -60,7 +60,8 @@ fun LoginScreen(
      * that can only fail would be the app's answer to a broken install.
      */
     coreFailure: String? = null,
-    onUseDemoData: () -> Unit = {},
+    /** Null outside a debug build: Settings has no fake to fall back to there. */
+    onUseDemoData: (() -> Unit)? = null,
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -128,13 +129,12 @@ fun LoginScreen(
  * The core did not start. The message is the core's own, because a phone is the only place
  * this can happen and that text is the whole of what can be sent back from one.
  *
- * "Use demo data" writes the Kotlin fake into the settings and takes effect on the next app
- * start — the same rule as Settings > Developer > Backend, and for the same reason: the
- * backend is built once per process and swapping it under a live media session would leave
- * the car pointing at a dead transport.
+ * "Use demo data" only exists in a debug build: it writes the Kotlin fake into the settings
+ * and takes effect on the next app start, because the backend is built once per process and
+ * swapping it under a live media session would leave the car pointing at a dead transport.
  */
 @Composable
-private fun CoreProblem(message: String, onUseDemoData: () -> Unit) {
+private fun CoreProblem(message: String, onUseDemoData: (() -> Unit)?) {
     Column(
         verticalArrangement = Arrangement.spacedBy(Dimens.gapTiny),
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -146,16 +146,18 @@ private fun CoreProblem(message: String, onUseDemoData: () -> Unit) {
         )
         Text(text = message, style = MaterialTheme.typography.bodyMedium)
         Text(
-            text = "Settings > Developer > Diagnostics has the full report; " +
-                "sending it is what makes this fixable.",
+            text = "Settings > Diagnostics has the full report; sending it is what makes " +
+                "this fixable.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(
-            onClick = onUseDemoData,
-            modifier = Modifier.defaultMinSize(minHeight = Dimens.touchTarget),
-        ) {
-            Text("Use demo data")
+        if (onUseDemoData != null) {
+            OutlinedButton(
+                onClick = onUseDemoData,
+                modifier = Modifier.defaultMinSize(minHeight = Dimens.touchTarget),
+            ) {
+                Text("Use demo data")
+            }
         }
     }
 }

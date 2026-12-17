@@ -43,7 +43,8 @@ fun LoginRoute(
     contentPadding: PaddingValues = PaddingValues(),
     /** The Rust core's failure, when there is one; see [LoginScreen]. */
     coreFailure: String? = null,
-    onUseDemoData: () -> Unit = {},
+    /** Null outside a debug build; see [LoginScreen]. */
+    onUseDemoData: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -92,9 +93,11 @@ fun LoginRoute(
             modifier = Modifier.padding(padding),
             contentPadding = contentPadding,
             coreFailure = coreFailure,
-            onUseDemoData = {
-                onUseDemoData()
-                message = "Demo data is on. Close Dunlin and open it again."
+            onUseDemoData = onUseDemoData?.let { handler ->
+                {
+                    handler()
+                    message = "Demo data is on. Close Dunlin and open it again."
+                }
             },
         )
     }

@@ -39,6 +39,7 @@ import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.perf.FrameStatsOverlay
 import com.vanwaaij.dunlin.perf.JankMonitor
 import com.vanwaaij.dunlin.perf.rememberFrameStats
+import com.vanwaaij.dunlin.perf.showDeveloperTools
 import com.vanwaaij.dunlin.ui.components.DunlinSnackbarHost
 import com.vanwaaij.dunlin.ui.components.MiniPlayer
 import com.vanwaaij.dunlin.ui.components.PlayerActions
@@ -97,7 +98,11 @@ fun DunlinApp(container: AppContainer, modifier: Modifier = Modifier) {
             viewModel = login,
             modifier = modifier,
             coreFailure = (coreStatus as? CoreStatus.Failed)?.message,
-            onUseDemoData = { container.settings.setBackendChoice(BackendChoice.Fake) },
+            onUseDemoData = if (showDeveloperTools) {
+                { container.settings.setBackendChoice(BackendChoice.Fake) }
+            } else {
+                null
+            },
         )
     }
 }

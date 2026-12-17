@@ -28,8 +28,9 @@ import com.vanwaaij.dunlin.ui.theme.Dimens
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
 
 /**
- * Settings, deliberately short: the AI switch (decision D4), quality, theme and the
- * Tailscale note. The real settings arrive with the shared Rust store in phase 8.
+ * Settings: the AI switch, car and equalizer entry points, streaming quality, theme and
+ * reduce-motion, a short footer, Diagnostics, and — in a debug build only — the developer
+ * tools (backend switch, fake sign-in, pretend output, frame stats).
  */
 @Composable
 fun SettingsScreen(
@@ -44,8 +45,8 @@ fun SettingsScreen(
     /** Who is signed in, or null; drives Settings > Account. */
     signedInAs: String? = null,
     onSignOut: () -> Unit = {},
-    /** True only in a debug or staging build; see `perf/PerfTools.kt`. */
-    showFrameStatsSwitch: Boolean = false,
+    /** True only in a debug build; see `perf/DeveloperTools.kt`. */
+    showDeveloperTools: Boolean = false,
     onBackendChange: (BackendChoice) -> Unit = {},
     onLoginScenarioChange: (LoginScenario) -> Unit = {},
     onFakeOutputChange: (FakeOutput) -> Unit = {},
@@ -137,34 +138,30 @@ fun SettingsScreen(
 
         HorizontalDivider()
 
-        Text("Remote control", style = MaterialTheme.typography.titleMedium)
         Text(
-            text = "Dunlin on the desktop will expose a control API over your tailnet " +
-                "(decision D1). There is no control API yet, so this phone cannot drive the " +
-                "desktop player; nothing to configure here.",
+            text = "Dunlin is an unofficial third-party client and is not affiliated with TIDAL.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         HorizontalDivider()
 
-        Text(
-            text = "Dunlin is an unofficial third-party client and is not affiliated with " +
-                "TIDAL. No audio is cached (decision D2).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        DiagnosticsCard(
+            diagnostics = diagnostics,
+            onCopy = onCopyDiagnostics,
+            onOpenNotificationSettings = onOpenNotificationSettings,
+            onOpenBatterySettings = onOpenBatterySettings,
         )
 
-        if (showFrameStatsSwitch) {
+        if (showDeveloperTools) {
             HorizontalDivider()
 
             Text("Developer", style = MaterialTheme.typography.titleMedium)
             SwitchRow(
                 title = "Show frame stats",
-                body = "Measures every frame with JankStats and writes the janky-frame " +
-                    "count and the worst frame time per screen to logcat " +
-                    "(adb logcat -s DunlinJank), plus a small overlay. Off by default: the " +
-                    "listener itself costs time on every frame.",
+                body = "Measures every frame and shows the janky-frame count and the worst " +
+                    "frame time per screen as a small overlay. Off by default: the listener " +
+                    "itself costs time on every frame.",
                 checked = settings.showFrameStats,
                 onCheckedChange = onShowFrameStatsChange,
             )
@@ -242,13 +239,6 @@ fun SettingsScreen(
                     )
                 }
             }
-
-            DiagnosticsCard(
-                diagnostics = diagnostics,
-                onCopy = onCopyDiagnostics,
-                onOpenNotificationSettings = onOpenNotificationSettings,
-                onOpenBatterySettings = onOpenBatterySettings,
-            )
         }
     }
 }
