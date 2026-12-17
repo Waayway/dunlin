@@ -2,6 +2,7 @@ pub(crate) mod dash;
 mod file;
 mod http;
 mod memory;
+mod retry;
 mod stall;
 mod time_seek;
 
@@ -9,6 +10,7 @@ pub use dash::{DashSegments, DashSource, DashSourceConfig, DashStream};
 pub use file::FileSource;
 pub use http::{HttpSource, HttpSourceConfig};
 pub use memory::MemorySource;
+pub use retry::RetryPolicy;
 pub use stall::{StallCounters, StallStats};
 pub use time_seek::{TimeSeekRestart, TimeSeekSource};
 

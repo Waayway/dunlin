@@ -2,6 +2,7 @@ mod shared;
 mod worker;
 
 use super::AudioSource;
+use super::retry::RetryPolicy;
 use super::stall::StallCounters;
 use crate::error::AudioError;
 use shared::State;
@@ -10,13 +11,18 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Tuning for [`HttpSource`]: how long a single stalled request may block
-/// and how much read-ahead data to keep buffered.
+/// Tuning for [`HttpSource`]: how long a single HTTP request may block, how far ahead
+/// the background fetch thread may run, and how it resumes a request that failed.
 #[derive(Debug, Clone, Copy)]
 pub struct HttpSourceConfig {
+    /// One HTTP request's own timeout — short on purpose, so a genuinely dead
+    /// connection is detected and retried quickly rather than held open.
     pub timeout: Duration,
     pub read_ahead_capacity: usize,
     pub chunk_size: usize,
+    /// How a dropped connection is resumed: backoff between retries and the total
+    /// budget before the track fails. See [`RetryPolicy`].
+    pub retry: RetryPolicy,
 }
 
 impl Default for HttpSourceConfig {
@@ -25,6 +31,7 @@ impl Default for HttpSourceConfig {
             timeout: Duration::from_secs(10),
             read_ahead_capacity: 4 * 1024 * 1024,
             chunk_size: 256 * 1024,
+            retry: RetryPolicy::default(),
         }
     }
 }
@@ -32,12 +39,17 @@ impl Default for HttpSourceConfig {
 /// An HTTP(S) byte source with background read-ahead. Uses ranged chunk
 /// requests when the server supports `Range` (so a single stalled request
 /// only ever blocks `config.timeout`, never the whole track); falls back to
-/// one long-lived sequential GET, reported as non-seekable, otherwise.
+/// one long-lived sequential GET, reported as non-seekable, otherwise. Either
+/// path retries a dropped connection with `config.retry`'s backoff, resuming
+/// at the byte it stopped at, before giving up and failing the track.
 pub struct HttpSource {
     state: Arc<State>,
     len: Option<u64>,
     seekable: bool,
-    timeout: Duration,
+    /// How long a blocked `read` may wait before giving up on its own — always longer
+    /// than the fetch thread's own retry budget, so the thread is the one that reports
+    /// a terminal failure, never an independent, shorter race against it.
+    read_timeout: Duration,
     join: Option<JoinHandle<()>>,
     stall: Option<Arc<StallCounters>>,
 }
@@ -85,19 +97,20 @@ impl HttpSource {
         };
 
         let state = Arc::new(State::new(0, config.read_ahead_capacity));
+        let retry = config.retry;
         let join = if seekable {
             let state = Arc::clone(&state);
             let client = client.clone();
             let chunk_size = config.chunk_size;
             Some(std::thread::spawn(move || {
-                worker::run_seekable(state, client, url, chunk_size, len)
+                worker::run_seekable(state, client, url, chunk_size, len, retry)
             }))
         } else {
             let state = Arc::clone(&state);
             let chunk_size = config.chunk_size;
             let reader: Box<dyn Read + Send> = Box::new(response);
             Some(std::thread::spawn(move || {
-                worker::run_sequential(state, client, url, chunk_size, reader)
+                worker::run_sequential(state, client, url, chunk_size, reader, retry)
             }))
         };
 
@@ -105,7 +118,7 @@ impl HttpSource {
             state,
             len,
             seekable,
-            timeout: config.timeout,
+            read_timeout: retry.max_wait(config.timeout),
             join,
             stall,
         })
@@ -135,7 +148,7 @@ impl Read for HttpSource {
         if buf.is_empty() {
             return Ok(0);
         }
-        let deadline = Instant::now() + self.timeout;
+        let deadline = Instant::now() + self.read_timeout;
         let mut shared = self.state.mutex.lock().unwrap_or_else(|e| e.into_inner());
         let mut wait_started: Option<Instant> = None;
         loop {

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// The committed DASH set: a real `ffmpeg -f dash` FLAC encode of a 2s 440 Hz
 /// stereo tone, cut into four ~0.5s fragmented-MP4 segments. See
@@ -48,17 +48,29 @@ impl DashServer {
     /// Serves the fixture set with `missing` paths answered `404`, standing in
     /// for a segment the CDN does not have.
     pub(crate) fn start_without(missing: &[&str]) -> Self {
-        Self::start_inner(missing, Duration::ZERO)
+        Self::start_inner(missing, Duration::ZERO, None)
     }
 
     /// Serves the whole fixture set, sleeping `delay` before answering every request —
     /// a stand-in for a weak connection slow enough that the fetch thread cannot keep
     /// the reader's buffer full.
     pub(crate) fn start_slow(delay: Duration) -> Self {
-        Self::start_inner(&[], delay)
+        Self::start_inner(&[], delay, None)
     }
 
-    fn start_inner(missing: &[&str], delay: Duration) -> Self {
+    /// Serves the whole fixture set, but drops the connection (no response at all) the
+    /// first `drops` times `flaky_path` is requested, before serving it normally — a
+    /// stand-in for a cell hand-over mid-segment, which `DashSource` must resume from,
+    /// never restarting the track over it.
+    pub(crate) fn start_drops_then_recovers(flaky_path: &'static str, drops: usize) -> Self {
+        Self::start_inner(&[], Duration::ZERO, Some((flaky_path, drops)))
+    }
+
+    fn start_inner(
+        missing: &[&str],
+        delay: Duration,
+        flaky: Option<(&'static str, usize)>,
+    ) -> Self {
         let mut files: HashMap<String, &'static [u8]> = HashMap::new();
         files.insert("/init.mp4".to_string(), INIT);
         files.insert("/seg-1.m4s".to_string(), SEG1);
@@ -68,6 +80,10 @@ impl DashServer {
         for path in missing {
             files.remove(*path);
         }
+        let (flaky_path, remaining_drops) = match flaky {
+            Some((path, drops)) => (Some(path), AtomicUsize::new(drops)),
+            None => (None, AtomicUsize::new(0)),
+        };
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let base = format!("http://{}", listener.local_addr().expect("local addr"));
@@ -87,6 +103,16 @@ impl DashServer {
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
                                 .push(path.clone());
+                            let should_drop = flaky_path == Some(path.as_str())
+                                && remaining_drops
+                                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                                        n.checked_sub(1)
+                                    })
+                                    .is_ok();
+                            if should_drop {
+                                drop(stream);
+                                continue;
+                            }
                             if !delay.is_zero() {
                                 std::thread::sleep(delay);
                             }
@@ -173,6 +199,31 @@ fn respond(stream: &mut TcpStream, status: &str, body: &[u8]) {
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(body);
     let _ = stream.flush();
+}
+
+/// A fast retry policy, scaled down from seconds to single-digit milliseconds with a
+/// small total budget, for a test whose server never recovers — see `http::tests`'
+/// `quick_retry` for the same shape. `pub(crate)` so `engine::tests::dash` (which drives
+/// a `DashSource` through a real `Engine` rather than directly) can use it too.
+pub(crate) fn quick_retry() -> crate::source::retry::RetryPolicy {
+    crate::source::retry::RetryPolicy {
+        steps: [
+            Duration::from_millis(2),
+            Duration::from_millis(2),
+            Duration::from_millis(2),
+            Duration::from_millis(2),
+        ],
+        steady: Duration::from_millis(2),
+        budget: Duration::from_millis(30),
+    }
+}
+
+/// [`DashSourceConfig::default`] with [`quick_retry`] in place of the real 90s budget.
+pub(crate) fn quick_retry_config() -> DashSourceConfig {
+    DashSourceConfig {
+        retry: quick_retry(),
+        ..DashSourceConfig::default()
+    }
 }
 
 #[test]
@@ -265,6 +316,43 @@ fn a_slow_server_counts_a_stall_and_its_waited_time() {
 }
 
 #[test]
+fn a_segment_dropped_a_few_times_recovers_without_restarting_the_track() {
+    let server = DashServer::start_drops_then_recovers("/seg-2.m4s", 3);
+    let mut source = DashSource::with_config(server.stream(), quick_retry_config()).expect("open");
+
+    let mut out = Vec::new();
+    source
+        .read_to_end(&mut out)
+        .expect("three dropped connections must still recover within the budget");
+    assert_eq!(
+        out,
+        [INIT, SEG1, SEG2, SEG3, SEG4].concat(),
+        "a retry refetches the same segment, never a different one"
+    );
+}
+
+#[test]
+fn a_segment_that_never_recovers_fails_the_track_after_the_budget() {
+    // Never-recovering is the same server `a_missing_segment_surfaces_as_a_read_error`
+    // already covers for correctness; this one pins down the timing: the budget (not
+    // the default 10s request timeout or 90s production budget) is what bounds it.
+    let server = DashServer::start_without(&["/seg-2.m4s"]);
+    let mut source = DashSource::with_config(server.stream(), quick_retry_config()).expect("open");
+
+    let started = Instant::now();
+    let mut out = Vec::new();
+    let result = source.read_to_end(&mut out);
+    assert!(
+        result.is_err(),
+        "a segment that never recovers must fail the track once the budget is spent"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the budget is 30ms: this must not hang anywhere near the default read timeout"
+    );
+}
+
+#[test]
 fn restarting_at_a_time_starts_from_that_segments_boundary() {
     let server = DashServer::start();
     let source = DashSource::open(server.stream()).expect("open");
@@ -299,7 +387,7 @@ fn a_stream_with_no_timeline_offers_no_time_seeking() {
 #[test]
 fn a_missing_segment_surfaces_as_a_read_error_after_the_good_bytes() {
     let server = DashServer::start_without(&["/seg-2.m4s"]);
-    let mut source = DashSource::open(server.stream()).expect("open");
+    let mut source = DashSource::with_config(server.stream(), quick_retry_config()).expect("open");
 
     let mut delivered = 0usize;
     let mut buf = vec![0u8; 4096];
@@ -324,7 +412,8 @@ fn a_missing_segment_surfaces_as_a_read_error_after_the_good_bytes() {
 #[test]
 fn a_missing_init_segment_fails_the_open_of_the_decoder() {
     let server = DashServer::start_without(&["/init.mp4"]);
-    let source = DashSource::open(server.stream()).expect("the handle itself opens");
+    let source = DashSource::with_config(server.stream(), quick_retry_config())
+        .expect("the handle itself opens");
     assert!(
         Decoder::new(Box::new(source)).is_err(),
         "with no init segment there is nothing for symphonia to probe"

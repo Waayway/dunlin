@@ -17,16 +17,16 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// How many times a failed segment request is retried before the stream fails.
-const SEGMENT_RETRIES: u32 = 1;
-
 /// A DASH representation presented as one continuous byte stream: the init
 /// segment followed by the media segments in order, fetched a few segments
 /// ahead on a background thread.
 ///
 /// symphonia's `isomp4` reader consumes the resulting `moof`/`mdat` sequence
 /// natively (proven in phase 2a, `docs/research/audio-engine-notes.md`), so
-/// there is no DASH-specific demuxing here at all — only fetching.
+/// there is no DASH-specific demuxing here at all — only fetching. A segment
+/// whose request fails is retried with `config.retry`'s backoff, refetching the
+/// same segment (there is no byte offset to resume mid-segment with), before
+/// the stream fails.
 ///
 /// Byte offsets are meaningless for this stream (segment lengths are unknown
 /// until fetched), so it reports itself non-seekable and offers
@@ -35,7 +35,10 @@ const SEGMENT_RETRIES: u32 = 1;
 pub struct DashSource {
     state: Arc<State>,
     seeker: Arc<DashSeeker>,
-    timeout: Duration,
+    /// How long a blocked `read` may wait before giving up on its own — always longer
+    /// than the fetch thread's own retry budget; see `http::HttpSource`'s field of the
+    /// same name and purpose.
+    read_timeout: Duration,
     join: Option<JoinHandle<()>>,
     stall: Option<Arc<StallCounters>>,
 }
@@ -80,13 +83,14 @@ impl DashSource {
         let join = {
             let state = Arc::clone(&state);
             let window = config.prefetch_segments;
-            std::thread::spawn(move || worker::run(state, client, urls, window, SEGMENT_RETRIES))
+            let retry = config.retry;
+            std::thread::spawn(move || worker::run(state, client, urls, window, retry))
         };
 
         Ok(Self {
             state,
             seeker,
-            timeout: config.timeout,
+            read_timeout: config.retry.max_wait(config.timeout),
             join: Some(join),
             stall,
         })
@@ -104,7 +108,7 @@ impl Read for DashSource {
         if buf.is_empty() {
             return Ok(0);
         }
-        let deadline = Instant::now() + self.timeout;
+        let deadline = Instant::now() + self.read_timeout;
         let mut shared = self.state.lock();
         let mut wait_started: Option<Instant> = None;
         loop {

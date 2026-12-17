@@ -48,15 +48,15 @@ class DiagnosticsTest {
         AudioSinkReport.wrote(offered = 10, accepted = 10, underrunCount = 2)
 
         val line = diagnostics(NetworkStats(stalls = 0, waitedMs = 0)).buffering
-        assertTrue(line.endsWith("Audio: 2 underrun(s)"), line)
+        assertTrue(line, line.endsWith("Audio: 2 underrun(s)"))
     }
 
     @Test
     fun `the buffering line is part of the copyable diagnostics text`() {
         val text = diagnostics(NetworkStats(stalls = 1, waitedMs = 500)).asText()
         assertTrue(
-            text.contains("buffering:     Network: 1 stall(s), 0.5 s waited; Audio: 0 underrun(s)"),
             text,
+            text.contains("buffering:     Network: 1 stall(s), 0.5 s waited; Audio: 0 underrun(s)"),
         )
     }
 }

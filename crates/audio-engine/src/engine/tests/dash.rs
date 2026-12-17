@@ -1,6 +1,6 @@
 use super::*;
 use crate::source::DashSource;
-use crate::source::dash::tests::{DashServer, TOTAL_FRAMES};
+use crate::source::dash::tests::{DashServer, TOTAL_FRAMES, quick_retry_config};
 
 /// One FLAC block at 44.1 kHz: the brief's "within one packet of the target".
 const ONE_PACKET: i64 = 4_096;
@@ -111,7 +111,10 @@ fn a_missing_segment_errors_and_leaves_the_engine_usable() {
     send(
         &engine,
         Command::Load {
-            source: Box::new(DashSource::open(server.stream()).expect("open dash source")),
+            source: Box::new(
+                DashSource::with_config(server.stream(), quick_retry_config())
+                    .expect("open dash source"),
+            ),
             hint: TrackMeta::default(),
             gain: TrackGain::default(),
         },
