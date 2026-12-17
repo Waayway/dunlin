@@ -25,7 +25,7 @@ shorebird with a long bill that droops at the tip. The bowl is the body (and the
 bill is the flag. No wave glyph, no cyan, no TIDAL lettering. No illustrations anywhere in the product.
 
 - Colours: slate tile `#14171a`, rust ring `#e0703c`, cream neck `#efe6d6`. Light surfaces: ink neck `#1d1a16`, deep
-  rust ring `#b8481a` (a logo colour; UI accent text uses `#b24212`, see below).
+  rust ring `#b8481a` (a logo colour; UI accent text uses `#a23d10`, see below).
 - The eye sits inside the head (centre 602, 299 in the 1000-unit mark space; first draft was 590, 292).
 - Wordmark: "dunlin", Manrope ExtraBold, tracking -2.5%, outlined paths (`wordmark.svg`). Lockups: `lockup-on-dark.svg`,
   `lockup-on-light.svg`. Clear space around a lockup is half the bowl's diameter; minimum height 16 px for the mark, 24 px
@@ -58,7 +58,7 @@ structure. The phone uses the same values.
 | border | `#6f7479` | `#85807a` | outlines that must be seen (3:1) |
 | text | `#f2eee7` | `#1d1a16` | titles and body |
 | text_muted | `#a8a296` | `#5c574e` | second lines, metadata |
-| accent, border_focus | `#e8743b` | `#b24212` | rust: play, progress, playing row, liked heart, focus |
+| accent, border_focus | `#e8743b` | `#a23d10` | rust: play, progress, playing row, liked heart, focus |
 | accent_text | `#1b0d05` | `#ffffff` | label on an accent fill |
 | selection | `#5b2d17` | `#f1c7ad` | selected text |
 | danger | `#f0627a` | `#b3261e` | errors (moved off the brand hue) |
@@ -67,9 +67,9 @@ structure. The phone uses the same values.
 
 Contrast is computed with the WCAG 2.1 formula and every pair passes in both themes: text 4.5:1, borders and controls 3:1.
 **The accent is also used as text** (the playing row's title, on `surface_hover`), so it must reach 4.5:1 on EVERY surface it
-sits on, not only 3:1: the first light accent `#b8481a` was 4.32:1 on `#ece8df` and failed that. Lowest ratios now:
-accent on surface_hover 5.14 (dark) and 4.67 (light), text_muted on surface_hover 6.09 and 5.86, accent_text on accent
-6.32 and 5.70, border on surface 3.70 and 3.91.
+sits on, not only 3:1: the first light accent `#b8481a` was 4.32:1 on `#ece8df` and failed that, and the second, `#b24212`, was 4.67 on the hover tone but only 4.13 on `surface_active` (the selected row). Lowest ratios now:
+accent on surface_hover 5.14 (dark) and 5.35 (light), accent on surface_active 4.50 (dark, the tightest pair in the app) and 4.73 (light),
+text_muted on surface_hover 6.09 and 5.86, accent_text on accent 6.32 and 6.54, border on surface 3.70 and 3.91.
 
 ## Type
 

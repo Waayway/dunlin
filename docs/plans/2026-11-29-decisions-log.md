@@ -215,7 +215,7 @@ and tabular figures for numbers, one eight-step scale shared with the phone, ton
 
 One measured correction made along the way, and a rule that came from it: the first light accent `#b8481a` was 4.32:1 on
 the light hover tone, but a playing row's title is accent TEXT on that tone and needs 4.5:1; the first contrast table
-checked that pair against the 3:1 UI bar. The light accent is now `#b24212`. An accent used as text is checked at 4.5:1 on
+checked that pair against the 3:1 UI bar. The light accent is now `#a23d10`: the first fix, `#b24212`, cleared 4.5:1 on the hover tone but was only 4.13:1 on the selected-row tone (`surface_active`), a pair the contrast paragraph had not named; phase 20a found it with a test and darkened the accent. A check of an accent used as text must therefore cover every surface the text can sit on, selected rows included. An accent used as text is checked at 4.5:1 on
 every surface it sits on.
 
 Not decided or proven: how gpui renders bundled static Manrope on each platform, and the fallback for scripts Manrope does
