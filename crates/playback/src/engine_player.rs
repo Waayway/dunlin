@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
@@ -6,9 +7,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessCache,
-    LoudnessTarget, NetworkStats, OutputEq, OutputInfo, OutputKey, OutputRatePolicy, PlayContext,
-    PlayReporter, PlaybackSpeed, PlaybackStatus, Player, PlayerSettings, PlayerState,
+    BackgroundRuntime, BoxFuture, BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings,
+    LoudnessCache, LoudnessTarget, NetworkStats, OutputEq, OutputInfo, OutputKey, OutputRatePolicy,
+    PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus, Player, PlayerSettings, PlayerState,
     QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track,
     TrackDuration,
 };
@@ -18,6 +19,7 @@ use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 use audio_engine::source::StallCounters;
 
+use crate::buffer_ahead_cell::BufferAheadCell;
 use crate::crossfade_cell::CrossfadeCell;
 use crate::eq_profiles_cell::EqProfilesCell;
 use crate::equalizer_curve::equalizer_command;
@@ -68,6 +70,12 @@ pub struct EnginePlayer {
     /// with every source the event thread's own loads build. See
     /// [`Player::network_stats`].
     stall: Arc<StallCounters>,
+    /// Where a spooled source writes (phase 22a) — host-provided, fixed for the life of
+    /// this player, unlike `buffer_ahead` below.
+    spool_dir: Arc<PathBuf>,
+    /// Shared with the event thread for the same reason as `crossfade`: a load or a
+    /// prefetch it drives has to see a setting change as soon as the next one does.
+    buffer_ahead: Arc<BufferAheadCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -80,6 +88,7 @@ impl EnginePlayer {
         background: Arc<dyn BackgroundRuntime>,
         preference: QualityPreference,
         loudness: Arc<dyn LoudnessCache>,
+        spool_dir: PathBuf,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -92,6 +101,7 @@ impl EnginePlayer {
             preference,
             loudness,
             OutputRatePolicy::default(),
+            spool_dir,
         )
     }
 
@@ -100,6 +110,7 @@ impl EnginePlayer {
     /// every track's native rate, so hi-res plays bit-exact; `Fixed` pins one device rate
     /// and resamples into it, so no rate change ever reopens the device. See the phase 2c
     /// report for the measurement behind that default.
+    #[allow(clippy::too_many_arguments)]
     pub fn with_output_rate_policy<F>(
         sink_factory: F,
         resolver: Arc<dyn StreamResolver>,
@@ -108,6 +119,7 @@ impl EnginePlayer {
         preference: QualityPreference,
         loudness: Arc<dyn LoudnessCache>,
         policy: OutputRatePolicy,
+        spool_dir: PathBuf,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -132,6 +144,8 @@ impl EnginePlayer {
         // is called — the same bypass-by-default `EqualizerSettings::flat` already is.
         let eq_profiles = Arc::new(EqProfilesCell::default());
         let stall = Arc::new(StallCounters::default());
+        let spool_dir = Arc::new(spool_dir);
+        let buffer_ahead = Arc::new(BufferAheadCell::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
@@ -142,6 +156,8 @@ impl EnginePlayer {
             loudness: loudness.clone(),
             eq_profiles: eq_profiles.clone(),
             stall: stall.clone(),
+            spool_dir: spool_dir.clone(),
+            buffer_ahead: buffer_ahead.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -163,6 +179,8 @@ impl EnginePlayer {
             speed,
             eq_profiles,
             stall,
+            spool_dir,
+            buffer_ahead,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -196,6 +214,8 @@ impl EnginePlayer {
             reporter: self.reporter.as_ref(),
             preference: self.preference.get(),
             stall: &self.stall,
+            spool_dir: &self.spool_dir,
+            buffer_ahead: &self.buffer_ahead,
         }
     }
 }
@@ -240,6 +260,8 @@ impl Player for EnginePlayer {
                         self.loudness.as_ref(),
                         self.preference.get(),
                         &self.stall,
+                        &self.spool_dir,
+                        &self.buffer_ahead,
                         track,
                     )
                     .await
@@ -274,6 +296,8 @@ impl Player for EnginePlayer {
                     self.loudness.as_ref(),
                     self.preference.get(),
                     &self.stall,
+                    &self.spool_dir,
+                    &self.buffer_ahead,
                     track,
                 )
                 .await;
@@ -338,6 +362,8 @@ impl Player for EnginePlayer {
                         self.loudness.as_ref(),
                         self.preference.get(),
                         &self.stall,
+                        &self.spool_dir,
+                        &self.buffer_ahead,
                         track,
                     )
                     .await
@@ -376,6 +402,8 @@ impl Player for EnginePlayer {
                         self.loudness.as_ref(),
                         self.preference.get(),
                         &self.stall,
+                        &self.spool_dir,
+                        &self.buffer_ahead,
                         track,
                     )
                     .await
@@ -551,6 +579,13 @@ impl PlayerSettings for EnginePlayer {
         self.crossfade.set(crossfade);
         self.send(Command::SetCrossfade(crossfade.as_duration()))
     }
+
+    fn set_buffer_ahead(&self, ahead: BufferAhead) {
+        // Read on the next resolve, by both this struct's `Player` methods and the
+        // event thread's prefetch — see `BufferAheadCell`. Nothing to send the engine:
+        // it only picks which source factory the next `Load`/`QueueNext` uses.
+        self.buffer_ahead.set(ahead);
+    }
 }
 
 /// `app_core`'s persisted output-rate policy -> the engine's own. The two enums are
@@ -588,6 +623,21 @@ mod tests {
 
     fn fixture_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("playback-engine-player-{name}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A fresh spool directory for a single player, so DASH fixtures (the only sources
+    /// these tests build that `BufferAhead::Long` — the default — actually spools; a
+    /// `file://` fixture never is, see `source_factory::build_source`) never race each
+    /// other's spool files across parallel tests.
+    fn unique_spool_dir() -> std::path::PathBuf {
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "playback-engine-player-spool-{}-{id}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -691,6 +741,31 @@ mod tests {
                 return count;
             }
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Waits until `server`'s request count has stopped changing for a short quiet
+    /// period and returns it — i.e. until whatever was fetching from it (including one
+    /// that is being cancelled right now, with requests from before the cancellation
+    /// still landing) has genuinely stopped, rather than snapshotting a count that is
+    /// still mid-flight and racing a false "it never stopped" failure.
+    fn wait_for_requests_to_settle(
+        server: &crate::dash_fixture::DashFixtureServer,
+        timeout: Duration,
+    ) -> usize {
+        const QUIET: Duration = Duration::from_millis(250);
+        let deadline = Instant::now() + timeout;
+        let mut last = server.request_count();
+        let mut quiet_since = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(20));
+            let current = server.request_count();
+            if current != last {
+                last = current;
+                quiet_since = Instant::now();
+            } else if quiet_since.elapsed() >= QUIET || Instant::now() >= deadline {
+                return last;
+            }
         }
     }
 
@@ -803,6 +878,7 @@ mod tests {
             Arc::new(app_fakes::ImmediateRuntime),
             QualityPreference::Max,
             Arc::new(app_core::NoLoudnessCache),
+            unique_spool_dir(),
         )
     }
 
@@ -820,6 +896,7 @@ mod tests {
             Arc::new(app_fakes::ImmediateRuntime),
             QualityPreference::Max,
             loudness,
+            unique_spool_dir(),
         )
     }
 
@@ -836,6 +913,7 @@ mod tests {
             QualityPreference::Max,
             Arc::new(app_core::NoLoudnessCache),
             policy,
+            unique_spool_dir(),
         )
     }
 
@@ -1561,17 +1639,22 @@ mod tests {
         );
 
         // The engine keeps exactly one pre-opened track, so applying the `QueueNext`
-        // for t3 drops the t2 source, and `DashSource::drop` joins its fetch thread
-        // (`audio-engine`'s `source::dash` tests cover that join, and that no segment
-        // is requested after it, directly). What is observable from here is the bound:
-        // t2's server never gets past init + the 3-segment prefetch window, because
-        // nothing ever reads that source — the track that really plays is read to
-        // completion instead.
+        // for t3 drops the t2 source, and both `DashSource::drop` and (under the
+        // default `BufferAhead::Long`) `SpoolSource::drop` join their threads
+        // (`audio-engine`'s `source::dash` and `source::spool` tests cover those joins,
+        // and that no segment is requested after them, directly). What is observable
+        // from here is that dropping it really does stop the fetching for good, not a
+        // bound on how many requests happened before the drop: `BufferAhead::Long`
+        // spools a prefetched next track in full as fast as the network gives it,
+        // deliberately well past the old in-memory prefetch window, so "t2" may already
+        // have made many requests — some still in flight — by the time `enqueue_next`
+        // is observed to have switched over to "t3".
+        let settled = wait_for_requests_to_settle(&stale, Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(300));
-        assert!(
-            stale.request_count() <= 4,
-            "the cancelled prefetch should have stopped inside its window, got {} requests",
-            stale.request_count()
+        assert_eq!(
+            stale.request_count(),
+            settled,
+            "the cancelled prefetch should have made no more requests once it settled"
         );
     }
 

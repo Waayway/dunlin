@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender};
@@ -10,6 +11,7 @@ use app_core::{
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 use audio_engine::source::StallCounters;
 
+use crate::buffer_ahead_cell::BufferAheadCell;
 use crate::eq_profiles_cell::EqProfilesCell;
 use crate::equalizer_curve::equalizer_command;
 use crate::load::{self, resolve_and_queue_next};
@@ -44,6 +46,11 @@ pub(crate) struct Deps {
     /// reports into the one counter `EnginePlayer::network_stats` reads back from. Reset
     /// per track on `EngineEvent::TrackStarted`, below.
     pub(crate) stall: Arc<StallCounters>,
+    /// Where a spooled source writes, and whether to spool at all — read on every load
+    /// and prefetch this thread drives, same as `stall`. See
+    /// [`crate::source_factory::Spool`].
+    pub(crate) spool_dir: Arc<PathBuf>,
+    pub(crate) buffer_ahead: Arc<BufferAheadCell>,
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -94,6 +101,8 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                                 deps.loudness.as_ref(),
                                 deps.preference.get(),
                                 &deps.stall,
+                                &deps.spool_dir,
+                                &deps.buffer_ahead,
                                 next_track,
                             )
                             .await
@@ -330,6 +339,8 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
                 deps.loudness.as_ref(),
                 deps.preference.get(),
                 &deps.stall,
+                &deps.spool_dir,
+                &deps.buffer_ahead,
                 track,
             )
             .await;

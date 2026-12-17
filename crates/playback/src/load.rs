@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
@@ -5,7 +6,8 @@ use app_core::{CoreError, LoudnessCache, QualityPreference, StreamResolver, Trac
 use audio_engine::engine::{Command, TrackMeta};
 use audio_engine::source::StallCounters;
 
-use crate::source_factory;
+use crate::buffer_ahead_cell::BufferAheadCell;
+use crate::source_factory::{self, Spool};
 use crate::state_hub::StateHub;
 
 /// Resolves `track` and sends `Load` + `Play` to the engine. Used both by `Player`
@@ -20,6 +22,8 @@ pub(crate) async fn resolve_and_load(
     loudness: &dyn LoudnessCache,
     preference: QualityPreference,
     stall: &Arc<StallCounters>,
+    spool_dir: &Path,
+    buffer_ahead: &BufferAheadCell,
     track: Track,
 ) -> Result<(), CoreError> {
     hub.mutate(|inner| {
@@ -37,7 +41,11 @@ pub(crate) async fn resolve_and_load(
             return Err(err);
         }
     };
-    let source = match source_factory::build_source(&resolved.source, Some(stall)) {
+    let spool = Spool {
+        dir: spool_dir,
+        ahead: buffer_ahead.get(),
+    };
+    let source = match source_factory::build_source(&resolved.source, Some(stall), &spool) {
         Ok(source) => source,
         Err(err) => {
             fail(hub, &err);
@@ -67,6 +75,7 @@ pub(crate) async fn resolve_and_load(
 /// can pick up its quality/codec the moment the engine confirms the gapless switch. Only
 /// ever triggered reactively from the event thread (there is no `Player` method for
 /// "prefetch now") — see `events::spawn`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn resolve_and_queue_next(
     hub: &StateHub,
     sender: &Sender<Command>,
@@ -74,10 +83,16 @@ pub(crate) async fn resolve_and_queue_next(
     loudness: &dyn LoudnessCache,
     preference: QualityPreference,
     stall: &Arc<StallCounters>,
+    spool_dir: &Path,
+    buffer_ahead: &BufferAheadCell,
     track: Track,
 ) -> Result<(), CoreError> {
     let resolved = resolver.resolve(track.id.clone(), preference).await?;
-    let source = source_factory::build_source(&resolved.source, Some(stall))?;
+    let spool = Spool {
+        dir: spool_dir,
+        ahead: buffer_ahead.get(),
+    };
+    let source = source_factory::build_source(&resolved.source, Some(stall), &spool)?;
     let gain = source_factory::to_track_gain(&resolved, loudness.get(&track.id));
     let hint = TrackMeta {
         title: Some(track.title.clone()),
@@ -132,6 +147,8 @@ pub(crate) async fn load_with_retry(
     loudness: &dyn LoudnessCache,
     preference: QualityPreference,
     stall: &Arc<StallCounters>,
+    spool_dir: &Path,
+    buffer_ahead: &BufferAheadCell,
     mut track: Track,
 ) {
     loop {
@@ -142,6 +159,8 @@ pub(crate) async fn load_with_retry(
             loudness,
             preference,
             stall,
+            spool_dir,
+            buffer_ahead,
             track.clone(),
         )
         .await

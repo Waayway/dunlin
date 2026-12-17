@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq, OutputKey,
+    BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq, OutputKey,
     OutputRatePolicy, QualityPreference, ReplayGainMode,
 };
 
@@ -59,6 +59,13 @@ pub trait PlayerSettings: Send + Sync {
     /// [`CrossfadeSecs::OFF`] keeps every boundary gapless. Applies from the next track
     /// boundary on — an overlap already running plays out as it started.
     fn set_crossfade(&self, crossfade: CrossfadeSecs) -> Result<(), CoreError>;
+
+    /// How far ahead of the speaker the current and next track are kept fetched
+    /// (D17/phase 22a). Applies from the next resolve on: a track already spooling, or
+    /// already not spooling, finishes exactly as it started. Infallible — it only picks
+    /// which source factory the *next* `Load`/`QueueNext` uses, nothing the engine's
+    /// command channel needs to see.
+    fn set_buffer_ahead(&self, ahead: BufferAhead);
 }
 
 /// The output devices the machine offers, as display names. A trait so the settings page

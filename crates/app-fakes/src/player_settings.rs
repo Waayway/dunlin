@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use app_core::{
-    AudioDevices, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq, OutputKey,
-    OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
+    AudioDevices, BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget,
+    OutputEq, OutputKey, OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
 };
 
 /// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
@@ -23,6 +23,7 @@ pub struct AppliedSettings {
     pub equalizer: EqualizerSettings,
     /// The per-output profiles, as last passed to `set_equalizer_profiles`.
     pub output_equalizers: BTreeMap<OutputKey, OutputEq>,
+    pub buffer_ahead: BufferAhead,
 }
 
 impl Default for AppliedSettings {
@@ -36,6 +37,7 @@ impl Default for AppliedSettings {
             loudness_leveling: (false, LoudnessTarget::DEFAULT),
             equalizer: EqualizerSettings::flat(),
             output_equalizers: BTreeMap::new(),
+            buffer_ahead: BufferAhead::default(),
         }
     }
 }
@@ -108,6 +110,10 @@ impl PlayerSettings for FakePlayerSettings {
         self.lock().crossfade = crossfade;
         Ok(())
     }
+
+    fn set_buffer_ahead(&self, ahead: BufferAhead) {
+        self.lock().buffer_ahead = ahead;
+    }
 }
 
 /// A fixed device list, so the settings page's dropdown has something to show in `--fake`
@@ -172,6 +178,7 @@ mod tests {
         settings
             .set_equalizer_profiles(equalizer.clone(), BTreeMap::new())
             .unwrap();
+        settings.set_buffer_ahead(BufferAhead::Standard);
 
         assert_eq!(
             settings.applied(),
@@ -184,6 +191,7 @@ mod tests {
                 loudness_leveling: (true, LoudnessTarget::new(-18)),
                 equalizer,
                 output_equalizers: BTreeMap::new(),
+                buffer_ahead: BufferAhead::Standard,
             }
         );
     }

@@ -1,13 +1,22 @@
+use std::path::Path;
 use std::sync::Arc;
 
-use app_core::{CoreError, DashSegments, DashStream, ReplayGainTags, StreamSource};
+use app_core::{BufferAhead, CoreError, DashSegments, DashStream, ReplayGainTags, StreamSource};
 use audio_engine::engine::TrackGain;
 use audio_engine::loudness::LoudnessMeasurement;
 use audio_engine::replaygain::ReplayGainInfo;
 use audio_engine::source::{
     AudioSource, DashSegments as EngineSegments, DashSource, DashStream as EngineDash, FileSource,
-    HttpSource, StallCounters,
+    HttpSource, SpoolConfig, StallCounters, spool_if_configured,
 };
+
+/// Where spool files go and how far ahead to keep them — the two pieces `build_source`
+/// needs beyond the stream itself. Bundled so a caller is not threading two more loose
+/// arguments through `load.rs`/`queue_ops.rs`/`events.rs` next to `stall`.
+pub(crate) struct Spool<'a> {
+    pub dir: &'a Path,
+    pub ahead: BufferAhead,
+}
 
 /// Builds the `audio-engine` byte source a `StreamSource` describes: a `Dash` segment set
 /// (hi-res), or one URL — `http(s)://` for the real TIDAL BTS case, `file://` for local
@@ -16,13 +25,19 @@ use audio_engine::source::{
 /// Opening a `DashSource` already starts its fetch thread on the init segment, so a
 /// gapless prefetch (`load::resolve_and_queue_next`) has the next track's first segments
 /// in hand well before the boundary — the same lead time `HttpSource`'s read-ahead gives
-/// a BTS track.
+/// a BTS track. With `spool.ahead` set to `BufferAhead::Long` that prefetch also spools
+/// the next track to disk in full while the current one plays (phase 22a) — both the
+/// current and next track go through this same function, so there is nothing extra to
+/// do at the boundary beyond what the gapless prefetch already does. A local `file://`
+/// fixture is never spooled: it is already a plain file, and spooling would only hash
+/// its name into a second, pointless copy.
 ///
 /// `stall` is where a blocked read reports itself (phase 22a's network-stall counter);
 /// `None` only in this module's own tests, which never read from the source they build.
 pub(crate) fn build_source(
     source: &StreamSource,
     stall: Option<&Arc<StallCounters>>,
+    spool: &Spool<'_>,
 ) -> Result<Box<dyn AudioSource>, CoreError> {
     match source {
         StreamSource::Url(url) => {
@@ -32,7 +47,7 @@ pub(crate) fn build_source(
                     .map_err(|err| CoreError::Other(err.to_string()))
             } else if url.starts_with("http://") || url.starts_with("https://") {
                 HttpSource::with_stalls(url.clone(), Default::default(), stall.cloned())
-                    .map(|source| Box::new(source) as Box<dyn AudioSource>)
+                    .map(|source| spool_source(source, spool, url))
                     .map_err(|err| CoreError::Other(err.to_string()))
             } else {
                 Err(CoreError::Other(format!(
@@ -42,12 +57,38 @@ pub(crate) fn build_source(
         }
         StreamSource::Dash(stream) => {
             DashSource::with_stalls(to_engine_dash(stream), Default::default(), stall.cloned())
-                .map(|source| Box::new(source) as Box<dyn AudioSource>)
+                .map(|source| spool_source(source, spool, &stream.init_url))
                 .map_err(|err| CoreError::Other(err.to_string()))
         }
         // `StreamSource` is `#[non_exhaustive]`, so this arm is required even with
         // every variant above handled.
         _ => Err(CoreError::Other("unsupported stream source".to_string())),
+    }
+}
+
+/// Wraps a freshly built network source in `spool_if_configured`, keyed by `key` (the
+/// resolved URL — never the track's title). `BufferAhead::Standard` or too little free
+/// space both make this a no-op, which is `audio_engine::source::spool_if_configured`'s
+/// own job to decide.
+fn spool_source(
+    source: impl AudioSource + 'static,
+    spool: &Spool<'_>,
+    key: &str,
+) -> Box<dyn AudioSource> {
+    let config = SpoolConfig {
+        dir: spool.dir.to_path_buf(),
+        ahead: to_engine_buffer_ahead(spool.ahead),
+    };
+    spool_if_configured(Box::new(source), &config, key)
+}
+
+/// `app-core`'s wire-agnostic buffer-ahead setting -> the engine's own. Same split (and
+/// same reason) as `to_engine_policy` in `engine_player.rs`: `audio-engine` stays free of
+/// an `app-core` dependency.
+pub(crate) fn to_engine_buffer_ahead(ahead: BufferAhead) -> audio_engine::source::BufferAhead {
+    match ahead {
+        BufferAhead::Standard => audio_engine::source::BufferAhead::Standard,
+        BufferAhead::Long => audio_engine::source::BufferAhead::Long,
     }
 }
 
@@ -115,118 +156,4 @@ pub(crate) fn to_core_loudness(measured: LoudnessMeasurement) -> app_core::Track
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_unsupported_scheme_is_a_core_error_not_a_panic() {
-        let result = build_source(
-            &StreamSource::Url("ftp://example.com/track".to_string()),
-            None,
-        );
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn a_missing_file_is_a_core_error_not_a_panic() {
-        let result = build_source(
-            &StreamSource::Url("file:///no/such/file-ever.flac".to_string()),
-            None,
-        );
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn a_dash_stream_maps_field_for_field_into_the_engines_own_type() {
-        let stream = DashStream {
-            init_url: "https://cdn.example/init.mp4".to_string(),
-            segments: DashSegments::Template {
-                template: "https://cdn.example/seg-$Number$.m4s".to_string(),
-                start_number: 2,
-                count: 3,
-            },
-            segment_durations: vec![std::time::Duration::from_millis(500)],
-            total_duration: Some(std::time::Duration::from_millis(500)),
-            sample_rate: Some(96_000),
-        };
-        let engine = to_engine_dash(&stream);
-        assert_eq!(engine.init_url, stream.init_url);
-        assert_eq!(
-            engine.segments,
-            EngineSegments::Template {
-                template: "https://cdn.example/seg-$Number$.m4s".to_string(),
-                start_number: 2,
-                count: 3,
-            }
-        );
-        assert_eq!(engine.segment_durations, stream.segment_durations);
-        assert_eq!(engine.total_duration, stream.total_duration);
-        assert_eq!(engine.sample_rate, Some(96_000));
-    }
-
-    #[test]
-    fn explicit_dash_segment_urls_survive_the_mapping() {
-        let stream = DashStream {
-            init_url: "https://cdn.example/init.mp4".to_string(),
-            segments: DashSegments::Urls(vec!["https://cdn.example/a.m4s".to_string()]),
-            segment_durations: vec![],
-            total_duration: None,
-            sample_rate: None,
-        };
-        assert_eq!(
-            to_engine_dash(&stream).segments,
-            EngineSegments::Urls(vec!["https://cdn.example/a.m4s".to_string()])
-        );
-    }
-
-    #[test]
-    fn a_measurement_maps_both_ways_without_losing_anything() {
-        let stored = app_core::TrackLoudness::new(-9.03, 0.5);
-        let engine = to_engine_loudness(stored);
-        assert_eq!(engine.integrated_lufs, -9.03);
-        assert_eq!(engine.peak, 0.5);
-        assert_eq!(to_core_loudness(engine), stored);
-    }
-
-    #[test]
-    fn a_track_gain_carries_the_tags_and_the_measurement_together() {
-        let resolved = app_core::ResolvedStream {
-            source: StreamSource::Url("file:///tone.flac".to_string()),
-            quality: app_core::Quality::Lossless,
-            codec: "flac".to_string(),
-            sample_rate: Some(44_100),
-            bit_depth: Some(16),
-            replay_gain: Some(ReplayGainTags {
-                track_gain_db: Some(-4.59),
-                track_peak: Some(0.94),
-                album_gain_db: None,
-                album_peak: None,
-            }),
-        };
-        let gain = to_track_gain(&resolved, Some(app_core::TrackLoudness::new(-9.0, 0.5)));
-        assert_eq!(gain.tags.and_then(|tags| tags.track_gain_db), Some(-4.59));
-        assert_eq!(gain.measured.map(|m| m.integrated_lufs), Some(-9.0));
-
-        // An untagged track with nothing measured is the engine's "know nothing" case.
-        let bare = app_core::ResolvedStream {
-            replay_gain: None,
-            ..resolved
-        };
-        assert_eq!(to_track_gain(&bare, None), TrackGain::default());
-    }
-
-    #[test]
-    fn gain_tags_map_field_for_field() {
-        let tags = ReplayGainTags {
-            track_gain_db: Some(-4.59),
-            track_peak: Some(0.94),
-            album_gain_db: None,
-            album_peak: None,
-        };
-        let gain = to_engine_gain(tags);
-        assert_eq!(gain.track_gain_db, Some(-4.59));
-        assert_eq!(gain.track_peak, Some(0.94));
-        assert_eq!(gain.album_gain_db, None);
-        assert_eq!(gain.album_peak, None);
-    }
-}
+mod tests;

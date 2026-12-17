@@ -227,10 +227,16 @@ impl AudioSource for SpoolSource {
         self.len
     }
 
-    /// Always seekable, even when the wrapped source is not: a seek that lands inside
-    /// the spooled span is a local file read and never touches the network at all.
+    /// Mirrors whether the total length is known, not just whether a local read is
+    /// possible inside what is already spooled: a container format that needs to
+    /// locate boxes/frames by absolute offset (symphonia's probe rejects a source that
+    /// claims to be seekable with an unknown length as "corrupt") only gets to do that
+    /// when `byte_len` can answer it, which for DASH (unknown total, time-seek only —
+    /// see `time_seek` below) is never. `HttpSource` only ever has a `Some` length when
+    /// it is itself seekable (`source::http::mod.rs`'s `len`/`seekable`), so this stays
+    /// exactly as seekable as the wrapped source already was.
     fn is_seekable(&self) -> bool {
-        true
+        self.len.is_some()
     }
 
     fn time_seek(&self) -> Option<Arc<dyn TimeSeekSource>> {
