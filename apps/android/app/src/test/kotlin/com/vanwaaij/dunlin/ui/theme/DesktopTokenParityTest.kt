@@ -11,8 +11,10 @@ import org.junit.Test
 
 /**
  * The drift alarm: every value in [DesktopTokens] and [DesktopSizes] is compared against
- * the literal in the desktop shell's `crates/app-ui/src/theme.rs`, parsed out of this
- * checkout while the test runs.
+ * the literal in the desktop shell's `crates/app-ui/src/theme/{dark,light,sizes}.rs`,
+ * parsed out of this checkout while the test runs. Phase 20a split the old monolithic
+ * `theme.rs` into those files (`docs/design/implementation-20a.md`); [DesktopSource]
+ * reads the new layout.
  *
  * Why a parsing test and not a generated file: the desktop is the source of truth and it is
  * Rust, the Android app is Kotlin, and there is no build step between them (the Gradle
@@ -20,7 +22,11 @@ import org.junit.Test
  * what makes the copy honest — change a colour on the desktop and the Android build goes
  * red naming the token, instead of the two slowly becoming different products.
  *
- * Skipped, not failed, when theme.rs is not in the checkout: see [DesktopSource].
+ * Skipped, not failed, when the Rust is not in the checkout: see [DesktopSource]. Once it
+ * IS in the checkout, a parse that finds nothing is a bug, not a reason to skip — every
+ * [DesktopSource] accessor throws loudly on an empty result, so a theme restructuring this
+ * parser has not caught up with fails here rather than silently comparing nothing to
+ * nothing.
  */
 class DesktopTokenParityTest {
 
@@ -37,27 +43,18 @@ class DesktopTokenParityTest {
     @Test
     fun `the sizes are the desktop's sizes`() {
         assumeTrue(DesktopSource.themeRs != null)
-        val rust = DesktopSource.sizes("dark")
+        val rust = DesktopSource.sizes()
         sizes().forEach { (name, ours) ->
-            val theirs = rust[name] ?: error("theme.rs has no `$name` any more")
-            assertEquals("$name differs from theme.rs", theirs.dp, ours)
+            val theirs = rust[name] ?: error("theme/sizes.rs has no `$name` any more")
+            assertEquals("$name differs from theme/sizes.rs", theirs.dp, ours)
         }
-    }
-
-    @Test
-    fun `both desktop palettes carry the identical sizes`() {
-        assumeTrue(DesktopSource.themeRs != null)
-        // The two constructors repeat the same `px(...)` block; only the colours differ
-        // (theme.rs:8). If that ever stops being true, one Android `DesktopSizes` is the
-        // wrong shape for the job and this test is the place that says so.
-        assertEquals(DesktopSource.sizes("dark"), DesktopSource.sizes("light"))
     }
 
     @Test
     fun `every desktop colour token has an Android counterpart`() {
         assumeTrue(DesktopSource.themeRs != null)
         assertEquals(
-            "theme.rs gained or lost a colour token; DesktopPalette has to follow",
+            "theme/dark.rs gained or lost a colour token; DesktopPalette has to follow",
             DesktopSource.colours("dark").keys.map(::camelCase).toSortedSet(),
             colours(DesktopTokens.Dark).keys.toSortedSet(),
         )
@@ -66,7 +63,7 @@ class DesktopTokenParityTest {
     @Test
     fun `the desktop sizes with no Android counterpart are the ones with no phone equivalent`() {
         assumeTrue(DesktopSource.themeRs != null)
-        val missing = DesktopSource.sizes("dark").keys - sizes().keys
+        val missing = DesktopSource.sizes().keys - sizes().keys
         assertEquals(
             "a desktop size token appeared or disappeared: decide what the phone does with it",
             setOf(
@@ -90,6 +87,9 @@ class DesktopTokenParityTest {
                 "player_bar_breakpoint_medium",
                 "player_bar_breakpoint_narrow",
                 "now_playing_chrome_reserve",
+                // The desktop's own two-tier page/card margin split; a phone screen has one
+                // outer-margin token ([DesktopSizes.padding]/[Dimens.gutter]).
+                "page_padding",
             ),
             missing,
         )
@@ -111,18 +111,18 @@ class DesktopTokenParityTest {
     private fun assertPaletteMatches(name: String, palette: DesktopPalette) {
         assumeTrue(DesktopSource.themeRs != null)
         val rust = DesktopSource.colours(name)
-        assertTrue("theme.rs: Theme::$name() parsed to nothing", rust.size >= 14)
+        assertTrue("theme/$name.rs: palette() parsed to nothing", rust.size >= 14)
         colours(palette).forEach { (field, ours) ->
-            val theirs = rust[snakeCase(field)] ?: error("theme.rs has no `${snakeCase(field)}`")
+            val theirs = rust[snakeCase(field)] ?: error("theme/$name.rs has no `${snakeCase(field)}`")
             assertEquals(
-                "$name.$field: theme.rs says 0x$theirs",
+                "$name.$field: theme/$name.rs says 0x$theirs",
                 "ff$theirs",
                 hex(ours),
             )
         }
     }
 
-    /** `Color` to the `aarrggbb` text theme.rs' `rgb()` literal becomes with full alpha. */
+    /** `Color` to the `aarrggbb` text the Rust `rgb()` literal becomes with full alpha. */
     private fun hex(color: Color): String = "%08x".format(color.toArgb())
 
     private fun snakeCase(camel: String): String =
@@ -136,7 +136,7 @@ class DesktopTokenParityTest {
     /**
      * Both sides' fields, named rather than reflected: a token that is added to
      * [DesktopPalette] without being added here would silently go unchecked, and the
-     * key-set tests above are what catch a token added to theme.rs.
+     * key-set tests above are what catch a token added to theme/dark.rs.
      */
     private fun colours(p: DesktopPalette): Map<String, Color> = mapOf(
         "background" to p.background,
@@ -164,6 +164,8 @@ class DesktopTokenParityTest {
         "list_heading_height" to DesktopSizes.listHeadingHeight,
         "radius" to DesktopSizes.radius,
         "radius_small" to DesktopSizes.radiusSmall,
+        "radius_md" to DesktopSizes.radiusMd,
+        "radius_lg" to DesktopSizes.radiusLg,
         "gap" to DesktopSizes.gap,
         "gap_small" to DesktopSizes.gapSmall,
         "padding" to DesktopSizes.padding,
@@ -181,7 +183,6 @@ class DesktopTokenParityTest {
         "row_quality_width" to DesktopSizes.rowQualityWidth,
         "row_duration_width" to DesktopSizes.rowDurationWidth,
         "now_playing_cover_max" to DesktopSizes.nowPlayingCoverMax,
-        "lyrics_text" to DesktopSizes.lyricsText,
         "lyrics_line_gap" to DesktopSizes.lyricsLineGap,
         // Phase 18: the phone draws the same equalizer graph the desktop page does, so
         // these stopped being desktop-only. `eq_band_label_width`/`eq_band_value_width`
@@ -202,7 +203,7 @@ class DesktopTokenParityTest {
         mapOf("dark" to DesktopEqPointColors.Dark, "light" to DesktopEqPointColors.Light)
             .forEach { (name, ours) ->
                 val theirs = DesktopSource.colourArray(name, "eq_point_colors")
-                assertEquals("theme.rs: $name eq_point_colors parsed to nothing", 8, theirs.size)
+                assertEquals("theme/$name.rs: eq_point_colors parsed to nothing", 8, theirs.size)
                 assertEquals("$name eq_point_colors has a different length", theirs.size, ours.size)
                 theirs.forEachIndexed { index, hex ->
                     assertEquals("$name eq_point_colors[$index]", "ff$hex", hex(ours[index]))

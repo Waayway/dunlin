@@ -1,70 +1,82 @@
 package com.vanwaaij.dunlin.ui.theme
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import com.vanwaaij.dunlin.R
 
 /**
- * What the desktop actually asks for, in type. This is the evidence behind
- * [DunlinTypography], so the translation can be argued with rather than trusted.
+ * What the desktop actually asks for, in type — the evidence behind [DunlinTypography], so
+ * the translation can be argued with rather than trusted.
  *
- * **There is no font file.** `crates/app-ui` never sets a family, and neither
- * `gpui-kit-0.11.0` nor `gpui-kit-assets-0.11.0` (whose `assets/` holds only Lucide SVG
- * icons) nor `gpui-component-0.11.0` nor `gpui-base-0.11.0` carries a `.ttf` or `.otf`.
- * The family comes from `gpui-component`'s theme default, `".SystemUIFont"`
- * (`theme/mod.rs:796`, repeated as `TypographyTokens::default().sans` in
- * `gpui-base/src/theme_tokens.rs:191`) — gpui's name for *the platform's own UI font*,
- * which is also gpui's `TextStyle::default()` (`gpui-0.2.2/src/style.rs:406`).
+ * **Manrope, bundled.** Phase 20a gave the desktop one typeface everywhere
+ * (`crates/app-ui/src/theme/fonts.rs`'s three weights, `assets/fonts/manrope/`), replacing
+ * the earlier "no font file anywhere, so Android follows the platform's own sans" state.
+ * [family] loads the same three `.ttf`s the desktop embeds with `include_bytes!`, copied
+ * into `app/src/main/res/font/` by the `copyManropeFonts` Gradle task
+ * (`app/build.gradle.kts`) rather than checked in twice, so there is one file on disk this
+ * repository ships and both platforms read it.
  *
- * So the Android counterpart is the device's own sans ([family]), bundling nothing: there
- * is no licence to note and no download to pay for, and a phone set to a different system
- * font follows it exactly as the desktop follows the one in the OS.
+ * **The scale.** `theme/type_scale.rs`'s eight steps (`docs/design/README.md`'s type
+ * table), each a fixed size and line height — never the default phi ratio, so a fallback
+ * glyph (a script Manrope does not cover) never changes a row's height. [DunlinTypography]
+ * maps Material's fifteen roles onto these eight; a role's weight is one of the three the
+ * desktop actually draws ([regular], [semiBold], [bold]).
  *
- * **The sizes.** `theme.rs` has no type scale — its only type tokens are the lyric size and
- * the gap between lyric lines ([lyrics], from `DesktopSizes.lyricsText`/`lyricsLineGap`).
- * Everything else in the desktop shell renders at the inherited default: gpui's
- * `TextStyle::default()` is `rems(1.)` with the kit's rem size set to `font_size`, which is
- * `px(16.)` (`theme/mod.rs:797`, applied by `root.rs:731`), with gpui's `phi()` line height
- * — `relative(1.618034)` (`geometry.rs:3572`). 16 px at 1.618 is a 25.9 px line, which is
- * why the kit's own `md` token is 16/24 and why [md] is the body of this app.
- *
- * The five steps below are that theme's typography tokens
- * (`gpui-base/src/theme_tokens.rs:193-197`), used by the kit's own widgets; Dunlin's desktop
- * views all sit on [md]. They are what gives the phone a ladder — a screen title has to be
- * able to differ from a row — without inventing a size the desktop stack has not got.
- *
- * **The weights.** Two, because the desktop uses two: the default (400) everywhere, and
- * `FontWeight::BOLD` (700) on the Now Playing title (`pages/now_playing/left.rs:48`) and the
- * current lyric line (`pages/lyrics.rs:264`).
+ * **Tabular figures.** Manrope's default digits are proportional; [numeric] turns on the
+ * `tnum` OpenType feature the same way the desktop's `TypeScaleExt::numeric()` does, for
+ * durations, track numbers, times and counts.
  */
 object DesktopType {
 
-    /** The platform's own UI font, the counterpart of gpui's `".SystemUIFont"`. */
-    val family: FontFamily = FontFamily.SansSerif
-
-    /** gpui's `phi()`: the line height of every line the desktop does not size itself. */
-    const val PHI = 1.618034f
-
-    val regular: FontWeight = FontWeight.Normal
-    val bold: FontWeight = FontWeight.Bold
-
-    /** `TypographyTokens::default()`: size to line height, in `sp`. */
-    val xs: Step = Step(12.sp, 16.sp)
-    val sm: Step = Step(14.sp, 20.sp)
-    val md: Step = Step(16.sp, 24.sp)
-    val lg: Step = Step(18.sp, 28.sp)
-    val xl: Step = Step(20.sp, 28.sp)
-
-    /**
-     * The lyric line: `theme.rs`' own 24 px, at gpui's φ line height (the lyrics page sets
-     * the size and lets the line height follow), rounded to whole `sp`.
-     */
-    val lyrics: Step = Step(
-        DesktopSizes.lyricsText.value.sp,
-        (DesktopSizes.lyricsText.value * PHI).toInt().sp,
+    /** The three bundled weights; `copyManropeFonts` is what puts the files in `res/font/`. */
+    val family: FontFamily = FontFamily(
+        Font(R.font.manrope_regular, FontWeight.Normal),
+        Font(R.font.manrope_semibold, FontWeight.SemiBold),
+        Font(R.font.manrope_bold, FontWeight.Bold),
     )
 
-    /** One step of the scale: a size and the line height that goes with it. */
+    /** The two weights `type_scale.rs` never uses are not here: there is no Light, no Medium. */
+    val regular: FontWeight = FontWeight.Normal
+    val semiBold: FontWeight = FontWeight.SemiBold
+    val bold: FontWeight = FontWeight.Bold
+
+    /** Full-screen Now Playing title, first-run screens. */
+    val display: Step = Step(40.sp, 44.sp)
+
+    /** Page headings: album, playlist, artist, collection, settings. */
+    val title1: Step = Step(28.sp, 34.sp)
+
+    /** Section headings. */
+    val title2: Step = Step(22.sp, 28.sp)
+
+    /** Card and dialog titles. */
+    val title3: Step = Step(18.sp, 24.sp)
+
+    /** Track and menu text, settings — the app's one 16 sp body. */
+    val body: Step = Step(16.sp, 22.sp)
+
+    /** Artist line, metadata, helper text. */
+    val caption: Step = Step(13.sp, 18.sp)
+
+    /** Pills, badges, column heads — sentence case everywhere else; apply `.uppercase()` here. */
+    val label: Step = Step(12.sp, 16.sp)
+
+    /** The lyrics view: the current line at [semiBold], every other line at [regular]. */
+    val lyrics: Step = Step(24.sp, 36.sp)
+
+    /** One step of the scale: a size and the fixed line height that goes with it. */
     data class Step(val size: TextUnit, val lineHeight: TextUnit)
 }
+
+/**
+ * Tabular figures on: every digit the same advance width, so "10" and "11" line up with
+ * single digits by their last digit instead of their first — the same `tnum` the desktop's
+ * `TypeScaleExt::numeric()` turns on. Applied at the call sites that render a duration, a
+ * time or a count (`Timeline.kt`'s elapsed/remaining labels, `TrackRow.kt`'s duration
+ * column, `EqValueSlider.kt`'s readout).
+ */
+fun TextStyle.numeric(): TextStyle = copy(fontFeatureSettings = "tnum")

@@ -3,8 +3,8 @@ package com.vanwaaij.dunlin.backend
 /**
  * Settings > Developer > **Pretend output**: which output the Kotlin fake reports as
  * playing, so the per-output equalizer can be walked through without a car and without a
- * pair of headphones (debug and staging only, the same gate every other developer switch
- * uses — `com.vanwaaij.dunlin.perf.PerfTools`).
+ * pair of headphones (debug builds only, the same gate every other developer switch uses —
+ * `com.vanwaaij.dunlin.perf.showDeveloperTools`).
  *
  * Only the Kotlin fake obeys it. On `rust` and `rustfake` the route is the real one,
  * reported by `playback.ActiveOutputs` from the platform's own `AudioManager` callback, and

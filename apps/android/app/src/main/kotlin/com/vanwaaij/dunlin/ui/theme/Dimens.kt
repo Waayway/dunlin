@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
  * Material's accessibility floor is a 48 dp target; the desktop's equivalents are
  * `icon_button_size` 32, `play_button_size` 40 and `row_favorite_width` 28, which are
  * mouse-sized. A phone row is also two lines (title over artist) where the desktop's is
- * one, so it cannot be `row_height` 48 tall. `apps/android/docs/theme-parity.md` lists all
+ * one, so it cannot be `row_height` 56 tall. `apps/android/docs/theme-parity.md` lists all
  * six with the same reasons, and [gapTiny] and [mosaicCorner], which are smaller than the
  * desktop's smallest spacing token.
  */
@@ -27,9 +27,9 @@ object Dimens {
     val gapTiny = 4.dp
 
     /**
-     * A track row. Two lines of text (the title at `md`, the artist at `xs`) and a 44 dp
-     * cover do not fit the desktop's 48 dp one-line row, so this is the one height that is
-     * a phone's and not the desktop's.
+     * A track row. Two lines of text (the title at `body`, the artist at `caption`) and a
+     * 44 dp cover do not fit the desktop's 56 dp one-line row, so this is the one height
+     * that is a phone's and not the desktop's.
      */
     val rowHeight = 60.dp
     val rowArt = 44.dp
@@ -64,8 +64,8 @@ object Dimens {
      * How tall a skeleton's stand-in for a line of text is (`ui/components/Skeletons.kt`).
      * Not a desktop token: the desktop has no loading skeletons, because a local library
      * list needs none. These are the ink heights of the two type steps a row uses — the
-     * `md` body and the `xs` caption — rounded to the spacing tokens that match them, so a
-     * placeholder row is the height of the real row it stands in for.
+     * `body` title and the `caption` artist line — rounded to the spacing tokens that match
+     * them, so a placeholder row is the height of the real row it stands in for.
      */
     val skeletonLine = DesktopSizes.gap
     val skeletonLineSmall = DesktopSizes.gapSmall

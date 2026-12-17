@@ -490,11 +490,14 @@ speaker. Install the staging APK, then:
    plus **Copy diagnostics** (Settings → Developer → Diagnostics). The copied block carries no token,
    no email, no track title and no id.
 
-## Looking like the desktop (phase 9j)
+## Looking like the desktop (phase 9j; re-coloured and re-typed in phase 20a)
 
-Every colour, size, radius and text style in this app is now the desktop shell's own, from
-`crates/app-ui/src/theme.rs`. The phase-9a palette (a muted blue-grey on `0x0E0F12`) is
-gone: the dark background is `0x121212` and the accent is `0x3BA7E0`, as on the desktop.
+Every colour, size, radius and text style in this app is the desktop shell's own, from
+`crates/app-ui/src/theme/{dark,light,sizes,type_scale}.rs` (one file per concern since
+phase 20a; a single `theme.rs` before it). The phase-9a palette (a muted blue-grey on
+`0x0E0F12`) is long gone, and phase 20a moved the desktop itself off its first cyan-blue
+accent onto the owner's approved identity: the dark background is `0x101214` and the accent
+is the rust `0xE8743B`, bundled in Manrope rather than the platform's own sans.
 **`apps/android/docs/theme-parity.md`** is the full account — every token, where it is used,
 and every place that still differs with the reason.
 
@@ -521,10 +524,11 @@ Three things worth knowing:
 
 - **No dynamic colour.** Material's wallpaper-derived scheme is deliberately not offered: a
   palette that changes with the wallpaper is a different product every time.
-- **No bundled font.** The desktop asks for `".SystemUIFont"` — the platform's own UI font —
-  and nothing in the gpui stack carries a font file, so Android asks for the device's own
-  sans and bundles nothing. The sizes are the desktop stack's own five steps (12/16 to
-  20/28) with the body at 16/24, which is what the desktop renders at.
+- **Manrope, bundled (phase 20a).** The desktop embeds three weights of one typeface, and
+  Android now does too (`app/build.gradle.kts`'s `copyManropeFonts`, copied from the repo's
+  one `assets/fonts/manrope/`), replacing the platform-sans, five-step scale phase 9j
+  shipped. The scale is the desktop's own eight fixed steps (`docs/theme-parity.md`'s type
+  table), with the body at 16/22 — still the one size the whole app renders at.
 - **Light and dark follow the system**, as the desktop does with `ThemeChoice::System`;
   Settings → Appearance still overrides it either way.
 

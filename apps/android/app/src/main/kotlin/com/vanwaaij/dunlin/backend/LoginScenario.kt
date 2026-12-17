@@ -4,8 +4,8 @@ package com.vanwaaij.dunlin.backend
  * Which scripted sign-in the Kotlin fake plays, so every state of the login screen can be
  * reached on the owner's phone with no TIDAL account, no network and no Rust.
  *
- * Settings > Developer offers the list in a debug or staging build (the same gate as the
- * backend switch, [com.vanwaaij.dunlin.perf.PerfTools]); a release build is always
+ * Settings > Developer offers the list in a debug build only (the same gate as the backend
+ * switch, [com.vanwaaij.dunlin.perf.showDeveloperTools]); any other build is always
  * [AlreadySignedIn]. Choosing one takes effect immediately: the fake's session resets, so
  * the app drops to the login screen and the chosen script runs from the start.
  *

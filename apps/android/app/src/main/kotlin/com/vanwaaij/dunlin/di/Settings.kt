@@ -22,25 +22,25 @@ data class Settings(
     val quality: Quality = Quality.Lossless,
     val theme: ThemeChoice = ThemeChoice.System,
     /**
-     * JankStats on, logging to the `DunlinJank` logcat tag and showing the small overlay.
-     * Default OFF, and the switch only appears in a debug or staging build
-     * (`com.vanwaaij.dunlin.perf.PerfTools`): measuring costs a per-frame listener.
+     * Frame-stats measuring and its small overlay. Default OFF, and the switch only
+     * appears in a debug build (`com.vanwaaij.dunlin.perf.showDeveloperTools`): measuring
+     * costs a per-frame listener.
      */
     val showFrameStats: Boolean = false,
     /**
      * Which backend the next app start builds. Defaults to `BuildConfig.BACKEND`; only a
-     * debug or staging build offers the switch (Settings > Developer).
+     * debug build offers the switch (Settings > Developer).
      */
     val backend: BackendChoice = BackendChoice.of(BuildConfig.BACKEND),
     /**
-     * Which scripted sign-in the Kotlin fake plays — Settings > Developer, debug and
-     * staging only, and the only way to reach the login screen's states without a TIDAL
-     * account. Unlike [backend] it applies immediately: the fake's session resets.
+     * Which scripted sign-in the Kotlin fake plays — Settings > Developer, debug builds
+     * only, and the only way to reach the login screen's states without a TIDAL account.
+     * Unlike [backend] it applies immediately: the fake's session resets.
      */
     val loginScenario: LoginScenario = LoginScenario.DEFAULT,
     /**
-     * Which output the Kotlin fake pretends is playing — Settings > Developer, debug and
-     * staging only, and the only way to exercise the per-output equalizer on this host.
+     * Which output the Kotlin fake pretends is playing — Settings > Developer, debug
+     * builds only, and the only way to exercise the per-output equalizer on this host.
      * See [com.vanwaaij.dunlin.backend.FakeOutput]; ignored by the Rust backends.
      */
     val fakeOutput: FakeOutput = FakeOutput.DEFAULT,

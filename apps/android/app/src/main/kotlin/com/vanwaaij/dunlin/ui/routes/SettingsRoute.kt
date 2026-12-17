@@ -12,7 +12,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.notify.SystemSettingsLinks
-import com.vanwaaij.dunlin.perf.PerfTools
+import com.vanwaaij.dunlin.perf.showDeveloperTools
 import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
 import com.vanwaaij.dunlin.ui.login.LoginUiState
 import com.vanwaaij.dunlin.ui.login.LoginViewModel
@@ -52,7 +52,7 @@ fun SettingsRoute(
         onReduceMotionChange = viewModel::setReduceMotion,
         onOpenCarSettings = { navController.navigate(Routes.CAR_SETTINGS) },
         onOpenEqualizer = { navController.navigate(Routes.EQUALIZER) },
-        showFrameStatsSwitch = PerfTools.available,
+        showDeveloperTools = showDeveloperTools,
         onShowFrameStatsChange = viewModel::setShowFrameStats,
         onBackendChange = viewModel::setBackend,
         onLoginScenarioChange = viewModel::setLoginScenario,
