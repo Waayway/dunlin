@@ -6,6 +6,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
 import com.vanwaaij.dunlin.domain.EqPoint
@@ -321,6 +322,14 @@ class RustBackend(
     override fun allowAiTracks(): Boolean {
         val core = ready ?: return false
         return RustCalls.readOr(false) { core.allowAiTracks() }
+    }
+
+    override suspend fun setBufferAhead(ahead: BufferAhead): BackendResult<Unit> =
+        onCore { it.setBufferAhead(EnumMapping.bufferAhead(ahead)) }
+
+    override fun bufferAhead(): BufferAhead {
+        val core = ready ?: return BufferAhead.Long
+        return RustCalls.readOr(BufferAhead.Long) { EnumMapping.bufferAhead(core.bufferAhead()) }
     }
 
     // ---- diagnostics ----

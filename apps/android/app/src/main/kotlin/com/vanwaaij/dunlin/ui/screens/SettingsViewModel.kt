@@ -7,6 +7,7 @@ import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.di.SettingsStore
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,12 @@ class SettingsViewModel(
     fun setAllowAiTracks(allow: Boolean) = store.setAllowAiTracks(allow)
 
     fun setQuality(quality: Quality) = store.setQuality(quality)
+
+    /**
+     * Settings > Read-ahead. Only the store is written: [com.vanwaaij.dunlin.di.AppContainer]
+     * collects it and pushes it into the backend, the same reasoning the AI filter uses.
+     */
+    fun setBufferAhead(ahead: BufferAhead) = store.setBufferAhead(ahead)
 
     fun setTheme(theme: ThemeChoice) = store.setTheme(theme)
 

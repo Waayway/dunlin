@@ -4,6 +4,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
 import com.vanwaaij.dunlin.domain.EqPoint
@@ -188,6 +189,16 @@ interface Backend {
      * with what the backend is actually doing.
      */
     fun allowAiTracks(): Boolean
+
+    /**
+     * D17/phase 22a: fetch the current and next track ahead of time into a temporary
+     * spool file, so a weak connection does not interrupt playback. Takes effect from the
+     * next track resolved on.
+     */
+    suspend fun setBufferAhead(ahead: BufferAhead): BackendResult<Unit>
+
+    /** The backend's own answer, so the Settings row cannot disagree with it. */
+    fun bufferAhead(): BufferAhead
 
     // ---- diagnostics ----
 

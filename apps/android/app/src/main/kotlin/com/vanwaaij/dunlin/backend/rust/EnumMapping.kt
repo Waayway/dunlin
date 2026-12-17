@@ -1,10 +1,12 @@
 package com.vanwaaij.dunlin.backend.rust
 
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
 import com.vanwaaij.dunlin.domain.SleepTimer
+import uniffi.dunlin_ffi.BufferAhead as FfiBufferAhead
 import uniffi.dunlin_ffi.PlaybackStatus as FfiPlaybackStatus
 import uniffi.dunlin_ffi.Quality as FfiQuality
 import uniffi.dunlin_ffi.RepeatMode as FfiRepeatMode
@@ -77,5 +79,15 @@ internal object EnumMapping {
         SleepTimer.Off -> FfiSleepTimer.Off
         is SleepTimer.After -> FfiSleepTimer.After(timer.minutes.toUInt())
         SleepTimer.EndOfTrack -> FfiSleepTimer.EndOfTrack
+    }
+
+    fun bufferAhead(ahead: FfiBufferAhead): BufferAhead = when (ahead) {
+        FfiBufferAhead.STANDARD -> BufferAhead.Standard
+        FfiBufferAhead.LONG -> BufferAhead.Long
+    }
+
+    fun bufferAhead(ahead: BufferAhead): FfiBufferAhead = when (ahead) {
+        BufferAhead.Standard -> FfiBufferAhead.STANDARD
+        BufferAhead.Long -> FfiBufferAhead.LONG
     }
 }

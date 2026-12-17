@@ -199,6 +199,15 @@ class AppContainer private constructor(
                     .reportFailure(feedback, UserAction.SetAiFilter)
             }
         }
+        // Settings > Read-ahead (D17/phase 22a), the same one-writer reasoning as the AI
+        // filter above: the setting would otherwise say one thing while the backend did
+        // another.
+        scope.launch {
+            settings.state.collect { current ->
+                backend.setBufferAhead(current.bufferAhead)
+                    .reportFailure(feedback, UserAction.SetBufferAhead)
+            }
+        }
         // Settings > Developer > Pretend output, the fake's stand-in for an AudioManager
         // route. Only the Kotlin fake has one to stand in for: on the Rust backends the
         // real route is pushed by `playback.ActiveOutputs` and must not be fought over.

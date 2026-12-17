@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeChoice
 import com.vanwaaij.dunlin.resume.ResumeSettings
@@ -28,6 +29,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
     fun setAllowAiTracks(allow: Boolean) = write(current.copy(allowAiTracks = allow))
 
     fun setQuality(quality: Quality) = write(current.copy(quality = quality))
+
+    /** [AppContainer] collects it and pushes it into the backend (D17/phase 22a). */
+    fun setBufferAhead(ahead: BufferAhead) = write(current.copy(bufferAhead = ahead))
 
     fun setTheme(theme: ThemeChoice) = write(current.copy(theme = theme))
 
@@ -64,6 +68,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
         prefs.edit()
             .putBoolean(KEY_ALLOW_AI, settings.allowAiTracks)
             .putString(KEY_QUALITY, settings.quality.name)
+            .putString(KEY_BUFFER_AHEAD, settings.bufferAhead.name)
             .putString(KEY_THEME, settings.theme.name)
             .putBoolean(KEY_FRAME_STATS, settings.showFrameStats)
             .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
@@ -90,6 +95,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
             quality = prefs.getString(KEY_QUALITY, null)
                 ?.let { name -> Quality.entries.firstOrNull { it.name == name } ?: legacyQuality(name) }
                 ?: defaults.quality,
+            bufferAhead = prefs.getString(KEY_BUFFER_AHEAD, null)
+                ?.let { name -> BufferAhead.entries.firstOrNull { it.name == name } }
+                ?: defaults.bufferAhead,
             theme = prefs.getString(KEY_THEME, null)
                 ?.let { name -> ThemeChoice.entries.firstOrNull { it.name == name } }
                 ?: defaults.theme,
@@ -115,6 +123,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
     private companion object {
         const val KEY_ALLOW_AI = "allow_ai_tracks"
         const val KEY_QUALITY = "quality"
+        const val KEY_BUFFER_AHEAD = "buffer_ahead"
         const val KEY_THEME = "theme"
         const val KEY_FRAME_STATS = "show_frame_stats"
         const val KEY_REDUCE_MOTION = "reduce_motion"

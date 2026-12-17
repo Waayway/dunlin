@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.backend.rust
 
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlaybackStatus
@@ -16,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.dunlin_ffi.BufferAhead as FfiBufferAhead
 import uniffi.dunlin_ffi.LoginStatus as FfiLoginStatus
 import uniffi.dunlin_ffi.PlaySource as FfiPlaySource
 import uniffi.dunlin_ffi.Quality as FfiQuality
@@ -56,6 +58,15 @@ class MappingTest {
         assertEquals(FfiShuffleMode.TRACKS, EnumMapping.shuffle(ShuffleMode.Tracks))
         assertEquals(FfiShuffleMode.ALBUM_RUNS, EnumMapping.shuffle(ShuffleMode.AlbumRuns))
         assertEquals(FfiRepeatMode.ONE, EnumMapping.repeat(RepeatMode.One))
+    }
+
+    @Test
+    fun `the buffer-ahead setting round trips through the FFI names`() {
+        BufferAhead.entries.forEach { ahead ->
+            assertEquals(ahead, EnumMapping.bufferAhead(EnumMapping.bufferAhead(ahead)))
+        }
+        assertEquals(FfiBufferAhead.STANDARD, EnumMapping.bufferAhead(BufferAhead.Standard))
+        assertEquals(FfiBufferAhead.LONG, EnumMapping.bufferAhead(BufferAhead.Long))
     }
 
     @Test

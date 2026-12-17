@@ -156,6 +156,7 @@ private fun SettingsPreview() {
             settings = Settings(),
             onAllowAiChange = {},
             onQualityChange = {},
+            onBufferAheadChange = {},
             onThemeChange = {},
             onOpenCarSettings = {},
             onOpenEqualizer = {},
