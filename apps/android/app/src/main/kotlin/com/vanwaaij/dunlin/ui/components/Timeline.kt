@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Size
 import com.vanwaaij.dunlin.domain.DurationFormat
 import com.vanwaaij.dunlin.ui.player.PlaybackPosition
 import com.vanwaaij.dunlin.ui.theme.Dimens
+import com.vanwaaij.dunlin.ui.theme.numeric
 
 /**
  * The seek bar with elapsed and remaining time, the top row of the desktop-style player
@@ -47,7 +48,7 @@ fun Timeline(
         if (showTimes) {
             Text(
                 text = DurationFormat.clock((shown * durationMs).toLong()),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.numeric(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -67,7 +68,7 @@ fun Timeline(
         if (showTimes) {
             Text(
                 text = "-" + DurationFormat.clock(((1f - shown) * durationMs).toLong()),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.numeric(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

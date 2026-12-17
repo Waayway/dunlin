@@ -110,7 +110,11 @@ private fun LyricLine(text: String, isActive: Boolean, modifier: Modifier = Modi
     }
     Text(
         text = text,
-        style = MaterialTheme.typography.titleMedium,
+        style = if (isActive) {
+            MaterialTheme.typography.displayMedium
+        } else {
+            MaterialTheme.typography.displayLarge
+        },
         color = color,
         modifier = modifier.graphicsLayer {
             val value = emphasis.value

@@ -11,7 +11,10 @@ import org.junit.Test
 
 /**
  * That no text style was invented: every one of Material's roles is a step of the desktop's
- * own scale, in the device's own sans, at one of the two weights the desktop uses.
+ * own eight-step scale, in the bundled Manrope, at one of the three weights the desktop
+ * uses. [DesktopSource.typeSteps] parses `theme/type_scale.rs` at test time, so a size,
+ * line height or weight that drifts from the Rust fails here instead of only showing up as
+ * a visual regression.
  *
  * Read back by reflection so a Material release that adds a role cannot slip through with
  * Material's default (`Medium`, 500, in a family of Material's choosing) still on it.
@@ -19,11 +22,13 @@ import org.junit.Test
 class TypographyTest {
 
     private val steps = listOf(
-        DesktopType.xs,
-        DesktopType.sm,
-        DesktopType.md,
-        DesktopType.lg,
-        DesktopType.xl,
+        DesktopType.display,
+        DesktopType.title1,
+        DesktopType.title2,
+        DesktopType.title3,
+        DesktopType.body,
+        DesktopType.caption,
+        DesktopType.label,
         DesktopType.lyrics,
     )
 
@@ -42,15 +47,15 @@ class TypographyTest {
     }
 
     @Test
-    fun `every style is in the device's own sans`() {
+    fun `every style is in the bundled Manrope`() {
         stylesOf(DunlinTypography).forEach { (role, style) ->
             assertEquals("typography.$role", DesktopType.family, style.fontFamily)
         }
     }
 
     @Test
-    fun `only the two weights the desktop uses appear`() {
-        val allowed = setOf(FontWeight.Normal, FontWeight.Bold)
+    fun `only the three weights the desktop uses appear`() {
+        val allowed = setOf(FontWeight.Normal, FontWeight.SemiBold, FontWeight.Bold)
         stylesOf(DunlinTypography).forEach { (role, style) ->
             assertTrue("typography.$role is ${style.fontWeight}", allowed.contains(style.fontWeight))
         }
@@ -58,23 +63,54 @@ class TypographyTest {
 
     @Test
     fun `the body of the app is the size the desktop renders at`() {
-        // gpui's rem is the kit's font_size, px(16.), and every Dunlin desktop view inherits
-        // it; `md` is that size, and these are the roles the screens use for a title line.
+        // The owner's "one 16 px body" decision: every Dunlin view, desktop or phone,
+        // renders row and menu text at 16 sp/px; `md` from the old five-step scale and
+        // `body` from the new eight-step one are both that size.
         assertEquals(16.sp, DunlinTypography.titleMedium.fontSize)
         assertEquals(16.sp, DunlinTypography.bodyLarge.fontSize)
     }
 
     @Test
-    fun `the lyric step is theme_rs' own lyric size at a phi line height`() {
+    fun `every named step matches the desktop's type scale, token for token`() {
         assumeTrue(DesktopSource.themeRs != null)
-        val rust = DesktopSource.sizes("dark")
-        assertEquals(rust.getValue("lyrics_text"), DesktopType.lyrics.size.value, 0.001f)
+        val rust = DesktopSource.typeSteps()
+        mapOf(
+            "DISPLAY" to DesktopType.display,
+            "TITLE_1" to DesktopType.title1,
+            "TITLE_2" to DesktopType.title2,
+            "TITLE_3" to DesktopType.title3,
+            "BODY" to DesktopType.body,
+            "CAPTION" to DesktopType.caption,
+            "LABEL" to DesktopType.label,
+        ).forEach { (name, step) ->
+            val theirs = rust[name] ?: error("type_scale.rs has no `$name` any more")
+            assertEquals("$name: size", theirs.size, step.size.value, 0.001f)
+            assertEquals("$name: line height", theirs.lineHeight, step.lineHeight.value, 0.001f)
+        }
+    }
+
+    @Test
+    fun `the lyric step is the desktop's lyric step, active and inactive, at a fixed line height`() {
+        // Phase 20a removed `lyrics_text` from the desktop's size tokens in favour of this
+        // type-scale step (`docs/design/implementation-20a.md`): the active and inactive
+        // lyric lines share one size and line height and differ only by weight, which is
+        // why [DesktopType.lyrics] is one step shared by `displayLarge`/`displayMedium`
+        // rather than two.
+        assumeTrue(DesktopSource.themeRs != null)
+        val rust = DesktopSource.typeSteps()
+        val active = rust["LYRICS_ACTIVE"] ?: error("type_scale.rs has no `LYRICS_ACTIVE` any more")
+        val inactive = rust["LYRICS_INACTIVE"] ?: error("type_scale.rs has no `LYRICS_INACTIVE` any more")
+        assertEquals("LYRICS_ACTIVE: size", active.size, DesktopType.lyrics.size.value, 0.001f)
+        assertEquals("LYRICS_ACTIVE: line height", active.lineHeight, DesktopType.lyrics.lineHeight.value, 0.001f)
+        assertEquals("LYRICS_INACTIVE: size", inactive.size, DesktopType.lyrics.size.value, 0.001f)
         assertEquals(
-            (rust.getValue("lyrics_text") * DesktopType.PHI).toInt().toFloat(),
+            "LYRICS_INACTIVE: line height",
+            inactive.lineHeight,
             DesktopType.lyrics.lineHeight.value,
             0.001f,
         )
-        assertTrue(DesktopType.PHI > 1.6f && DesktopType.PHI < 1.62f)
+        assertEquals("LYRICS_ACTIVE: weight", 600f, active.weight, 0.001f)
+        assertEquals("LYRICS_INACTIVE: weight", 400f, inactive.weight, 0.001f)
     }
 
     /**

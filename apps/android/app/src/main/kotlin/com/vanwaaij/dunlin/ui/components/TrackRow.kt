@@ -20,6 +20,7 @@ import com.vanwaaij.dunlin.domain.DurationFormat
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.ui.motion.pressScaleClickable
 import com.vanwaaij.dunlin.ui.theme.Dimens
+import com.vanwaaij.dunlin.ui.theme.numeric
 
 /**
  * One track in a list.
@@ -127,7 +128,7 @@ fun TrackRow(
         }
         Text(
             text = DurationFormat.clock(track.durationMs),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.numeric(),
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.End,
             modifier = Modifier.width(Dimens.durationColumn),
