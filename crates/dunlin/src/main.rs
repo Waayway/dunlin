@@ -229,6 +229,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
     let _ =
         engine_player.set_loudness_leveling(settings.loudness_leveling, settings.loudness_target);
     let _ = engine_player.set_crossfade(settings.crossfade_secs);
+    engine_player.set_buffer_ahead(settings.buffer_ahead);
 
     let images: Arc<dyn app_core::ImageLoader> = match app_images::real_loader_with_limit(
         "com",

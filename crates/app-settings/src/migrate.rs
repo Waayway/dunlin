@@ -81,7 +81,7 @@ use crate::settings::Settings;
 ///   file ever asked for — it is the fix for the very complaint that prompted this
 ///   version ("it gets quieter when i push eq up"). Hence no `upgrade_13_to_14`, only
 ///   the version bump.
-/// - **15** — today: `output_equalizers` exists — a per-output equalizer profile,
+/// - **15** — `output_equalizers` exists — a per-output equalizer profile,
 ///   keyed by [`app_core::OutputKey`] ([`app_core::OutputEq`]), so the car and the
 ///   headphones no longer have to share one curve. Additive and empty by default: an
 ///   older file (which has never named an output at all) gets the empty map from
@@ -89,7 +89,16 @@ use crate::settings::Settings;
 ///   there is nothing to migrate `equalizer` *into* a per-output slot, since no earlier
 ///   version distinguished one output from another. Hence no `upgrade_14_to_15`, only
 ///   the version bump.
-pub const CURRENT_VERSION: u32 = 15;
+/// - **16** — today: `buffer_ahead` exists ([`app_core::BufferAhead`], D17/phase 22a).
+///   Unlike every additive field above, an older file does **not** land on the
+///   behaviour it already had: `#[serde(default)]` gives it [`app_core::BufferAhead`]'s
+///   own `Default`, which is `Long`, same as a fresh install. This is the one
+///   deliberate exception to "an upgrade must not change how an existing install
+///   behaves behind the user's back" — see D17: the owner asked for this change
+///   himself, for exactly the installs it affects, so there is no `upgrade_15_to_16`
+///   either, but for the opposite reason: not because there is nothing to carry over,
+///   but because carrying over the old behaviour is not what was asked for.
+pub const CURRENT_VERSION: u32 = 16;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -935,6 +944,29 @@ mod tests {
         assert_eq!(settings.equalizer.preamp_db, -2.0);
         assert!(settings.equalizer.auto_headroom);
         assert_eq!(settings.equalizer.points().points[0].gain_db, 4.0);
+    }
+
+    /// v16 added `buffer_ahead`. Unlike every other field in this ladder, an older file
+    /// does not land on the behaviour it already had — it lands on `Long`, same as a
+    /// fresh install, because the owner asked for the change to reach his own existing
+    /// installs too (D17), not only new ones.
+    #[test]
+    fn a_file_from_before_buffer_ahead_existed_gets_long_not_standard() {
+        for text in [
+            r#"{"version": 15, "output_device": "Topping E30"}"#,
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert_eq!(settings.buffer_ahead, app_core::BufferAhead::Long, "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v16_file_keeps_the_buffer_ahead_it_stored() {
+        let settings = parse(r#"{"version": 16, "buffer_ahead": "standard"}"#).unwrap();
+        assert_eq!(settings.buffer_ahead, app_core::BufferAhead::Standard);
     }
 
     #[test]

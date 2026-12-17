@@ -179,6 +179,7 @@ impl Core {
         let _ = player.set_replay_gain(current.replay_gain, current.effective_pre_amp_db());
         let _ = player.set_loudness_leveling(current.loudness_leveling, current.loudness_target);
         let _ = player.set_crossfade(current.crossfade_secs);
+        player.set_buffer_ahead(current.buffer_ahead);
 
         let filter = Arc::new(FilterState::new(current.catalog_filter()));
         let services = Services {
