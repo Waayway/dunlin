@@ -65,6 +65,7 @@ class PlaybackService : MediaLibraryService() {
     private var wakeLocks: PlaybackWakeLocks? = null
     private var renewal: Job? = null
     private var outputs: ActiveOutputs? = null
+    private var buttonPreferences: MediaButtonPreferencesPublisher? = null
     private lateinit var log: CarLog
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -124,6 +125,7 @@ class PlaybackService : MediaLibraryService() {
             onRestorePaused = { stored -> dunlinPlayer.restore(stored) },
             onNothingToResume = { reason -> ResumeNotification.showNothingToResume(this, reason, log) },
             onAndroidAutoConnected = { connected -> androidAutoConnected = connected },
+            favorites = container.favorites,
             log = log,
         )
 
@@ -152,6 +154,16 @@ class PlaybackService : MediaLibraryService() {
         // foreground", which is the window `startForegroundService` gives us five seconds
         // to close.
         addSession(built)
+
+        // Shuffle, repeat and the heart: one publisher reacting to the same two sources
+        // the phone UI reads (`Backend.playerState`, `AppContainer.favorites`), so the car
+        // shows the real transport state and not a copy that can fall behind it.
+        buttonPreferences = MediaButtonPreferencesPublisher(
+            backend = container.backend,
+            favorites = container.favorites,
+            scope = scope,
+            onButtonsChanged = { buttons -> built.setMediaButtonPreferences(buttons) },
+        ).also { it.start() }
 
         // The session starts out showing the stored queue, paused. Reading the store is a
         // file read on the IO dispatcher; the player shows IDLE for those few milliseconds.
@@ -322,6 +334,8 @@ class PlaybackService : MediaLibraryService() {
         unregisterReceiver(noisyReceiver)
         outputs?.stop()
         outputs = null
+        buttonPreferences?.stop()
+        buttonPreferences = null
         environment?.abandonAudioFocus()
         session?.release()
         session = null

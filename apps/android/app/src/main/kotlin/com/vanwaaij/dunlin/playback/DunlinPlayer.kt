@@ -11,6 +11,7 @@ import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
 import com.vanwaaij.dunlin.resume.ResumeSession
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +53,10 @@ class DunlinPlayer(
     private var snapshot: PlayerState = PlayerState()
     private var restored: ResumeSession? = null
     private var collection: Job? = null
+
+    /** What the session's custom commands act on — the heart, for now. Null with nothing
+     * loaded, including while only a restored, paused session is shown. */
+    val currentTrack: Track? get() = snapshot.current
 
     /** Starts reflecting the backend. Must be called on the player's looper. */
     fun start() {

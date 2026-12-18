@@ -1,11 +1,14 @@
 package com.vanwaaij.dunlin.playback
 
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -13,6 +16,7 @@ import com.vanwaaij.dunlin.car.CarLog
 import com.vanwaaij.dunlin.resume.ResumeController
 import com.vanwaaij.dunlin.resume.ResumeDecision
 import com.vanwaaij.dunlin.resume.ResumeSession
+import com.vanwaaij.dunlin.ui.favorites.FavoriteHearts
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -39,6 +43,9 @@ class DunlinSessionCallback(
     /** Takes the policy's reason, so the notification says *why* rather than just "no". */
     private val onNothingToResume: (String) -> Unit,
     private val onAndroidAutoConnected: (Boolean) -> Unit,
+    /** The same holder every phone screen's heart reads — the heart button toggles the
+     * one favourite state the app has, not a second copy of it. */
+    private val favorites: FavoriteHearts,
     private val log: CarLog = CarLog.None,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
@@ -52,12 +59,38 @@ class DunlinSessionCallback(
         } else {
             log.log("session: ${controller.packageName} connected")
         }
+        val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+            .add(SessionCommand(FavoriteCommand.ACTION, Bundle.EMPTY))
+            .build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(
-                MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS,
-            )
+            .setAvailableSessionCommands(sessionCommands)
             .setAvailablePlayerCommands(PlayerCommands.ALL)
             .build()
+    }
+
+    /**
+     * The heart. [DunlinPlayer.currentTrack] and not a stored id: the same source the
+     * button's own icon is drawn from ([MediaButtonPreferencesPublisher]), so a command
+     * sent for the track the controller is looking at never lands on a different one. Does
+     * nothing visible and logs on an unrecognised command or nothing to act on, rather than
+     * showing the controller an error for a button it should not have been able to press.
+     */
+    override fun onCustomCommand(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        customCommand: SessionCommand,
+        args: Bundle,
+    ): ListenableFuture<SessionResult> {
+        if (customCommand.customAction != FavoriteCommand.ACTION) {
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+        }
+        val track = (session.player as? DunlinPlayer)?.currentTrack
+        if (track == null) {
+            log.log("session: favorite toggle requested with nothing playing, ignored")
+        } else {
+            favorites.toggle(track)
+        }
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
     override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
