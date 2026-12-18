@@ -4,6 +4,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
 import com.vanwaaij.dunlin.domain.EqPoint
@@ -13,6 +14,7 @@ import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
+import com.vanwaaij.dunlin.domain.NetworkStats
 import com.vanwaaij.dunlin.domain.OutputInfo
 import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -187,4 +189,23 @@ interface Backend {
      * with what the backend is actually doing.
      */
     fun allowAiTracks(): Boolean
+
+    /**
+     * D17/phase 22a: fetch the current and next track ahead of time into a temporary
+     * spool file, so a weak connection does not interrupt playback. Takes effect from the
+     * next track resolved on.
+     */
+    suspend fun setBufferAhead(ahead: BufferAhead): BackendResult<Unit>
+
+    /** The backend's own answer, so the Settings row cannot disagree with it. */
+    fun bufferAhead(): BufferAhead
+
+    // ---- diagnostics ----
+
+    /**
+     * How much the network side has had to wait since the player started, for Settings
+     * > Developer > Diagnostics — the counterpart to the audio sink's own underrun count
+     * (D17/phase 22a). All zero on the fake backend.
+     */
+    fun networkStats(): NetworkStats
 }

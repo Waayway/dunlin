@@ -1,8 +1,8 @@
 use std::sync::mpsc::Receiver;
 
 use crate::{
-    BoxFuture, CoreError, OutputInfo, PlayContext, PlaybackSpeed, Quality, RepeatMode, ShuffleMode,
-    StreamInfo, Track, TrackDuration,
+    BoxFuture, CoreError, NetworkStats, OutputInfo, PlayContext, PlaybackSpeed, Quality,
+    RepeatMode, ShuffleMode, StreamInfo, Track, TrackDuration,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -224,6 +224,14 @@ pub trait Player: Send + Sync {
     /// like `state`/`subscribe`: it only updates `PlayerState.current_output` and
     /// re-sends the equalizer that output resolves to, same as the engine event does.
     fn set_output_hint(&self, output: Option<OutputInfo>);
+
+    /// How much the network side has had to wait since this player started — the
+    /// counterpart to a host's own audio-sink underrun count (D17/phase 22a), for a
+    /// diagnostics screen. Defaulted to all zero: a fake player has no network source to
+    /// report on, and only `playback::EnginePlayer` overrides it.
+    fn network_stats(&self) -> NetworkStats {
+        NetworkStats::default()
+    }
 }
 
 #[cfg(test)]

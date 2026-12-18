@@ -6,6 +6,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
 import com.vanwaaij.dunlin.domain.EqPoint
@@ -16,6 +17,7 @@ import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
+import com.vanwaaij.dunlin.domain.NetworkStats
 import com.vanwaaij.dunlin.domain.OutputInfo
 import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -320,6 +322,24 @@ class RustBackend(
     override fun allowAiTracks(): Boolean {
         val core = ready ?: return false
         return RustCalls.readOr(false) { core.allowAiTracks() }
+    }
+
+    override suspend fun setBufferAhead(ahead: BufferAhead): BackendResult<Unit> =
+        onCore { it.setBufferAhead(EnumMapping.bufferAhead(ahead)) }
+
+    override fun bufferAhead(): BufferAhead {
+        val core = ready ?: return BufferAhead.Long
+        return RustCalls.readOr(BufferAhead.Long) { EnumMapping.bufferAhead(core.bufferAhead()) }
+    }
+
+    // ---- diagnostics ----
+
+    override fun networkStats(): NetworkStats {
+        val core = ready ?: return NetworkStats(0, 0)
+        return RustCalls.readOr(NetworkStats(0, 0)) {
+            val stats = core.networkStats()
+            NetworkStats(stalls = stats.stalls.toLong(), waitedMs = stats.waitedMs.toLong())
+        }
     }
 
     // ---- internals ----

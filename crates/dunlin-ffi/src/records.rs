@@ -3,8 +3,8 @@
 
 use dunlin_core::dto::{
     Album, AlbumDetail, Artist, ArtistDetail, EqPoint, EqualizerSettings, HistoryEntry, HomeFeed,
-    LibraryPage, Lyrics, LyricsLine, OutputInfo, OutputProfile, PlayerSnapshot, Playlist,
-    PlaylistDetail, QueueItem, SearchResults, Shelf, Track,
+    LibraryPage, Lyrics, LyricsLine, NetworkStats, OutputInfo, OutputProfile, PlayerSnapshot,
+    Playlist, PlaylistDetail, QueueItem, SearchResults, Shelf, Track,
 };
 
 #[uniffi::remote(Record)]
@@ -181,4 +181,10 @@ pub struct PlayerSnapshot {
     pub context_queue: Vec<QueueItem>,
     pub context_label: String,
     pub error: Option<String>,
+}
+
+#[uniffi::remote(Record)]
+pub struct NetworkStats {
+    pub stalls: u64,
+    pub waited_ms: u64,
 }

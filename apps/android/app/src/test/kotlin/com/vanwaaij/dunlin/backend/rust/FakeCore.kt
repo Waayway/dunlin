@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.backend.rust
 
 import uniffi.dunlin_ffi.AlbumDetail
 import uniffi.dunlin_ffi.ArtistDetail
+import uniffi.dunlin_ffi.BufferAhead
 import uniffi.dunlin_ffi.CoreInfo
 import uniffi.dunlin_ffi.DunlinCoreInterface
 import uniffi.dunlin_ffi.DunlinException
@@ -13,6 +14,7 @@ import uniffi.dunlin_ffi.HomeFeed
 import uniffi.dunlin_ffi.LibraryPage
 import uniffi.dunlin_ffi.LoginStatus
 import uniffi.dunlin_ffi.Lyrics
+import uniffi.dunlin_ffi.NetworkStats
 import uniffi.dunlin_ffi.NoHandle
 import uniffi.dunlin_ffi.OutputInfo
 import uniffi.dunlin_ffi.OutputProfile
@@ -135,6 +137,10 @@ internal open class FakeCore(
 
     override suspend fun setAllowAiTracks(allow: Boolean) = answer("setAllowAiTracks:$allow", Unit)
 
+    override fun bufferAhead(): BufferAhead = BufferAhead.LONG
+
+    override suspend fun setBufferAhead(ahead: BufferAhead) = answer("setBufferAhead:$ahead", Unit)
+
     /**
      * Null and all-zero, which is what a *fake* core answers on the Rust side too
      * (`DunlinCore::fake` has no `CoreInfo` and no sink). The adapter must therefore be
@@ -150,6 +156,8 @@ internal open class FakeCore(
         errors = 0uL,
         lastError = null,
     )
+
+    override fun networkStats(): NetworkStats = NetworkStats(stalls = 0uL, waitedMs = 0uL)
 
     // ---- equalizer, and a profile per output ----
     //

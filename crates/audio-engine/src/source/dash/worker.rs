@@ -1,11 +1,14 @@
 use super::shared::State;
+use crate::source::retry::RetryPolicy;
 use reqwest::blocking::Client;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Fetches `urls` (the init segment first, then the media segments in play
 /// order) and hands each complete segment to the reader, never running more
-/// than `window` segments ahead of it.
+/// than `window` segments ahead of it. A segment whose request fails is
+/// retried with `retry`'s backoff, refetching the same segment, before the
+/// stream fails.
 ///
 /// Same shape as `HttpSource`'s read-ahead thread — a condvar, a bounded
 /// buffer, a `closed` flag checked on every wake — but a whole object per
@@ -16,7 +19,7 @@ pub(super) fn run(
     client: Client,
     urls: Vec<String>,
     window: usize,
-    retries: u32,
+    retry: RetryPolicy,
 ) {
     for url in urls {
         {
@@ -36,7 +39,7 @@ pub(super) fn run(
             }
         }
 
-        match fetch_segment(&client, &url, retries) {
+        match fetch_segment_with_retry(&state, &client, &url, retry) {
             Ok(bytes) => {
                 let mut shared = state.lock();
                 if shared.closed {
@@ -47,6 +50,9 @@ pub(super) fn run(
             }
             Err(message) => {
                 let mut shared = state.lock();
+                if shared.closed {
+                    return;
+                }
                 shared.error = Some(format!("dash segment {url}: {message}"));
                 state.cv.notify_all();
                 return;
@@ -59,22 +65,49 @@ pub(super) fn run(
     state.cv.notify_all();
 }
 
-/// One GET for a whole segment, retried `retries` times on a transport error
-/// or a server error (a CDN hiccup mid-track should cost a retry, not the
-/// track). A 404 is retried too: TIDAL's CDN has been seen to answer a freshly
-/// minted segment URL that way, and one extra attempt is cheap next to a
-/// failed track.
-fn fetch_segment(client: &Client, url: &str, retries: u32) -> Result<Vec<u8>, String> {
-    let mut last_err = String::new();
-    for _attempt in 0..=retries {
-        match client.get(url).send() {
-            Ok(response) if response.status().is_success() => match response.bytes() {
-                Ok(bytes) => return Ok(bytes.to_vec()),
-                Err(e) => last_err = e.to_string(),
-            },
-            Ok(response) => last_err = format!("unexpected status {}", response.status()),
-            Err(e) => last_err = e.to_string(),
+/// One GET for a whole segment, retried with `retry`'s backoff on a transport error, a
+/// server error or a 404 (a CDN hiccup mid-track, or TIDAL's CDN answering a freshly
+/// minted segment URL that way — seen in production) — always the same URL, so a
+/// recovered fetch is the very segment that failed, never a different one.
+fn fetch_segment_with_retry(
+    state: &Arc<State>,
+    client: &Client,
+    url: &str,
+    retry: RetryPolicy,
+) -> Result<Vec<u8>, String> {
+    let mut attempts = retry.attempts();
+    loop {
+        let error = match fetch_segment(client, url) {
+            Ok(bytes) => return Ok(bytes),
+            Err(message) => message,
+        };
+        let Some(delay) = attempts.next() else {
+            return Err(error);
+        };
+        if interruptible_sleep(state, delay) {
+            return Err("the source was dropped while retrying".to_string());
         }
     }
-    Err(last_err)
+}
+
+fn fetch_segment(client: &Client, url: &str) -> Result<Vec<u8>, String> {
+    match client.get(url).send() {
+        Ok(response) if response.status().is_success() => response
+            .bytes()
+            .map(|b| b.to_vec())
+            .map_err(|e| e.to_string()),
+        Ok(response) => Err(format!("unexpected status {}", response.status())),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Sleeps up to `delay`, waking early if the source is dropped in the meantime —
+/// returns whether it was. See `http::worker`'s function of the same name and purpose.
+fn interruptible_sleep(state: &Arc<State>, delay: Duration) -> bool {
+    let shared = state.lock();
+    let (shared, _) = state
+        .cv
+        .wait_timeout_while(shared, delay, |s| !s.closed)
+        .unwrap_or_else(|e| e.into_inner());
+    shared.closed
 }

@@ -56,6 +56,9 @@ object AudioSinkReport {
         lastError = message.take(MAX_ERROR_CHARS)
     }
 
+    /** The underrun count alone, for the combined network/audio buffering line. */
+    fun underrunCount(): Long = underruns.get()
+
     /**
      * One line for the diagnostics block. Deliberately short: it is read in a chat
      * message from a phone nobody here can attach a debugger to.

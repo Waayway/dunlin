@@ -4,6 +4,7 @@ import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeSettings
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
@@ -20,6 +21,12 @@ data class Settings(
      */
     val allowAiTracks: Boolean = false,
     val quality: Quality = Quality.Lossless,
+    /**
+     * D17/phase 22a. `Long` out of the box, same as the shared core's own default: fetches
+     * the current and next track ahead of time so a weak connection does not interrupt
+     * playback, at the cost of mobile data for a next track that may be skipped.
+     */
+    val bufferAhead: BufferAhead = BufferAhead.Long,
     val theme: ThemeChoice = ThemeChoice.System,
     /**
      * Frame-stats measuring and its small overlay. Default OFF, and the switch only

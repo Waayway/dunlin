@@ -2,6 +2,7 @@ use super::config::DashSourceConfig;
 use super::stream::DashStream;
 use super::{AudioSource, DashSource};
 use crate::error::AudioError;
+use crate::source::stall::StallCounters;
 use crate::source::{TimeSeekRestart, TimeSeekSource};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,11 +17,20 @@ use std::time::Duration;
 pub(super) struct DashSeeker {
     stream: DashStream,
     config: DashSourceConfig,
+    stall: Option<Arc<StallCounters>>,
 }
 
 impl DashSeeker {
-    pub(super) fn new(stream: DashStream, config: DashSourceConfig) -> Self {
-        Self { stream, config }
+    pub(super) fn new(
+        stream: DashStream,
+        config: DashSourceConfig,
+        stall: Option<Arc<StallCounters>>,
+    ) -> Self {
+        Self {
+            stream,
+            config,
+            stall,
+        }
     }
 
     pub(super) fn stream(&self) -> &DashStream {
@@ -30,6 +40,10 @@ impl DashSeeker {
     pub(super) fn config(&self) -> DashSourceConfig {
         self.config
     }
+
+    pub(super) fn stall(&self) -> Option<Arc<StallCounters>> {
+        self.stall.clone()
+    }
 }
 
 impl TimeSeekSource for DashSeeker {
@@ -37,8 +51,8 @@ impl TimeSeekSource for DashSeeker {
         let (index, start) = self.stream.segment_at(target).ok_or_else(|| {
             AudioError::Seek("this dash stream has no segment timeline to seek with".to_string())
         })?;
-        let source =
-            DashSource::open_from(Arc::new(Self::new(self.stream.clone(), self.config)), index)?;
+        let seeker = Arc::new(Self::new(self.stream.clone(), self.config, self.stall()));
+        let source = DashSource::open_from(seeker, index)?;
         Ok(TimeSeekRestart {
             source: Box::new(source) as Box<dyn AudioSource>,
             start,

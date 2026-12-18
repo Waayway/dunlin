@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use dunlin_core::Core;
 use dunlin_core::dto::{
-    AlbumDetail, ArtistDetail, EqEditTarget, EqPoint, EqualizerSettings, HistoryEntry, HomeFeed,
-    LibraryPage, LoginStatus, Lyrics, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot,
-    PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
+    AlbumDetail, ArtistDetail, BufferAhead, EqEditTarget, EqPoint, EqualizerSettings, HistoryEntry,
+    HomeFeed, LibraryPage, LoginStatus, Lyrics, NetworkStats, OutputInfo, OutputProfile,
+    PlaySource, PlayerSnapshot, PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
@@ -286,6 +286,13 @@ impl DunlinCore {
             .await
     }
 
+    /// How much the network side has had to wait since the player started — the
+    /// counterpart to [`DunlinCore::audio_sink_stats`], for the other half of a
+    /// diagnostics screen's buffering line. All zero for a fake core.
+    pub fn network_stats(&self) -> NetworkStats {
+        self.core.network_stats()
+    }
+
     /// One step of the core's own clock, for a shell that does not hold a subscription
     /// (a `MediaSessionService` ticking its notification, say). A subscription drives
     /// this itself, so a shell that has one never needs to call it.
@@ -434,6 +441,19 @@ impl DunlinCore {
         let core = self.core.clone();
         self.runtime
             .run(async move { core.set_allow_ai_tracks(allow).await })
+            .await
+    }
+
+    /// D17/phase 22a. `Long` out of the box.
+    pub fn buffer_ahead(&self) -> BufferAhead {
+        self.core.buffer_ahead()
+    }
+
+    /// Takes effect from the next track resolved on.
+    pub async fn set_buffer_ahead(&self, ahead: BufferAhead) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.set_buffer_ahead(ahead).await })
             .await
     }
 }

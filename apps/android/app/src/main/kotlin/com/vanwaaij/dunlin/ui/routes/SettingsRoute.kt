@@ -48,6 +48,7 @@ fun SettingsRoute(
         onSignOut = login::signOut,
         onAllowAiChange = viewModel::setAllowAiTracks,
         onQualityChange = viewModel::setQuality,
+        onBufferAheadChange = viewModel::setBufferAhead,
         onThemeChange = viewModel::setTheme,
         onReduceMotionChange = viewModel::setReduceMotion,
         onOpenCarSettings = { navController.navigate(Routes.CAR_SETTINGS) },

@@ -173,4 +173,10 @@ fn a_fake_core_has_no_info_and_no_sink() {
     let core = DunlinCore::fake(9).expect("a fake core");
     assert!(core.info().is_none());
     assert_eq!(core.audio_sink_stats().opens, 0);
+    assert_eq!(
+        core.network_stats().stalls,
+        0,
+        "a fake player reads no network at all"
+    );
+    assert_eq!(core.network_stats().waited_ms, 0);
 }

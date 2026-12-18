@@ -157,6 +157,12 @@ impl Core {
                 }
             };
 
+        // A subdirectory of the platform's own cache dir (phase 22a): disposable, like
+        // the cover and loudness caches above, and wiped here of any `.spool` file a
+        // previous run never got to delete (a crash) before anything is played.
+        let spool_dir = parts.dirs.cache_dir.join("spool");
+        audio_engine::source::wipe_spool_dir(&spool_dir);
+
         // The saved settings are applied as the player is built rather than pushed in
         // afterwards, so the very first track resolves at the user's quality instead of at
         // the default and is levelled the way the user asked.
@@ -168,10 +174,12 @@ impl Core {
             current.quality,
             loudness,
             current.output_rate_policy,
+            spool_dir,
         ));
         let _ = player.set_replay_gain(current.replay_gain, current.effective_pre_amp_db());
         let _ = player.set_loudness_leveling(current.loudness_leveling, current.loudness_target);
         let _ = player.set_crossfade(current.crossfade_secs);
+        player.set_buffer_ahead(current.buffer_ahead);
 
         let filter = Arc::new(FilterState::new(current.catalog_filter()));
         let services = Services {

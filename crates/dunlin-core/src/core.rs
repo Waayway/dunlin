@@ -112,6 +112,13 @@ impl Core {
         PlayerSnapshot::build(&state, timer, remaining)
     }
 
+    /// How much the network side has had to wait since the player started, for a
+    /// diagnostics screen — the counterpart to a host's own audio-sink underrun count.
+    /// All zero for a fake player, which has no network source to report on.
+    pub fn network_stats(&self) -> crate::dto::NetworkStats {
+        self.services.player.network_stats().into()
+    }
+
     pub(crate) fn lock_sleep(&self) -> MutexGuard<'_, SleepTimerState> {
         match self.sleep.lock() {
             Ok(guard) => guard,

@@ -5,6 +5,7 @@
 //! factory closure, so this crate compiles for Android too; `dunlin` wires in TIDAL and
 //! `audio_cpal::CpalSink`.
 
+mod buffer_ahead_cell;
 mod crossfade_cell;
 #[cfg(test)]
 mod dash_fixture;

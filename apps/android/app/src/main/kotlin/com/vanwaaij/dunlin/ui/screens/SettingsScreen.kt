@@ -23,6 +23,7 @@ import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Diagnostics
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.domain.AiFilter
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.ui.theme.Dimens
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
@@ -37,6 +38,7 @@ fun SettingsScreen(
     settings: Settings,
     onAllowAiChange: (Boolean) -> Unit,
     onQualityChange: (Quality) -> Unit,
+    onBufferAheadChange: (BufferAhead) -> Unit,
     onThemeChange: (ThemeChoice) -> Unit,
     onOpenCarSettings: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -112,6 +114,23 @@ fun SettingsScreen(
             selected = settings.quality,
             label = { it.label },
             onSelect = onQualityChange,
+        )
+
+        HorizontalDivider()
+
+        Text("Read-ahead", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Fetch the current and next track ahead of time, so a weak connection " +
+                "does not interrupt playback. Uses mobile data for the next track even if " +
+                "you skip it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ChipRow(
+            options = BufferAhead.entries,
+            selected = settings.bufferAhead,
+            label = { it.label },
+            onSelect = onBufferAheadChange,
         )
 
         HorizontalDivider()

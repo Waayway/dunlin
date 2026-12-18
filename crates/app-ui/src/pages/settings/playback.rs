@@ -1,5 +1,5 @@
 use app_core::{
-    CrossfadeSecs, LoudnessTarget, OutputRatePolicy, PRE_AMP_MAX_DB, PRE_AMP_MIN_DB,
+    BufferAhead, CrossfadeSecs, LoudnessTarget, OutputRatePolicy, PRE_AMP_MAX_DB, PRE_AMP_MIN_DB,
     QualityPreference, ReplayGainMode,
 };
 use gpui::{AnyElement, Context, IntoElement, SharedString};
@@ -104,9 +104,44 @@ impl AppShell {
             self.loudness_leveling_row(theme, settings.loudness_leveling, cx),
             self.loudness_target_row(theme, &settings, cx),
             self.crossfade_row(theme, settings.crossfade_secs, cx),
+            self.buffer_ahead_row(theme, settings.buffer_ahead, cx),
             self.keep_awake_row(theme, settings.keep_awake, cx),
         ];
         section(theme, "Playback", rows)
+    }
+
+    /// The read-ahead setting (D17/phase 22a): `Standard` is today's in-memory
+    /// read-ahead, `Long` additionally spools the current and next track to disk ahead
+    /// of time so a weak connection does not interrupt playback.
+    fn buffer_ahead_row(
+        &mut self,
+        theme: &Theme,
+        buffer_ahead: BufferAhead,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut choices = Vec::new();
+        for ahead in BufferAhead::ALL {
+            choices.push(radio_row(
+                theme,
+                format!("buffer-ahead-{ahead:?}"),
+                ahead.label(),
+                buffer_ahead == ahead,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.buffer_ahead = ahead, cx);
+                }),
+            ));
+        }
+        setting_row(
+            theme,
+            "Read-ahead",
+            Some(
+                "Fetch the current and next track ahead of time, so a weak connection does \
+                 not interrupt playback. Uses mobile data for the next track even if you \
+                 skip it."
+                    .into(),
+            ),
+            radio_group(theme, choices),
+        )
     }
 
     /// The crossfade length: the same −/value/+ triple as the pre-amp, in whole seconds,

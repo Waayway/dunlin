@@ -136,6 +136,7 @@ class AppContainer private constructor(
         library = libraryLoad,
         notifications = notifications(),
         batteryExempt = batteryExempt(),
+        network = backend.networkStats(),
     )
 
     /** What the last `library()` call answered; the one fact Diagnostics cannot read. */
@@ -196,6 +197,15 @@ class AppContainer private constructor(
             settings.state.collect { current ->
                 backend.setAllowAiTracks(current.allowAiTracks)
                     .reportFailure(feedback, UserAction.SetAiFilter)
+            }
+        }
+        // Settings > Read-ahead (D17/phase 22a), the same one-writer reasoning as the AI
+        // filter above: the setting would otherwise say one thing while the backend did
+        // another.
+        scope.launch {
+            settings.state.collect { current ->
+                backend.setBufferAhead(current.bufferAhead)
+                    .reportFailure(feedback, UserAction.SetBufferAhead)
             }
         }
         // Settings > Developer > Pretend output, the fake's stand-in for an AudioManager

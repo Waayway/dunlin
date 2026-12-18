@@ -204,6 +204,11 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
     // The saved settings are applied as the player is built rather than pushed in
     // afterwards, so the very first track resolves at the user's quality and on the
     // user's device instead of briefly at the defaults.
+    let spool_dir = directories::ProjectDirs::from("com", "dunlin", "dunlin")
+        .map(|dirs| dirs.cache_dir().join("spool"))
+        .unwrap_or_else(|| std::env::temp_dir().join("dunlin").join("spool"));
+    audio_engine::source::wipe_spool_dir(&spool_dir);
+
     let engine_player = Arc::new(playback::EnginePlayer::with_output_rate_policy(
         |device_name: Option<&str>| {
             Box::new(CpalSink::with_device(device_name.map(str::to_string)))
@@ -215,6 +220,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         settings.quality,
         loudness_cache.clone(),
         settings.output_rate_policy,
+        spool_dir,
     ));
     if let Some(device) = settings.output_device.clone() {
         let _ = engine_player.set_output_device(Some(device));
@@ -223,6 +229,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
     let _ =
         engine_player.set_loudness_leveling(settings.loudness_leveling, settings.loudness_target);
     let _ = engine_player.set_crossfade(settings.crossfade_secs);
+    engine_player.set_buffer_ahead(settings.buffer_ahead);
 
     let images: Arc<dyn app_core::ImageLoader> = match app_images::real_loader_with_limit(
         "com",

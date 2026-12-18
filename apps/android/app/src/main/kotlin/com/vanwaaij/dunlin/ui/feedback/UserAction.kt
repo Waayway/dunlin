@@ -50,6 +50,9 @@ enum class UserAction(
     /** Settings > "Allow AI-generated tracks": a write that reaches the core. */
     SetAiFilter(phrase = "apply the AI-track setting"),
 
+    /** Settings > "Read-ahead" (D17/phase 22a): a write that reaches the core. */
+    SetBufferAhead(phrase = "apply the read-ahead setting"),
+
     /**
      * Settings > Equalizer: a curve, a preset, the pre-amp or the headroom switch. One
      * action for all of them — a drag sends many writes and a per-control sentence would

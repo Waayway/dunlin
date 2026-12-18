@@ -10,6 +10,7 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
 import com.vanwaaij.dunlin.domain.EqPoint
@@ -22,6 +23,7 @@ import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.LyricsLine
+import com.vanwaaij.dunlin.domain.NetworkStats
 import com.vanwaaij.dunlin.domain.OutputInfo
 import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -68,6 +70,9 @@ class FakeBackend(
     private val favorites = mutableMapOf<String, Boolean>()
 
     private var allowAi: Boolean = allowAiTracks
+
+    /** D17/phase 22a. Nothing here ever touches the network, so it has no effect. */
+    private var bufferAheadSetting: BufferAhead = BufferAhead.Long
 
     // ---- equalizer (phase 16) ----
     private var defaultEqualizer = EqualizerSettings(EqPreset.Flat, emptyList(), 0f, false)
@@ -344,6 +349,18 @@ class FakeBackend(
     }
 
     override fun allowAiTracks(): Boolean = allowAi
+
+    override suspend fun setBufferAhead(ahead: BufferAhead): BackendResult<Unit> = mutex.withLock {
+        bufferAheadSetting = ahead
+        BackendResult.Ok(Unit)
+    }
+
+    override fun bufferAhead(): BufferAhead = bufferAheadSetting
+
+    // ---- diagnostics ----
+
+    /** Nothing here ever touches the network, so there is nothing to have waited for. */
+    override fun networkStats(): NetworkStats = NetworkStats(stalls = 0, waitedMs = 0)
 
     // ---- session ----
     //

@@ -11,8 +11,8 @@
 use std::sync::{Arc, Mutex};
 
 use dunlin_core::dto::{
-    EqEditTarget, EqPreset, EqualizerSettings, LoginStatus, OutputInfo, OutputKind, PlaySource,
-    PlaybackStatus, PlayerSnapshot, RepeatMode, ShuffleMode, SleepTimer,
+    BufferAhead, EqEditTarget, EqPreset, EqualizerSettings, LoginStatus, OutputInfo, OutputKind,
+    PlaySource, PlaybackStatus, PlayerSnapshot, RepeatMode, ShuffleMode, SleepTimer,
 };
 use dunlin_ffi::{DunlinCore, DunlinError, PlayerListener, SecretStoreCallback};
 
@@ -182,6 +182,12 @@ async fn every_exported_login_and_settings_call_answers() {
         .await
         .expect("set_allow_ai_tracks");
     assert!(core.allow_ai_tracks());
+
+    assert_eq!(core.buffer_ahead(), BufferAhead::Long, "D17: on by default");
+    core.set_buffer_ahead(BufferAhead::Standard)
+        .await
+        .expect("set_buffer_ahead");
+    assert_eq!(core.buffer_ahead(), BufferAhead::Standard);
 }
 
 #[tokio::test]

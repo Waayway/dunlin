@@ -7,6 +7,7 @@ import com.vanwaaij.dunlin.backend.rust.CoreErrors
 import com.vanwaaij.dunlin.backend.rust.CoreStatus
 import com.vanwaaij.dunlin.backend.rust.RustDiagnostics
 import com.vanwaaij.dunlin.domain.LoginStatus
+import com.vanwaaij.dunlin.domain.NetworkStats
 import com.vanwaaij.dunlin.images.ImageCounters
 import com.vanwaaij.dunlin.notify.NotificationAccess
 import com.vanwaaij.dunlin.notify.NotificationPermission
@@ -37,6 +38,14 @@ data class Diagnostics(
     val account: String,
     val lastError: String?,
     val audioSink: String,
+    /**
+     * "Network: 3 stall(s), 11.2 s waited; Audio: 0 underrun(s)" — the two possible
+     * causes of the owner's "it stops for a brief second" report (D17/phase 22a), side
+     * by side so one drive answers which it was. `network` is the Rust engine's own
+     * counter since the player started; the underrun half is [AudioSinkReport]'s, which
+     * already existed for this screen.
+     */
+    val buffering: String = bufferingLine(NetworkStats(0, 0)),
     /** The cover loader's counters; see `images/ImageCounters`. */
     val covers: String = "no covers loaded yet",
     /** `running / foreground`, `running / background` or `not running`. */
@@ -62,6 +71,7 @@ data class Diagnostics(
         appendLine("library load:  $library")
         appendLine("login:         $loginState $account".trimEnd())
         appendLine("audio sink:    $audioSink")
+        appendLine("buffering:     $buffering")
         appendLine("covers:        $covers")
         appendLine("service:       $service")
         appendLine("controller:    $controller")
@@ -87,6 +97,7 @@ data class Diagnostics(
             library: String = "not loaded yet",
             notifications: NotificationAccess = NotificationAccess.NotAsked,
             batteryExempt: Boolean = false,
+            network: NetworkStats = NetworkStats(0, 0),
         ): Diagnostics = Diagnostics(
             requested = requested,
             active = active,
@@ -100,6 +111,7 @@ data class Diagnostics(
             account = login.account(),
             lastError = RustDiagnostics.lastError(),
             audioSink = AudioSinkReport.describe(),
+            buffering = bufferingLine(network),
             covers = ImageCounters.describe(),
             service = PlaybackReport.serviceLine(),
             controller = PlaybackReport.controller,
@@ -139,4 +151,15 @@ data class Diagnostics(
             else -> ""
         }
     }
+}
+
+/**
+ * "Network: 3 stall(s), 11.2 s waited; Audio: 0 underrun(s)" — see [Diagnostics.buffering].
+ * A top-level function (rather than inside the class) so it can be [Diagnostics.buffering]'s
+ * own default-parameter expression.
+ */
+private fun bufferingLine(network: NetworkStats): String {
+    val waitedSecs = network.waitedMs / 1_000.0
+    return "Network: ${network.stalls} stall(s), ${"%.1f".format(waitedSecs)} s waited; " +
+        "Audio: ${AudioSinkReport.underrunCount()} underrun(s)"
 }

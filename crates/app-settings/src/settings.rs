@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use app_core::{
-    BlockList, BlockedArtist, BlockedTrack, CatalogFilter, CrossfadeSecs, EqEditTarget,
-    EqualizerSettings, LoudnessTarget, MAX_OUTPUT_PROFILES, OutputEq, OutputInfo, OutputKey,
-    OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
+    BlockList, BlockedArtist, BlockedTrack, BufferAhead, CatalogFilter, CrossfadeSecs,
+    EqEditTarget, EqualizerSettings, LoudnessTarget, MAX_OUTPUT_PROFILES, OutputEq, OutputInfo,
+    OutputKey, OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
 };
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,12 @@ pub struct Settings {
     /// How long one track overlaps the next. `0` keeps every boundary gapless, which is
     /// what a fresh install does.
     pub crossfade_secs: CrossfadeSecs,
+    /// How far ahead of the speaker the current and next track are kept fetched
+    /// (D17/phase 22a). `Long` by default — unlike every other playback default above,
+    /// this one is meant to change an existing install's behaviour, not just a fresh
+    /// one's: it is the owner's own fix for stutters he already hears, not a feature an
+    /// unrelated user might be surprised by.
+    pub buffer_ahead: BufferAhead,
     /// The parametric equalizer: the chosen preset, the points drawn by hand, and the
     /// pre-amp. Flat out of the box, which the engine passes through bit for bit.
     ///
@@ -134,6 +140,7 @@ impl Default for Settings {
             loudness_leveling: false,
             loudness_target: LoudnessTarget::DEFAULT,
             crossfade_secs: CrossfadeSecs::OFF,
+            buffer_ahead: BufferAhead::default(),
             equalizer: EqualizerSettings::flat(),
             output_equalizers: BTreeMap::new(),
             volume: app_core::volume::DEFAULT_POSITION,
@@ -401,6 +408,11 @@ mod tests {
             !settings.loudness_leveling,
             "leveling is off out of the box: ReplayGain tags stay first choice"
         );
+        assert_eq!(
+            settings.buffer_ahead,
+            BufferAhead::Long,
+            "a fresh install spools the current and next track ahead of time (D17)"
+        );
         assert_eq!(settings.loudness_target, LoudnessTarget::DEFAULT);
         assert_eq!(settings.loudness_target.lufs(), -14.0);
         assert_eq!(
@@ -468,8 +480,8 @@ mod tests {
             "the settings file must not carry a playback speed:\n{text}"
         );
         assert_eq!(
-            CURRENT_VERSION, 15,
-            "the version output_equalizers (phase 16) left it on: one step, and a step is \
+            CURRENT_VERSION, 16,
+            "the version buffer_ahead (phase 22a) left it on: one step, and a step is \
              due again only when a field's meaning changes"
         );
     }
