@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.backend.rust
 
 import uniffi.dunlin_ffi.AlbumDetail
 import uniffi.dunlin_ffi.ArtistDetail
+import uniffi.dunlin_ffi.BufferAhead
 import uniffi.dunlin_ffi.CoreInfo
 import uniffi.dunlin_ffi.DunlinCoreInterface
 import uniffi.dunlin_ffi.DunlinException
@@ -135,6 +136,10 @@ internal open class FakeCore(
     override fun allowAiTracks(): Boolean = false
 
     override suspend fun setAllowAiTracks(allow: Boolean) = answer("setAllowAiTracks:$allow", Unit)
+
+    override fun bufferAhead(): BufferAhead = BufferAhead.LONG
+
+    override suspend fun setBufferAhead(ahead: BufferAhead) = answer("setBufferAhead:$ahead", Unit)
 
     /**
      * Null and all-zero, which is what a *fake* core answers on the Rust side too
