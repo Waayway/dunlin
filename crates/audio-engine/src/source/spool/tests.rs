@@ -1,7 +1,7 @@
 use super::*;
 use crate::source::MemorySource;
 use std::io::Cursor;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// A byte source, seekable like `HttpSource`, that counts how many times `seek` was
 /// called (what proves a spooled seek inside the fetched span never touches the
@@ -116,7 +116,7 @@ fn bytes_round_trip_through_the_spool_file() {
     let bytes = pattern_bytes(200_000);
     let inner = Box::new(MemorySource::new(bytes.clone()));
 
-    let mut source = spool_if_configured(inner, &config(&dir), "track-a");
+    let mut source = spool_if_configured(inner, &config(&dir), "track-a", None);
     let mut out = Vec::new();
     source.read_to_end(&mut out).expect("read all");
 
@@ -143,7 +143,7 @@ fn the_first_bytes_are_readable_before_the_whole_track_has_arrived() {
     });
 
     let started = Instant::now();
-    let mut source = spool_if_configured(inner, &config(&dir), "track-b");
+    let mut source = spool_if_configured(inner, &config(&dir), "track-b", None);
     let mut head = [0u8; 64];
     source.read_exact(&mut head).expect("read the first chunk");
     assert_eq!(&head, &bytes[..64]);
@@ -159,7 +159,7 @@ fn seeking_inside_the_fetched_part_never_touches_the_wrapped_source_again() {
     let bytes = pattern_bytes(50_000);
     let (inner, seeks) = CountingSource::new(bytes.clone());
 
-    let mut source = spool_if_configured(Box::new(inner), &config(&dir), "track-c");
+    let mut source = spool_if_configured(Box::new(inner), &config(&dir), "track-c", None);
     let mut out = Vec::new();
     source
         .read_to_end(&mut out)
@@ -186,7 +186,7 @@ fn seeking_beyond_the_fetched_part_resumes_the_wrapped_source_there() {
     // in one `read` before the test ever gets to seek, making "beyond" unreachable.
     let (inner, seeks) = CountingSource::throttled(bytes.clone(), Duration::from_millis(2));
 
-    let mut source = spool_if_configured(Box::new(inner), &config(&dir), "track-d");
+    let mut source = spool_if_configured(Box::new(inner), &config(&dir), "track-d", None);
     let mut head = vec![0u8; 100];
     source
         .read_exact(&mut head)
@@ -217,7 +217,7 @@ fn the_spool_file_disappears_when_the_source_is_dropped() {
     let bytes = pattern_bytes(10_000);
     let inner = Box::new(MemorySource::new(bytes));
 
-    let mut source = spool_if_configured(inner, &config(&dir), "track-e");
+    let mut source = spool_if_configured(inner, &config(&dir), "track-e", None);
     let mut head = [0u8; 16];
     source.read_exact(&mut head).expect("read a little");
 
@@ -246,7 +246,7 @@ fn standard_buffer_ahead_returns_the_inner_source_unchanged_and_spools_nothing()
         dir: dir.clone(),
         ahead: BufferAhead::Standard,
     };
-    let _source = spool_if_configured(inner, &config, "track-f");
+    let _source = spool_if_configured(inner, &config, "track-f", None);
 
     assert!(
         !dir.exists() || std::fs::read_dir(&dir).unwrap().next().is_none(),
@@ -272,8 +272,114 @@ fn the_spool_directory_is_wiped_of_leftovers_but_a_fresh_one_still_spools() {
 
     let bytes = pattern_bytes(5_000);
     let inner = Box::new(MemorySource::new(bytes.clone()));
-    let mut source = spool_if_configured(inner, &config(&dir), "track-g");
+    let mut source = spool_if_configured(inner, &config(&dir), "track-g", None);
     let mut out = Vec::new();
     source.read_to_end(&mut out).expect("read all");
     assert_eq!(out, bytes);
+}
+
+/// A completed download, kept: the promotion callback fires with the file's path and
+/// the file is not removed — the mechanism phase 22b's local cache is built on.
+#[test]
+fn a_fully_downloaded_file_is_handed_to_on_promote_instead_of_being_deleted_when_kept() {
+    let dir = fixture_dir("promote-complete");
+    let bytes = pattern_bytes(2_000);
+    let inner = Box::new(MemorySource::new(bytes.clone()));
+    let should_keep = Arc::new(AtomicBool::new(true));
+    let promoted_path = Arc::new(std::sync::Mutex::new(None));
+    let promoted_path_clone = Arc::clone(&promoted_path);
+
+    let mut source = spool_if_configured(
+        inner,
+        &config(&dir),
+        "track-h",
+        Some(Promotion {
+            should_keep: Arc::clone(&should_keep),
+            on_promote: Box::new(move |path| {
+                *promoted_path_clone.lock().unwrap() = Some(path);
+            }),
+        }),
+    );
+    let mut out = Vec::new();
+    source.read_to_end(&mut out).expect("read the whole track");
+    assert_eq!(out, bytes);
+
+    drop(source);
+
+    let promoted = promoted_path.lock().unwrap().clone();
+    assert!(promoted.is_some(), "on_promote must have been called");
+    assert!(
+        promoted.unwrap().exists(),
+        "the file must still exist at the path on_promote was given"
+    );
+}
+
+/// `should_keep` only matters if the download actually finished: a track abandoned
+/// partway through (skipped before the end) is never handed to `on_promote`, and its
+/// partial file is removed exactly like an unmarked spool file always was.
+#[test]
+fn an_incomplete_download_is_deleted_even_when_should_keep_is_true() {
+    let dir = fixture_dir("promote-incomplete");
+    let bytes = pattern_bytes(50_000);
+    let (inner, _seeks) = CountingSource::throttled(bytes, Duration::from_millis(5));
+    let should_keep = Arc::new(AtomicBool::new(true));
+    let on_promote_called = Arc::new(AtomicUsize::new(0));
+    let on_promote_called_clone = Arc::clone(&on_promote_called);
+
+    let mut source = spool_if_configured(
+        Box::new(inner),
+        &config(&dir),
+        "track-i",
+        Some(Promotion {
+            should_keep,
+            on_promote: Box::new(move |_path| {
+                on_promote_called_clone.fetch_add(1, Ordering::SeqCst);
+            }),
+        }),
+    );
+    let mut head = [0u8; 16];
+    source
+        .read_exact(&mut head)
+        .expect("read a little, well short of the end");
+
+    drop(source);
+
+    assert_eq!(
+        on_promote_called.load(Ordering::SeqCst),
+        0,
+        "a partial download must never be promoted"
+    );
+    let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+    assert!(entries.is_empty(), "the partial file must be removed");
+}
+
+/// `should_keep` stays `false` by default (no caller asked for it): the file is removed
+/// exactly as it always was, and the promotion callback is never invoked.
+#[test]
+fn a_complete_download_is_still_deleted_when_should_keep_is_false() {
+    let dir = fixture_dir("promote-not-requested");
+    let bytes = pattern_bytes(2_000);
+    let inner = Box::new(MemorySource::new(bytes.clone()));
+    let on_promote_called = Arc::new(AtomicUsize::new(0));
+    let on_promote_called_clone = Arc::clone(&on_promote_called);
+
+    let mut source = spool_if_configured(
+        inner,
+        &config(&dir),
+        "track-j",
+        Some(Promotion {
+            should_keep: Arc::new(AtomicBool::new(false)),
+            on_promote: Box::new(move |_path| {
+                on_promote_called_clone.fetch_add(1, Ordering::SeqCst);
+            }),
+        }),
+    );
+    let mut out = Vec::new();
+    source.read_to_end(&mut out).expect("read the whole track");
+
+    drop(source);
+
+    assert_eq!(on_promote_called.load(Ordering::SeqCst), 0);
+    let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+    assert!(entries.is_empty());
 }

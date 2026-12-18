@@ -14,6 +14,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -30,11 +31,29 @@ pub struct SpoolConfig {
     pub ahead: BufferAhead,
 }
 
+/// What lets a caller keep a spool file instead of it being deleted when the
+/// `SpoolSource` wrapping it is dropped (phase 22b's local cache, built on top of this
+/// phase 22a mechanism): `should_keep` is read only at drop time, so a caller can flip
+/// it from `false` to `true` any time before then (e.g. once playback has credited
+/// enough of the track) without this module needing to know why. `on_promote` runs
+/// synchronously inside `drop` with the file's path, but only when the download reached
+/// a real, error-free end-of-stream — this module's only way to tell a complete
+/// download apart from a partial one, which is also why a seek-cancelled or
+/// never-finished fetch is never offered to it. Deliberately not `audio_engine`-aware of
+/// what a cache even is: that stays `playback`'s job (see `source_factory`'s promotion
+/// wiring), so this crate still compiles and runs with nothing behind it.
+pub struct Promotion {
+    pub should_keep: Arc<AtomicBool>,
+    pub on_promote: Box<dyn FnOnce(PathBuf) + Send>,
+}
+
 /// Wraps `inner` in a [`SpoolSource`] writing to a hashed file under `config.dir`, keyed
 /// by `key` (the resolved stream URL — never the track's title), when `config.ahead` is
 /// [`BufferAhead::Long`] and there is room for it; otherwise returns `inner` unchanged,
 /// which is [`BufferAhead::Standard`]'s whole behaviour — byte-for-byte what the engine
-/// did before this setting existed.
+/// did before this setting existed. `promotion` is `None` for every caller that does not
+/// want to keep the file at all (every caller before phase 22b, and every one since
+/// unless the local cache is enabled).
 ///
 /// Never fails outright: a directory that cannot be created, a file that cannot be
 /// opened, or too little free space all fall back to `inner` with a log line saying
@@ -43,6 +62,7 @@ pub fn spool_if_configured(
     inner: Box<dyn AudioSource>,
     config: &SpoolConfig,
     key: &str,
+    promotion: Option<Promotion>,
 ) -> Box<dyn AudioSource> {
     let free = disk::free_space_bytes(&config.dir);
     if !should_spool(config.ahead, free) {
@@ -57,9 +77,9 @@ pub fn spool_if_configured(
     }
     let path = name::spool_path(&config.dir, key);
     match open_spool_files(&config.dir, &path) {
-        Ok((write_file, read_file)) => {
-            Box::new(SpoolSource::wrap(inner, path, write_file, read_file))
-        }
+        Ok((write_file, read_file)) => Box::new(SpoolSource::wrap(
+            inner, path, write_file, read_file, promotion,
+        )),
         Err(error) => {
             tracing::warn!(%error, "could not open a spool file; using the in-memory read-ahead instead");
             inner
@@ -106,10 +126,21 @@ pub struct SpoolSource {
     /// directly (bypassing the spool for the rest of that track): see
     /// `docs/audio-buffering.md`'s "what is not spooled" section.
     inner_time_seek: Option<Arc<dyn TimeSeekSource>>,
+    /// `Some` only when a caller might want this file kept rather than deleted — see
+    /// [`Promotion`]. Read and taken at drop time, never before; behind a `Mutex` only
+    /// because a boxed `FnOnce` is never `Sync` on its own and [`AudioSource`] requires
+    /// it, not because this is ever locked from two threads at once.
+    promotion: std::sync::Mutex<Option<Promotion>>,
 }
 
 impl SpoolSource {
-    fn wrap(inner: Box<dyn AudioSource>, path: PathBuf, write_file: File, read_file: File) -> Self {
+    fn wrap(
+        inner: Box<dyn AudioSource>,
+        path: PathBuf,
+        write_file: File,
+        read_file: File,
+        promotion: Option<Promotion>,
+    ) -> Self {
         let len = inner.byte_len();
         let seekable = inner.is_seekable();
         let inner_time_seek = inner.time_seek();
@@ -131,6 +162,7 @@ impl SpoolSource {
             read_pos: 0,
             join,
             inner_time_seek,
+            promotion: std::sync::Mutex::new(promotion),
         }
     }
 
@@ -253,6 +285,28 @@ impl Drop for SpoolSource {
         }
         if let Some(handle) = self.join.take() {
             let _ = handle.join();
+        }
+        // "Complete" here means the writer thread reached a real, error-free
+        // end-of-stream — true for a DASH source too, which never has a `len` to
+        // compare against (see `is_seekable`'s own doc comment), so this is the only
+        // signal this module has for "nothing of the track is missing". A seek still in
+        // flight, or a fetch the retry budget gave up on, leaves `eof` unset or `error`
+        // set, which is exactly when a partial file must never be offered for keeping.
+        let complete = {
+            let shared = self.state.lock();
+            shared.eof && shared.error.is_none()
+        };
+        let promotion = self
+            .promotion
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if complete
+            && let Some(promotion) = promotion
+            && promotion.should_keep.load(Ordering::Relaxed)
+        {
+            (promotion.on_promote)(self.path.clone());
+            return;
         }
         let _ = std::fs::remove_file(&self.path);
     }
