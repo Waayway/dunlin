@@ -37,6 +37,10 @@ impl Core {
 
     pub async fn logout(&self) -> Result<(), FacadeError> {
         self.services.session.logout().await?;
+        // Privacy/hygiene (D17/phase 22b): nothing cached is tied to an account on
+        // disk, but signing out is still the moment nothing kept for one user should
+        // outlive it on a shared machine.
+        let _ = self.services.player_settings.clear_audio_cache();
         Ok(())
     }
 

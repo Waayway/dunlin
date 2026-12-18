@@ -209,6 +209,18 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         .unwrap_or_else(|| std::env::temp_dir().join("dunlin").join("spool"));
     audio_engine::source::wipe_spool_dir(&spool_dir);
 
+    // The local track cache (D17/phase 22b) is durable, unlike the spool above: the
+    // XDG **data** dir (`~/.local/share/dunlin` on Linux), the same one
+    // `app_history::SqliteHistory::in_app_data_dir` uses, not the cache dir the OS may
+    // clear without asking.
+    let audio_cache_dir = directories::ProjectDirs::from("com", "dunlin", "dunlin")
+        .map(|dirs| dirs.data_dir().join("audio-cache"))
+        .unwrap_or_else(|| std::env::temp_dir().join("dunlin").join("audio-cache"));
+    let audio_cache = Arc::new(audio_cache::AudioCache::open(
+        audio_cache_dir,
+        settings.audio_cache.limit.bytes(),
+    ));
+
     let engine_player = Arc::new(playback::EnginePlayer::with_output_rate_policy(
         |device_name: Option<&str>| {
             Box::new(CpalSink::with_device(device_name.map(str::to_string)))
@@ -221,6 +233,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         loudness_cache.clone(),
         settings.output_rate_policy,
         spool_dir,
+        audio_cache,
     ));
     if let Some(device) = settings.output_device.clone() {
         let _ = engine_player.set_output_device(Some(device));
@@ -230,6 +243,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         engine_player.set_loudness_leveling(settings.loudness_leveling, settings.loudness_target);
     let _ = engine_player.set_crossfade(settings.crossfade_secs);
     engine_player.set_buffer_ahead(settings.buffer_ahead);
+    engine_player.set_audio_cache(settings.audio_cache);
 
     let images: Arc<dyn app_core::ImageLoader> = match app_images::real_loader_with_limit(
         "com",

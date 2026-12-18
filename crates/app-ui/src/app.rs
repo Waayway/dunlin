@@ -122,6 +122,9 @@ pub struct AppShell {
     /// The image cache's measured size, kept until something invalidates it (walking
     /// the cache directory on every repaint would be silly).
     pub(crate) cache_usage_bytes: Option<u64>,
+    /// The local track cache's measured size (D17/phase 22b), same reason as
+    /// `cache_usage_bytes`.
+    pub(crate) audio_cache_usage_bytes: Option<u64>,
     /// What each desktop integration is doing, kept up to date by `integration_watch`
     /// so the settings page never has to poll the integrations.
     pub(crate) integration_reports: Vec<IntegrationReport>,
@@ -260,6 +263,7 @@ impl AppShell {
             system_appearance,
             theme_override,
             cache_usage_bytes: None,
+            audio_cache_usage_bytes: None,
             integration_reports: reports,
             integration_notice: None,
             integration_busy: None,
@@ -485,8 +489,12 @@ impl AppShell {
                 })]
             }
             LoginAction::RetryLogin | LoginAction::CancelLogin | LoginAction::SignOut => {
+                let player_settings = self.services.player_settings.clone();
                 vec![Box::pin(async move {
                     let _ = session.logout().await;
+                    // Privacy/hygiene (D17/phase 22b): nothing cached should outlive
+                    // the account it was played under on a shared machine.
+                    let _ = player_settings.clear_audio_cache();
                 })]
             }
         };

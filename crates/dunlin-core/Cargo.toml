@@ -16,6 +16,7 @@ app-images = { path = "../app-images" }
 app-loudness = { path = "../app-loudness" }
 app-queue = { path = "../app-queue" }
 app-settings = { path = "../app-settings" }
+audio-cache = { path = "../audio-cache" }
 audio-engine = { path = "../audio-engine" }
 playback = { path = "../playback" }
 pollster = "0.4"

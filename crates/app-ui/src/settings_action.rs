@@ -58,6 +58,7 @@ impl AppShell {
         let player = self.services.player_settings.clone();
         player.set_quality_preference(settings.quality);
         player.set_buffer_ahead(settings.buffer_ahead);
+        player.set_audio_cache(settings.audio_cache);
         // The catalog reads this on every call (`FilteredCatalog`), so a block takes
         // effect on the next load with nothing else to invalidate.
         self.services.filter.set(settings.catalog_filter());
@@ -92,6 +93,7 @@ impl AppShell {
             ),
         );
         self.cache_usage_bytes = None;
+        self.audio_cache_usage_bytes = None;
         cx.refresh_windows();
     }
 
@@ -138,6 +140,28 @@ impl AppShell {
         // longer exist; dropping it makes them re-fetch rather than show nothing.
         self.cover_cache.clear();
         self.cache_usage_bytes = None;
+        cx.notify();
+    }
+
+    /// The Storage section's local-track-cache usage number (D17/phase 22b), measured
+    /// once per visit to the page for the same reason as `image_cache_usage`.
+    pub(crate) fn audio_cache_usage(&mut self) -> u64 {
+        match self.audio_cache_usage_bytes {
+            Some(bytes) => bytes,
+            None => {
+                let bytes = self.services.player_settings.audio_cache_usage_bytes();
+                self.audio_cache_usage_bytes = Some(bytes);
+                bytes
+            }
+        }
+    }
+
+    pub(crate) fn clear_audio_cache(&mut self, cx: &mut Context<Self>) {
+        self.settings_error = match self.services.player_settings.clear_audio_cache() {
+            Ok(()) => None,
+            Err(err) => Some(err.to_string()),
+        };
+        self.audio_cache_usage_bytes = None;
         cx.notify();
     }
 }

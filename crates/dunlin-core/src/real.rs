@@ -163,6 +163,15 @@ impl Core {
         let spool_dir = parts.dirs.cache_dir.join("spool");
         audio_engine::source::wipe_spool_dir(&spool_dir);
 
+        // The local track cache (D17/phase 22b) is durable, unlike the spool above: it
+        // lives under `files_dir` (Android's `noBackupFilesDir`, excluded from backups
+        // and never cleared by the OS without asking — see `RealDirs::files_dir`'s own
+        // doc comment), not `cache_dir`.
+        let audio_cache = Arc::new(audio_cache::AudioCache::open(
+            parts.dirs.files_dir.join("audio-cache"),
+            current.audio_cache.limit.bytes(),
+        ));
+
         // The saved settings are applied as the player is built rather than pushed in
         // afterwards, so the very first track resolves at the user's quality instead of at
         // the default and is levelled the way the user asked.
@@ -175,11 +184,13 @@ impl Core {
             loudness,
             current.output_rate_policy,
             spool_dir,
+            audio_cache,
         ));
         let _ = player.set_replay_gain(current.replay_gain, current.effective_pre_amp_db());
         let _ = player.set_loudness_leveling(current.loudness_leveling, current.loudness_target);
         let _ = player.set_crossfade(current.crossfade_secs);
         player.set_buffer_ahead(current.buffer_ahead);
+        player.set_audio_cache(current.audio_cache);
 
         let filter = Arc::new(FilterState::new(current.catalog_filter()));
         let services = Services {

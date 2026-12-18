@@ -615,6 +615,19 @@ impl PlayerSettings for EnginePlayer {
         // promoted track.
         self.audio_cache_enabled.set(settings.enabled);
         self.audio_cache.set_max_bytes(settings.limit.bytes());
+        // The desktop diagnostics line for the local track cache (D17/phase 22b) —
+        // logged whenever the setting is applied (at startup, and on every change from
+        // the settings page), the same checkpoint `docs/audio-buffering.md` already
+        // logs a stall at, rather than on a timer nothing else here runs.
+        tracing::info!(
+            enabled = settings.enabled,
+            limit_bytes = settings.limit.bytes(),
+            usage_bytes = self.audio_cache.usage_bytes(),
+            entries = self.audio_cache.entry_count(),
+            hits = self.audio_cache.hits(),
+            misses = self.audio_cache.misses(),
+            "local track cache"
+        );
     }
 
     fn audio_cache_usage_bytes(&self) -> u64 {

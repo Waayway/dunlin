@@ -1,3 +1,4 @@
+use app_core::AudioCacheLimit;
 use app_settings::IMAGE_CACHE_MB_CHOICES;
 use gpui::{Context, IntoElement};
 
@@ -6,7 +7,7 @@ use crate::settings_action::human_bytes;
 use crate::theme::Theme;
 
 use super::controls::{button, radio_group, radio_row};
-use super::{section, setting_row};
+use super::{section, setting_row, toggle_row};
 
 impl AppShell {
     pub(crate) fn settings_storage(
@@ -38,6 +39,21 @@ impl AppShell {
             ));
         }
 
+        let audio_cache = self.settings.current().audio_cache;
+        let audio_cache_usage = self.audio_cache_usage();
+        let mut audio_cache_sizes = Vec::new();
+        for choice in AudioCacheLimit::ALL {
+            audio_cache_sizes.push(radio_row(
+                theme,
+                format!("audio-cache-{choice:?}"),
+                choice.label(),
+                audio_cache.limit == choice,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.audio_cache.limit = choice, cx);
+                }),
+            ));
+        }
+
         let rows = vec![
             setting_row(
                 theme,
@@ -61,6 +77,51 @@ impl AppShell {
                     "Clear cache",
                     cx.listener(|shell, _event, _window, cx| {
                         shell.clear_image_cache(cx);
+                    }),
+                ),
+            ),
+            setting_row(
+                theme,
+                "Local track cache",
+                Some(
+                    "Keeps tracks you play on this device so they play without a \
+                     connection and without interruptions. Uses up to the chosen size."
+                        .into(),
+                ),
+                toggle_row(
+                    theme,
+                    "audio-cache-enabled",
+                    audio_cache.enabled,
+                    cx.listener(move |shell, _event, _window, cx| {
+                        shell.edit_settings(
+                            |settings| settings.audio_cache.enabled = !audio_cache.enabled,
+                            cx,
+                        );
+                    }),
+                ),
+            ),
+            setting_row(
+                theme,
+                "Local track cache size",
+                Some(
+                    format!(
+                        "Currently using {}. Lowering the limit frees the difference now.",
+                        human_bytes(audio_cache_usage)
+                    )
+                    .into(),
+                ),
+                radio_group(theme, audio_cache_sizes),
+            ),
+            setting_row(
+                theme,
+                "Clear the local track cache",
+                Some("Played tracks are cached again the next time they play through.".into()),
+                button(
+                    theme,
+                    "clear-audio-cache",
+                    "Clear cache",
+                    cx.listener(|shell, _event, _window, cx| {
+                        shell.clear_audio_cache(cx);
                     }),
                 ),
             ),
