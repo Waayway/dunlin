@@ -86,6 +86,7 @@ pub(crate) fn build(
         dirs: RealDirs {
             files_dir: PathBuf::from(&config.files_dir),
             cache_dir: PathBuf::from(&config.cache_dir),
+            audio_cache_dir: PathBuf::from(&config.audio_cache_dir),
         },
         secrets,
         background: Arc::clone(runtime) as Arc<dyn app_core::BackgroundRuntime>,
@@ -222,6 +223,7 @@ mod tests {
             dirs: RealDirs {
                 files_dir: dir.join("files"),
                 cache_dir: dir.join("cache"),
+                audio_cache_dir: dir.join("audio-cache-dir"),
             },
             secrets: Arc::new(app_core::MemorySecretStore::default()),
             background: Arc::new(app_fakes::ImmediateRuntime),

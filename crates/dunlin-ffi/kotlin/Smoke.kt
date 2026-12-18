@@ -194,6 +194,7 @@ fun phase9g() {
     val config = CoreConfig(
         filesDir = dir.resolve("files").toString(),
         cacheDir = dir.resolve("cache").toString(),
+        audioCacheDir = dir.resolve("audio-cache-dir").toString(),
         appVersion = "0.0.0-smoke",
         deviceName = "a JVM with no phone",
         defaultQuality = Quality.LOSSLESS,
@@ -216,6 +217,7 @@ fun phase9g() {
         CoreConfig(
             filesDir = bad.toString(),
             cacheDir = dir.resolve("cache2").toString(),
+            audioCacheDir = dir.resolve("audio-cache-dir2").toString(),
             appVersion = "0.0.0-smoke",
             deviceName = "a JVM with no phone",
             defaultQuality = Quality.LOSSLESS,

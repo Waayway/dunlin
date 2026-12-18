@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use dunlin_core::Core;
 use dunlin_core::dto::{
-    AlbumDetail, ArtistDetail, BufferAhead, EqEditTarget, EqPoint, EqualizerSettings, HistoryEntry,
-    HomeFeed, LibraryPage, LoginStatus, Lyrics, NetworkStats, OutputInfo, OutputProfile,
-    PlaySource, PlayerSnapshot, PlaylistDetail, RepeatMode, SearchResults, ShuffleMode, SleepTimer,
+    AlbumDetail, ArtistDetail, AudioCacheSettings, AudioCacheUsage, BufferAhead, EqEditTarget,
+    EqPoint, EqualizerSettings, HistoryEntry, HomeFeed, LibraryPage, LoginStatus, Lyrics,
+    NetworkStats, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot, PlaylistDetail,
+    RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
@@ -454,6 +455,34 @@ impl DunlinCore {
         let core = self.core.clone();
         self.runtime
             .run(async move { core.set_buffer_ahead(ahead).await })
+            .await
+    }
+
+    /// D17/phase 22b. Off out of the box.
+    pub fn audio_cache(&self) -> AudioCacheSettings {
+        self.core.audio_cache()
+    }
+
+    /// Takes effect immediately: lowering the limit evicts straight away.
+    pub async fn set_audio_cache(&self, settings: AudioCacheSettings) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.set_audio_cache(settings).await })
+            .await
+    }
+
+    /// How much the local track cache currently holds, for the Storage row and
+    /// Diagnostics. All zero for a fake core.
+    pub fn audio_cache_usage(&self) -> AudioCacheUsage {
+        self.core.audio_cache_usage()
+    }
+
+    /// Empties the local track cache. Tracks are cached again the next time they play
+    /// through.
+    pub async fn clear_audio_cache(&self) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.clear_audio_cache().await })
             .await
     }
 }

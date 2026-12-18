@@ -65,6 +65,7 @@ fn config(dir: &std::path::Path) -> CoreConfig {
     CoreConfig {
         files_dir: dir.join("files").to_string_lossy().to_string(),
         cache_dir: dir.join("cache").to_string_lossy().to_string(),
+        audio_cache_dir: dir.join("audio-cache-dir").to_string_lossy().to_string(),
         app_version: "0.0.0-test".to_string(),
         device_name: "a build host with no phone".to_string(),
         default_quality: dunlin_core::dto::Quality::Lossless,

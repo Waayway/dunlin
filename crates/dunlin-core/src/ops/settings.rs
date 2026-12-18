@@ -1,5 +1,5 @@
 use crate::Core;
-use crate::dto::BufferAhead;
+use crate::dto::{AudioCacheSettings, BufferAhead};
 use crate::error::FacadeError;
 
 /// The settings that change what the backend returns. Deliberately a short list: the
@@ -39,6 +39,30 @@ impl Core {
         });
         self.services.player_settings.set_buffer_ahead(ahead);
         self.persist_settings()
+    }
+
+    /// D17/phase 22b. Off out of the box, same as every platform.
+    pub fn audio_cache(&self) -> AudioCacheSettings {
+        self.settings.current().audio_cache.into()
+    }
+
+    /// Takes effect immediately: lowering the limit evicts straight away, and turning
+    /// the cache off stops the cache-first lookup and any further promotion — it does
+    /// not clear what is already on disk, see [`Core::clear_audio_cache`] for that.
+    pub async fn set_audio_cache(&self, settings: AudioCacheSettings) -> Result<(), FacadeError> {
+        let settings: app_core::AudioCacheSettings = settings.into();
+        self.settings.update(|current| {
+            current.audio_cache = settings;
+        });
+        self.services.player_settings.set_audio_cache(settings);
+        self.persist_settings()
+    }
+
+    /// Empties the local track cache. Tracks are cached again the next time they play
+    /// through.
+    pub async fn clear_audio_cache(&self) -> Result<(), FacadeError> {
+        self.services.player_settings.clear_audio_cache()?;
+        Ok(())
     }
 
     /// Writes the settings through whatever store the host supplied. Separate from the

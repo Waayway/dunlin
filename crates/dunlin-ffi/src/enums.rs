@@ -4,14 +4,23 @@
 //! this file.
 
 use dunlin_core::dto::{
-    BandKind, BufferAhead, EqEditTarget, EqPreset, HomeItem, LoginStatus, OutputKind, PlaySource,
-    PlaybackStatus, Quality, RepeatMode, ShuffleMode, SleepTimer,
+    AudioCacheLimit, BandKind, BufferAhead, EqEditTarget, EqPreset, HomeItem, LoginStatus,
+    OutputKind, PlaySource, PlaybackStatus, Quality, RepeatMode, ShuffleMode, SleepTimer,
 };
 
 #[uniffi::remote(Enum)]
 pub enum BufferAhead {
     Standard,
     Long,
+}
+
+/// D17/phase 22b.
+#[uniffi::remote(Enum)]
+pub enum AudioCacheLimit {
+    OneGb,
+    FiveGb,
+    TenGb,
+    TwentyGb,
 }
 
 #[uniffi::remote(Enum)]

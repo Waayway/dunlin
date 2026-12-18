@@ -16,6 +16,7 @@ fn parts(dir: &std::path::Path, defaults: RealDefaults) -> RealParts {
         dirs: RealDirs {
             files_dir: dir.join("files"),
             cache_dir: dir.join("cache"),
+            audio_cache_dir: dir.join("audio-cache-dir"),
         },
         secrets: Arc::new(app_core::MemorySecretStore::default()),
         background: Arc::new(app_fakes::ImmediateRuntime),

@@ -6,6 +6,7 @@
 
 mod album;
 mod artist;
+mod audio_cache;
 mod buffer_ahead;
 mod eq_edit_target;
 mod equalizer;
@@ -29,6 +30,7 @@ mod track;
 
 pub use album::{Album, AlbumDetail};
 pub use artist::{Artist, ArtistDetail};
+pub use audio_cache::{AudioCacheLimit, AudioCacheSettings, AudioCacheUsage};
 pub use buffer_ahead::BufferAhead;
 pub use eq_edit_target::EqEditTarget;
 pub use equalizer::{BandKind, EqPoint, EqPreset, EqualizerSettings};

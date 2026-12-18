@@ -33,8 +33,9 @@ pub type SinkFactory = Box<dyn Fn(Option<&str>) -> Box<dyn AudioSink> + Send + '
 
 /// Where the app's files go, and what it tells TIDAL it is.
 ///
-/// Both directories are the platform's to choose. On Android they are
-/// `Context.getFilesDir()` and `Context.getCacheDir()`; on a desktop they are whatever
+/// All three directories are the platform's to choose. On Android, `files_dir` and
+/// `cache_dir` are `Context.getFilesDir()` and `Context.getCacheDir()`, and
+/// `audio_cache_dir` is `Context.getNoBackupFilesDir()`; on a desktop they are whatever
 /// `directories::ProjectDirs` resolves (which is what `crates/dunlin` passes). Nothing
 /// here is a secret: the session lives in the secret store, not in a field.
 pub struct RealDirs {
@@ -44,6 +45,11 @@ pub struct RealDirs {
     /// Disposable storage: the cover-art cache and the measured-loudness cache. Losing it
     /// costs a re-download and a re-measurement, nothing else.
     pub cache_dir: PathBuf,
+    /// Durable, app-private storage for the local track cache (D17/phase 22b), kept
+    /// apart from `files_dir`: on Android this is `noBackupFilesDir`, which is also
+    /// excluded from the OS's own backup, so a cached track is never copied to a cloud
+    /// backup alongside the settings file and the play history.
+    pub audio_cache_dir: PathBuf,
 }
 
 /// The platform's half of the real wiring.
@@ -164,11 +170,11 @@ impl Core {
         audio_engine::source::wipe_spool_dir(&spool_dir);
 
         // The local track cache (D17/phase 22b) is durable, unlike the spool above: it
-        // lives under `files_dir` (Android's `noBackupFilesDir`, excluded from backups
-        // and never cleared by the OS without asking — see `RealDirs::files_dir`'s own
-        // doc comment), not `cache_dir`.
+        // lives under `audio_cache_dir` (Android's `noBackupFilesDir`), never cleared by
+        // the OS without asking and excluded from its own backup — see
+        // `RealDirs::audio_cache_dir`'s own doc comment.
         let audio_cache = Arc::new(audio_cache::AudioCache::open(
-            parts.dirs.files_dir.join("audio-cache"),
+            parts.dirs.audio_cache_dir.join("audio-cache"),
             current.audio_cache.limit.bytes(),
         ));
 

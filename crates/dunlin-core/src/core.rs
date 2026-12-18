@@ -119,6 +119,18 @@ impl Core {
         self.services.player.network_stats().into()
     }
 
+    /// How much the local track cache (D17/phase 22b) currently holds, for the Storage
+    /// row and a diagnostics screen. All zero for a fake player, which has no cache of
+    /// its own.
+    pub fn audio_cache_usage(&self) -> crate::dto::AudioCacheUsage {
+        crate::dto::AudioCacheUsage {
+            usage_bytes: self.services.player_settings.audio_cache_usage_bytes(),
+            entry_count: self.services.player_settings.audio_cache_entry_count() as u64,
+            hits: self.services.player_settings.audio_cache_hits(),
+            misses: self.services.player_settings.audio_cache_misses(),
+        }
+    }
+
     pub(crate) fn lock_sleep(&self) -> MutexGuard<'_, SleepTimerState> {
         match self.sleep.lock() {
             Ok(guard) => guard,

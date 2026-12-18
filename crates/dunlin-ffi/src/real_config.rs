@@ -19,6 +19,12 @@ pub struct CoreConfig {
     /// Disposable storage: the cover-art cache and the measured-loudness cache. On
     /// Android, `Context.getCacheDir()`. Losing it costs a re-download, nothing more.
     pub cache_dir: String,
+    /// Durable, app-private storage for the local track cache (D17/phase 22b). On
+    /// Android, `Context.getNoBackupFilesDir()` — chosen over `files_dir` so a cached
+    /// track is excluded from the OS's own backup the same way a setting kept there
+    /// would not be, and over `cache_dir` because the system may empty that one without
+    /// asking.
+    pub audio_cache_dir: String,
     /// The shell's own version string, e.g. `"0.1.0-phase9g-staging"`. Reported back
     /// through [`CoreInfo`] for a diagnostics screen, so a copied diagnostics block says
     /// which build produced it. It does **not** reach TIDAL: the HTTP user agent belongs

@@ -7,7 +7,7 @@ import com.vanwaaij.dunlin.di.Settings
 import uniffi.dunlin_ffi.CoreConfig
 
 /**
- * What the platform tells the core about itself. Six values, every one of them the
+ * What the platform tells the core about itself. Seven values, every one of them the
  * platform's to answer and none of them a secret — the TIDAL session comes out of the
  * `SecretStoreCallback` the constructor also takes, so no token ever crosses as a config
  * field.
@@ -23,6 +23,10 @@ internal object CoreConfigs {
     fun of(context: Context, settings: Settings): CoreConfig = CoreConfig(
         filesDir = context.filesDir.absolutePath,
         cacheDir = context.cacheDir.absolutePath,
+        // The local track cache (D17/phase 22b) is durable, unlike `cacheDir`, and kept
+        // out of the OS's own backup rather than riding along with the settings file and
+        // the play history in `filesDir`.
+        audioCacheDir = context.noBackupFilesDir.absolutePath,
         appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})",
         deviceName = deviceName(),
         // First run only: the core persists the choice and every later start reads the

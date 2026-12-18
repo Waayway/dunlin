@@ -2,9 +2,10 @@
 //! `#[uniffi::remote]` and not a second set of types.
 
 use dunlin_core::dto::{
-    Album, AlbumDetail, Artist, ArtistDetail, EqPoint, EqualizerSettings, HistoryEntry, HomeFeed,
-    LibraryPage, Lyrics, LyricsLine, NetworkStats, OutputInfo, OutputProfile, PlayerSnapshot,
-    Playlist, PlaylistDetail, QueueItem, SearchResults, Shelf, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, AudioCacheSettings, AudioCacheUsage, EqPoint,
+    EqualizerSettings, HistoryEntry, HomeFeed, LibraryPage, Lyrics, LyricsLine, NetworkStats,
+    OutputInfo, OutputProfile, PlayerSnapshot, Playlist, PlaylistDetail, QueueItem, SearchResults,
+    Shelf, Track,
 };
 
 #[uniffi::remote(Record)]
@@ -187,4 +188,20 @@ pub struct PlayerSnapshot {
 pub struct NetworkStats {
     pub stalls: u64,
     pub waited_ms: u64,
+}
+
+/// D17/phase 22b.
+#[uniffi::remote(Record)]
+pub struct AudioCacheSettings {
+    pub enabled: bool,
+    pub limit: dunlin_core::dto::AudioCacheLimit,
+}
+
+/// D17/phase 22b.
+#[uniffi::remote(Record)]
+pub struct AudioCacheUsage {
+    pub usage_bytes: u64,
+    pub entry_count: u64,
+    pub hits: u64,
+    pub misses: u64,
 }
