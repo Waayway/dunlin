@@ -1,6 +1,9 @@
 package com.vanwaaij.dunlin.backend.fake
 
 import com.vanwaaij.dunlin.backend.BackendResult
+import com.vanwaaij.dunlin.domain.AudioCacheLimit
+import com.vanwaaij.dunlin.domain.AudioCacheSettings
+import com.vanwaaij.dunlin.domain.AudioCacheUsage
 import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -203,5 +206,39 @@ class FakeBackendTest {
             val coverless = library.playlists.first { it.coverUrl == null }
             assertEquals(null, coverless.coverUrl)
         }
+    }
+
+    // ---- the local track cache (D17/phase 22b) ----
+
+    @Test
+    fun `off by default, and the row state round trips`() = runTest {
+        val fake = backend()
+        assertEquals(AudioCacheSettings(), fake.audioCache())
+        assertEquals(AudioCacheUsage(), fake.audioCacheUsage())
+
+        ok(fake.setAudioCache(AudioCacheSettings(enabled = true, limit = AudioCacheLimit.TenGb)))
+        assertEquals(AudioCacheSettings(enabled = true, limit = AudioCacheLimit.TenGb), fake.audioCache())
+        // A fixture, not a real download, but non-zero so a walkthrough's Storage row and
+        // Diagnostics line are not stuck reading "empty"/"off" the moment it is turned on.
+        assertTrue(fake.audioCacheUsage().usageBytes > 0)
+
+        ok(fake.setAudioCache(AudioCacheSettings(enabled = false, limit = AudioCacheLimit.TenGb)))
+        assertEquals(AudioCacheUsage(), fake.audioCacheUsage())
+    }
+
+    @Test
+    fun `clearing the cache, or signing out, zeroes its usage`() = runTest {
+        val fake = backend()
+        ok(fake.setAudioCache(AudioCacheSettings(enabled = true, limit = AudioCacheLimit.FiveGb)))
+        assertTrue(fake.audioCacheUsage().usageBytes > 0)
+
+        ok(fake.clearAudioCache())
+        assertEquals(AudioCacheUsage(), fake.audioCacheUsage())
+
+        ok(fake.setAudioCache(AudioCacheSettings(enabled = true, limit = AudioCacheLimit.FiveGb)))
+        assertTrue(fake.audioCacheUsage().usageBytes > 0)
+
+        ok(fake.logout())
+        assertEquals(AudioCacheUsage(), fake.audioCacheUsage())
     }
 }

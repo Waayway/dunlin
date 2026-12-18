@@ -171,4 +171,31 @@ class RustBackendTest {
         )
         assertEquals(com.vanwaaij.dunlin.domain.LoginStatus.LoggedOut, backend.loginStatus())
     }
+
+    @Test
+    fun `the audio-cache setting and its usage reach the core, converted`() = runTest {
+        val core = FakeCore()
+        val backend = backend(core)
+        ok(
+            backend.setAudioCache(
+                com.vanwaaij.dunlin.domain.AudioCacheSettings(
+                    enabled = true,
+                    limit = com.vanwaaij.dunlin.domain.AudioCacheLimit.TenGb,
+                ),
+            ),
+        )
+        assertTrue(core.calls.any { it.startsWith("setAudioCache:") })
+        // FakeCore answers a fixed, disabled setting and all-zero usage — proving the
+        // widths (ULong -> Long) and the enum convert without throwing is the point.
+        assertEquals(
+            com.vanwaaij.dunlin.domain.AudioCacheSettings(
+                enabled = false,
+                limit = com.vanwaaij.dunlin.domain.AudioCacheLimit.FiveGb,
+            ),
+            backend.audioCache(),
+        )
+        assertEquals(com.vanwaaij.dunlin.domain.AudioCacheUsage(), backend.audioCacheUsage())
+        ok(backend.clearAudioCache())
+        assertTrue(core.calls.contains("clearAudioCache"))
+    }
 }

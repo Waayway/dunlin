@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.backend.rust
 
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.AudioCacheLimit
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.PlaySource
@@ -17,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.dunlin_ffi.AudioCacheLimit as FfiAudioCacheLimit
 import uniffi.dunlin_ffi.BufferAhead as FfiBufferAhead
 import uniffi.dunlin_ffi.LoginStatus as FfiLoginStatus
 import uniffi.dunlin_ffi.PlaySource as FfiPlaySource
@@ -67,6 +69,15 @@ class MappingTest {
         }
         assertEquals(FfiBufferAhead.STANDARD, EnumMapping.bufferAhead(BufferAhead.Standard))
         assertEquals(FfiBufferAhead.LONG, EnumMapping.bufferAhead(BufferAhead.Long))
+    }
+
+    @Test
+    fun `the audio-cache limit round trips through the FFI names`() {
+        AudioCacheLimit.entries.forEach { limit ->
+            assertEquals(limit, EnumMapping.audioCacheLimit(EnumMapping.audioCacheLimit(limit)))
+        }
+        assertEquals(FfiAudioCacheLimit.ONE_GB, EnumMapping.audioCacheLimit(AudioCacheLimit.OneGb))
+        assertEquals(FfiAudioCacheLimit.TWENTY_GB, EnumMapping.audioCacheLimit(AudioCacheLimit.TwentyGb))
     }
 
     @Test

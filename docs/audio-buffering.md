@@ -192,12 +192,13 @@ filesystem.
 
 **Desktop** has the Storage section's switch, size choice, "Currently using X" and "Clear cache" button next
 to the cover-art cache row, and a `tracing::info!` line (on/off, limit, usage, entry count, hits, misses)
-logged whenever the setting is applied. **Android's FFI surface and Settings/Diagnostics screens were not
-wired in this phase** — see the phase 22b report for exactly why and what is left. The shared Rust core
-(`audio-cache`, `audio-engine`'s `Promotion`, `playback`'s wiring, the settings schema) already compiles for
-Android (`scripts/check-core-deps.sh`, `scripts/check-android-core.sh` both pass) and needs no further
-changes to work there; only the Kotlin side of the bridge — `dunlin-ffi`'s exported methods and
-`SettingsScreen`/`Diagnostics` — remains to be written before a phone build can turn the setting on at all.
+logged whenever the setting is applied. **Android** (phase 22b2) has the matching `dunlin-ffi` exports
+(`audio_cache`/`set_audio_cache`/`audio_cache_usage`/`clear_audio_cache`), a "Keep played tracks" switch and
+size choice near Settings > Read-ahead, a "Currently using X" line, a "Clear audio cache" button behind a
+confirmation, and a `cache: on/off, size, entries, hits/misses` Diagnostics line next to the network and
+audio-sink ones. The cache directory is Android's `noBackupFilesDir`, not `filesDir` or `cacheDir` — durable,
+like the settings file and the play history, but excluded from the OS's own backup the same way they are
+not.
 
 ## What the tests actually proved
 
