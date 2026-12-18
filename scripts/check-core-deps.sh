@@ -36,6 +36,7 @@ SHARED_CRATES=(
     app-store
     tidal-api
     audio-engine
+    audio-cache
     playback
     integration-config
     integrations

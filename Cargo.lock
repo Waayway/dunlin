@@ -824,6 +824,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-cache"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "audio-cpal"
 version = "0.0.0"
 dependencies = [
