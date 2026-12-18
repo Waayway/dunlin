@@ -98,7 +98,15 @@ use crate::settings::Settings;
 ///   himself, for exactly the installs it affects, so there is no `upgrade_15_to_16`
 ///   either, but for the opposite reason: not because there is nothing to carry over,
 ///   but because carrying over the old behaviour is not what was asked for.
-pub const CURRENT_VERSION: u32 = 16;
+/// - **17** — today: `audio_cache` exists ([`app_core::AudioCacheSettings`],
+///   D17/phase 22b): whether the local track cache is on, and the size it is capped at.
+///   Additive and, unlike v16's `buffer_ahead`, back to the usual rule — an older file
+///   gets `AudioCacheSettings::default()` (`enabled: false`, `limit: FiveGb`) from
+///   `#[serde(default)]`, which is exactly the behaviour it already had (no cache at
+///   all): caching is the owner's own opt-in for builds he makes himself, never a
+///   release default an unrelated install should wake up with. Hence no
+///   `upgrade_16_to_17`, only the version bump.
+pub const CURRENT_VERSION: u32 = 17;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget, OutputEq, OutputKey,
-    OutputRatePolicy, QualityPreference, ReplayGainMode,
+    AudioCacheSettings, BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget,
+    OutputEq, OutputKey, OutputRatePolicy, QualityPreference, ReplayGainMode,
 };
 
 /// The settings a running player applies live, split out of [`crate::Player`] so the
@@ -66,6 +66,40 @@ pub trait PlayerSettings: Send + Sync {
     /// which source factory the *next* `Load`/`QueueNext` uses, nothing the engine's
     /// command channel needs to see.
     fn set_buffer_ahead(&self, ahead: BufferAhead);
+
+    /// The local track cache (D17/phase 22b): whether it is on, and the size it is
+    /// capped at. Lowering the limit while it is already running evicts straight away.
+    /// Turning it off stops both the cache-first lookup and promoting any further
+    /// tracks; it does not clear what is already on disk — see
+    /// [`Self::clear_audio_cache`] for that.
+    fn set_audio_cache(&self, settings: AudioCacheSettings);
+
+    /// How much disk the local track cache currently occupies, for the Storage section
+    /// of the settings page. Defaulted to zero so a player with no such cache at all
+    /// (the fakes) does not have to pretend to have one.
+    fn audio_cache_usage_bytes(&self) -> u64 {
+        0
+    }
+
+    /// How many distinct tracks the local track cache currently holds.
+    fn audio_cache_entry_count(&self) -> usize {
+        0
+    }
+
+    /// Cache hits and misses since the player started, for the Diagnostics screen.
+    fn audio_cache_hits(&self) -> u64 {
+        0
+    }
+
+    fn audio_cache_misses(&self) -> u64 {
+        0
+    }
+
+    /// Empties the local track cache. Tracks are re-cached the next time they are
+    /// played through again.
+    fn clear_audio_cache(&self) -> Result<(), CoreError> {
+        Ok(())
+    }
 }
 
 /// The output devices the machine offers, as display names. A trait so the settings page

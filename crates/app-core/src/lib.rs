@@ -1,6 +1,7 @@
 mod activity_month;
 mod album;
 mod artist;
+mod audio_cache_settings;
 mod background;
 mod block_list;
 mod blocked_entry;
@@ -79,6 +80,7 @@ mod volume_label;
 pub use activity_month::ActivityMonth;
 pub use album::Album;
 pub use artist::Artist;
+pub use audio_cache_settings::{AudioCacheLimit, AudioCacheSettings};
 pub use background::BackgroundRuntime;
 pub use block_list::BlockList;
 pub use blocked_entry::{BlockedArtist, BlockedTrack};

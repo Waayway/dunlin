@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use app_core::{
-    AudioDevices, BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings, LoudnessTarget,
-    OutputEq, OutputKey, OutputRatePolicy, PlayerSettings, QualityPreference, ReplayGainMode,
+    AudioCacheSettings, AudioDevices, BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings,
+    LoudnessTarget, OutputEq, OutputKey, OutputRatePolicy, PlayerSettings, QualityPreference,
+    ReplayGainMode,
 };
 
 /// What a `FakePlayerSettings` has been told, so a test can assert that moving a control
@@ -24,6 +25,7 @@ pub struct AppliedSettings {
     /// The per-output profiles, as last passed to `set_equalizer_profiles`.
     pub output_equalizers: BTreeMap<OutputKey, OutputEq>,
     pub buffer_ahead: BufferAhead,
+    pub audio_cache: AudioCacheSettings,
 }
 
 impl Default for AppliedSettings {
@@ -38,6 +40,7 @@ impl Default for AppliedSettings {
             equalizer: EqualizerSettings::flat(),
             output_equalizers: BTreeMap::new(),
             buffer_ahead: BufferAhead::default(),
+            audio_cache: AudioCacheSettings::default(),
         }
     }
 }
@@ -114,6 +117,10 @@ impl PlayerSettings for FakePlayerSettings {
     fn set_buffer_ahead(&self, ahead: BufferAhead) {
         self.lock().buffer_ahead = ahead;
     }
+
+    fn set_audio_cache(&self, settings: AudioCacheSettings) {
+        self.lock().audio_cache = settings;
+    }
 }
 
 /// A fixed device list, so the settings page's dropdown has something to show in `--fake`
@@ -179,6 +186,11 @@ mod tests {
             .set_equalizer_profiles(equalizer.clone(), BTreeMap::new())
             .unwrap();
         settings.set_buffer_ahead(BufferAhead::Standard);
+        let audio_cache = AudioCacheSettings {
+            enabled: true,
+            limit: app_core::AudioCacheLimit::TenGb,
+        };
+        settings.set_audio_cache(audio_cache);
 
         assert_eq!(
             settings.applied(),
@@ -192,6 +204,7 @@ mod tests {
                 equalizer,
                 output_equalizers: BTreeMap::new(),
                 buffer_ahead: BufferAhead::Standard,
+                audio_cache,
             }
         );
     }

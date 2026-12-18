@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use app_core::{
-    BlockList, BlockedArtist, BlockedTrack, BufferAhead, CatalogFilter, CrossfadeSecs,
-    EqEditTarget, EqualizerSettings, LoudnessTarget, MAX_OUTPUT_PROFILES, OutputEq, OutputInfo,
-    OutputKey, OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
+    AudioCacheSettings, BlockList, BlockedArtist, BlockedTrack, BufferAhead, CatalogFilter,
+    CrossfadeSecs, EqEditTarget, EqualizerSettings, LoudnessTarget, MAX_OUTPUT_PROFILES, OutputEq,
+    OutputInfo, OutputKey, OutputRatePolicy, QualityPreference, ReplayGainMode, clamp_pre_amp_db,
 };
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
@@ -85,6 +85,11 @@ pub struct Settings {
 
     // Storage
     pub image_cache_mb: u64,
+    /// The local cache of played tracks (D17/phase 22b). Off by default: caching music
+    /// is against TIDAL's terms, and this is the owner's own, informed reversal of that
+    /// for builds he makes himself, not a behaviour a fresh install should opt into on
+    /// its own — see `docs/plans/2026-11-29-decisions-log.md` D17.
+    pub audio_cache: AudioCacheSettings,
 
     // Library
     /// Reload the queue the app was closed with, paused, at startup.
@@ -146,6 +151,7 @@ impl Default for Settings {
             volume: app_core::volume::DEFAULT_POSITION,
             theme: ThemeChoice::default(),
             image_cache_mb: DEFAULT_IMAGE_CACHE_MB,
+            audio_cache: AudioCacheSettings::default(),
             restore_queue: true,
             now_playing_tab: NowPlayingTab::default(),
             track_sorts: TrackSorts::default(),
@@ -413,6 +419,15 @@ mod tests {
             BufferAhead::Long,
             "a fresh install spools the current and next track ahead of time (D17)"
         );
+        assert!(
+            !settings.audio_cache.enabled,
+            "the local track cache is off out of the box: caching is the owner's own \
+             opt-in, not a release default (D17)"
+        );
+        assert_eq!(
+            settings.audio_cache.limit,
+            app_core::AudioCacheLimit::FiveGb
+        );
         assert_eq!(settings.loudness_target, LoudnessTarget::DEFAULT);
         assert_eq!(settings.loudness_target.lufs(), -14.0);
         assert_eq!(
@@ -480,8 +495,8 @@ mod tests {
             "the settings file must not carry a playback speed:\n{text}"
         );
         assert_eq!(
-            CURRENT_VERSION, 16,
-            "the version buffer_ahead (phase 22a) left it on: one step, and a step is \
+            CURRENT_VERSION, 17,
+            "the version audio_cache (phase 22b) left it on: one step, and a step is \
              due again only when a field's meaning changes"
         );
     }
