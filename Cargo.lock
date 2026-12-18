@@ -6415,6 +6415,7 @@ dependencies = [
  "app-fakes",
  "app-loudness",
  "app-queue",
+ "audio-cache",
  "audio-engine",
  "pollster 0.4.0",
  "tracing",

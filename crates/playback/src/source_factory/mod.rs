@@ -1,5 +1,8 @@
-use std::path::Path;
+mod cache_write;
+
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use app_core::{BufferAhead, CoreError, DashSegments, DashStream, ReplayGainTags, StreamSource};
 use audio_engine::engine::TrackGain;
@@ -7,7 +10,11 @@ use audio_engine::loudness::LoudnessMeasurement;
 use audio_engine::replaygain::ReplayGainInfo;
 use audio_engine::source::{
     AudioSource, DashSegments as EngineSegments, DashSource, DashStream as EngineDash, FileSource,
-    HttpSource, SpoolConfig, StallCounters, spool_if_configured,
+    HttpSource, Promotion, SpoolConfig, StallCounters, spool_if_configured,
+};
+
+pub(crate) use cache_write::{
+    CacheWrite, cached_quality_is_sufficient, minimum_quality, quality_tag, tag_to_quality,
 };
 
 /// Where spool files go and how far ahead to keep them — the two pieces `build_source`
@@ -18,9 +25,18 @@ pub(crate) struct Spool<'a> {
     pub ahead: BufferAhead,
 }
 
+/// What `build_source` hands back: the byte source itself, and — only when a
+/// [`CacheWrite`] was given — the flag the caller flips once the track has played
+/// enough for [`audio_engine::source::spool::SpoolSource`]'s `Drop` to keep the file
+/// instead of deleting it.
+pub(crate) type BuiltSource = (Box<dyn AudioSource>, Option<Arc<AtomicBool>>);
+
 /// Builds the `audio-engine` byte source a `StreamSource` describes: a `Dash` segment set
 /// (hi-res), or one URL — `http(s)://` for the real TIDAL BTS case, `file://` for local
-/// fixtures (this crate's own tests, see `engine_player.rs`'s test module).
+/// fixtures (this crate's own tests, see `engine_player.rs`'s test module). The second
+/// half of the pair is `Some` only when `cache_write` was given: the flag a caller
+/// flips once the track has played enough (D17/phase 22b's promotion rule, see
+/// `load.rs`) for the `SpoolSource` this builds to keep its file instead of deleting it.
 ///
 /// Opening a `DashSource` already starts its fetch thread on the init segment, so a
 /// gapless prefetch (`load::resolve_and_queue_next`) has the next track's first segments
@@ -38,16 +54,17 @@ pub(crate) fn build_source(
     source: &StreamSource,
     stall: Option<&Arc<StallCounters>>,
     spool: &Spool<'_>,
-) -> Result<Box<dyn AudioSource>, CoreError> {
+    cache_write: Option<CacheWrite<'_>>,
+) -> Result<BuiltSource, CoreError> {
     match source {
         StreamSource::Url(url) => {
             if let Some(path) = url.strip_prefix("file://") {
                 FileSource::open(path)
-                    .map(|source| Box::new(source) as Box<dyn AudioSource>)
+                    .map(|source| (Box::new(source) as Box<dyn AudioSource>, None))
                     .map_err(|err| CoreError::Other(err.to_string()))
             } else if url.starts_with("http://") || url.starts_with("https://") {
                 HttpSource::with_stalls(url.clone(), Default::default(), stall.cloned())
-                    .map(|source| spool_source(source, spool, url))
+                    .map(|source| spool_source(source, spool, url, cache_write))
                     .map_err(|err| CoreError::Other(err.to_string()))
             } else {
                 Err(CoreError::Other(format!(
@@ -57,7 +74,7 @@ pub(crate) fn build_source(
         }
         StreamSource::Dash(stream) => {
             DashSource::with_stalls(to_engine_dash(stream), Default::default(), stall.cloned())
-                .map(|source| spool_source(source, spool, &stream.init_url))
+                .map(|source| spool_source(source, spool, &stream.init_url, cache_write))
                 .map_err(|err| CoreError::Other(err.to_string()))
         }
         // `StreamSource` is `#[non_exhaustive]`, so this arm is required even with
@@ -69,17 +86,61 @@ pub(crate) fn build_source(
 /// Wraps a freshly built network source in `spool_if_configured`, keyed by `key` (the
 /// resolved URL — never the track's title). `BufferAhead::Standard` or too little free
 /// space both make this a no-op, which is `audio_engine::source::spool_if_configured`'s
-/// own job to decide.
+/// own job to decide. `cache_write.is_some()` forces full spooling regardless of
+/// `spool.ahead`: there is no complete file to ever promote into the cache otherwise, so
+/// turning the cache on implies downloading the whole track ahead of playback the same
+/// way `BufferAhead::Long` already does, even if read-ahead itself is set to `Standard`.
 fn spool_source(
     source: impl AudioSource + 'static,
     spool: &Spool<'_>,
     key: &str,
-) -> Box<dyn AudioSource> {
+    cache_write: Option<CacheWrite<'_>>,
+) -> BuiltSource {
+    let ahead = if cache_write.is_some() {
+        BufferAhead::Long
+    } else {
+        spool.ahead
+    };
     let config = SpoolConfig {
         dir: spool.dir.to_path_buf(),
-        ahead: to_engine_buffer_ahead(spool.ahead),
+        ahead: to_engine_buffer_ahead(ahead),
     };
-    spool_if_configured(Box::new(source), &config, key)
+    let (promotion, should_keep) = match cache_write {
+        Some(write) => {
+            let should_keep = Arc::new(AtomicBool::new(false));
+            let on_promote = promote_on_complete(
+                Arc::clone(write.cache),
+                write.track_id.to_string(),
+                write.quality,
+            );
+            (
+                Some(Promotion {
+                    should_keep: Arc::clone(&should_keep),
+                    on_promote,
+                }),
+                Some(should_keep),
+            )
+        }
+        None => (None, None),
+    };
+    let source = spool_if_configured(Box::new(source), &config, key, promotion);
+    (source, should_keep)
+}
+
+/// The callback a [`Promotion`] runs, with the finished spool file's own path, only when
+/// the track played enough and the download is complete — see
+/// `audio_engine::source::spool::SpoolSource`'s `Drop` for exactly when that is.
+fn promote_on_complete(
+    cache: Arc<audio_cache::AudioCache>,
+    track_id: String,
+    quality: &'static str,
+) -> Box<dyn FnOnce(PathBuf) + Send> {
+    Box::new(move |path| {
+        let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        if let Err(error) = cache.promote(&track_id, quality, &path, size) {
+            tracing::warn!(%error, "could not promote a finished download into the local track cache");
+        }
+    })
 }
 
 /// `app-core`'s wire-agnostic buffer-ahead setting -> the engine's own. Same split (and

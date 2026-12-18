@@ -13,6 +13,7 @@ fn an_unsupported_scheme_is_a_core_error_not_a_panic() {
         &StreamSource::Url("ftp://example.com/track".to_string()),
         None,
         &no_spool(),
+        None,
     );
     assert!(result.is_err());
 }
@@ -23,6 +24,7 @@ fn a_missing_file_is_a_core_error_not_a_panic() {
         &StreamSource::Url("file:///no/such/file-ever.flac".to_string()),
         None,
         &no_spool(),
+        None,
     );
     assert!(result.is_err());
 }
@@ -46,8 +48,10 @@ fn standard_buffer_ahead_spools_nothing() {
         ahead: BufferAhead::Standard,
     };
 
-    let mut source = build_source(&StreamSource::Dash(server.stream()), None, &spool)
-        .expect("open the dash fixture");
+    let (mut source, should_keep) =
+        build_source(&StreamSource::Dash(server.stream()), None, &spool, None)
+            .expect("open the dash fixture");
+    assert!(should_keep.is_none(), "no cache write was requested");
     let mut out = Vec::new();
     std::io::Read::read_to_end(&mut source, &mut out).expect("read the fixture");
     assert!(
@@ -67,8 +71,9 @@ fn long_buffer_ahead_spools_a_dash_source_to_the_configured_directory() {
         ahead: BufferAhead::Long,
     };
 
-    let mut source = build_source(&StreamSource::Dash(server.stream()), None, &spool)
-        .expect("open the dash fixture");
+    let (mut source, _should_keep) =
+        build_source(&StreamSource::Dash(server.stream()), None, &spool, None)
+            .expect("open the dash fixture");
     let mut head = [0u8; 16];
     std::io::Read::read_exact(&mut source, &mut head).expect("read a little");
     assert!(
@@ -81,6 +86,53 @@ fn long_buffer_ahead_spools_a_dash_source_to_the_configured_directory() {
         std::fs::read_dir(&dir).unwrap().next().is_none(),
         "dropping the source must remove its spool file"
     );
+}
+
+/// `cache_write` forces full spooling even under `BufferAhead::Standard`, since there
+/// is otherwise never a complete file to promote; reading the whole track through and
+/// flipping `should_keep` before dropping it promotes it into the given cache instead
+/// of deleting it.
+#[test]
+fn a_cache_write_request_spools_under_standard_and_promotes_on_drop_once_kept() {
+    let dir = fixture_dir("cache-write");
+    let server = crate::dash_fixture::DashFixtureServer::start();
+    let spool = Spool {
+        dir: &dir.join("spool"),
+        ahead: BufferAhead::Standard,
+    };
+    let cache = Arc::new(audio_cache::AudioCache::open(dir.join("cache"), 1_000_000));
+
+    let (mut source, should_keep) = build_source(
+        &StreamSource::Dash(server.stream()),
+        None,
+        &spool,
+        Some(CacheWrite {
+            cache: &cache,
+            track_id: "t1",
+            quality: "lossless",
+        }),
+    )
+    .expect("open the dash fixture");
+    let should_keep = should_keep.expect("a cache write was requested");
+
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut source, &mut out).expect("read the whole fixture");
+    assert!(
+        std::fs::read_dir(spool.dir).unwrap().next().is_some(),
+        "cache_write must force spooling even under Standard"
+    );
+
+    should_keep.store(true, std::sync::atomic::Ordering::Relaxed);
+    drop(source);
+
+    assert!(
+        std::fs::read_dir(spool.dir).unwrap().next().is_none(),
+        "the spool file is gone from the spool dir once promoted"
+    );
+    let hit = cache
+        .lookup("t1")
+        .expect("the track was promoted into the cache");
+    assert_eq!(hit.quality, "lossless");
 }
 
 #[test]

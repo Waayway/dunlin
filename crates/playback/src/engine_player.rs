@@ -7,11 +7,11 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, BufferAhead, CoreError, CrossfadeSecs, EqualizerSettings,
-    LoudnessCache, LoudnessTarget, NetworkStats, OutputEq, OutputInfo, OutputKey, OutputRatePolicy,
-    PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus, Player, PlayerSettings, PlayerState,
-    QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track,
-    TrackDuration,
+    AudioCacheSettings, BackgroundRuntime, BoxFuture, BufferAhead, CoreError, CrossfadeSecs,
+    EqualizerSettings, LoudnessCache, LoudnessTarget, NetworkStats, OutputEq, OutputInfo,
+    OutputKey, OutputRatePolicy, PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus, Player,
+    PlayerSettings, PlayerState, QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode,
+    StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::loudness::LevelingSettings;
@@ -19,6 +19,7 @@ use audio_engine::replaygain::ReplayGainSettings;
 use audio_engine::sink::AudioSink;
 use audio_engine::source::StallCounters;
 
+use crate::audio_cache_cell::AudioCacheCell;
 use crate::buffer_ahead_cell::BufferAheadCell;
 use crate::crossfade_cell::CrossfadeCell;
 use crate::eq_profiles_cell::EqProfilesCell;
@@ -27,6 +28,7 @@ use crate::events;
 use crate::load::resolve_and_load;
 use crate::quality_cell::QualityCell;
 use crate::queue_ops::{self, Ops};
+use crate::source_deps::SourceDeps;
 use crate::speed_cell::SpeedCell;
 use crate::state_hub::StateHub;
 
@@ -76,11 +78,19 @@ pub struct EnginePlayer {
     /// Shared with the event thread for the same reason as `crossfade`: a load or a
     /// prefetch it drives has to see a setting change as soon as the next one does.
     buffer_ahead: Arc<BufferAheadCell>,
+    /// The local track cache (D17/phase 22b) — host-provided, fixed for the life of this
+    /// player, unlike `audio_cache_enabled` below. Also implements
+    /// [`crate::engine_player::EnginePlayer`]'s own cache diagnostics/clear methods.
+    audio_cache: Arc<audio_cache::AudioCache>,
+    /// Whether the local track cache is on, shared with the event thread for the same
+    /// reason as `buffer_ahead`.
+    audio_cache_enabled: Arc<AudioCacheCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
 
 impl EnginePlayer {
+    #[allow(clippy::too_many_arguments)]
     pub fn new<F>(
         sink_factory: F,
         resolver: Arc<dyn StreamResolver>,
@@ -89,6 +99,7 @@ impl EnginePlayer {
         preference: QualityPreference,
         loudness: Arc<dyn LoudnessCache>,
         spool_dir: PathBuf,
+        audio_cache: Arc<audio_cache::AudioCache>,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -102,6 +113,7 @@ impl EnginePlayer {
             loudness,
             OutputRatePolicy::default(),
             spool_dir,
+            audio_cache,
         )
     }
 
@@ -120,6 +132,7 @@ impl EnginePlayer {
         loudness: Arc<dyn LoudnessCache>,
         policy: OutputRatePolicy,
         spool_dir: PathBuf,
+        audio_cache: Arc<audio_cache::AudioCache>,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -146,6 +159,9 @@ impl EnginePlayer {
         let stall = Arc::new(StallCounters::default());
         let spool_dir = Arc::new(spool_dir);
         let buffer_ahead = Arc::new(BufferAheadCell::default());
+        // Off until the settings are applied (`PlayerSettings::set_audio_cache`), same
+        // as `buffer_ahead` above — a fresh install never caches anything (D17).
+        let audio_cache_enabled = Arc::new(AudioCacheCell::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
@@ -158,6 +174,8 @@ impl EnginePlayer {
             stall: stall.clone(),
             spool_dir: spool_dir.clone(),
             buffer_ahead: buffer_ahead.clone(),
+            audio_cache: audio_cache.clone(),
+            audio_cache_enabled: audio_cache_enabled.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -181,6 +199,8 @@ impl EnginePlayer {
             stall,
             spool_dir,
             buffer_ahead,
+            audio_cache,
+            audio_cache_enabled,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -213,9 +233,19 @@ impl EnginePlayer {
             loudness: self.loudness.as_ref(),
             reporter: self.reporter.as_ref(),
             preference: self.preference.get(),
+            deps: self.source_deps(),
+        }
+    }
+
+    /// The pieces every stream resolve needs beyond the stream itself — see
+    /// [`SourceDeps`].
+    fn source_deps(&self) -> SourceDeps<'_> {
+        SourceDeps {
             stall: &self.stall,
             spool_dir: &self.spool_dir,
             buffer_ahead: &self.buffer_ahead,
+            audio_cache: &self.audio_cache,
+            audio_cache_enabled: &self.audio_cache_enabled,
         }
     }
 }
@@ -259,9 +289,7 @@ impl Player for EnginePlayer {
                         self.resolver.as_ref(),
                         self.loudness.as_ref(),
                         self.preference.get(),
-                        &self.stall,
-                        &self.spool_dir,
-                        &self.buffer_ahead,
+                        &self.source_deps(),
                         track,
                     )
                     .await
@@ -295,9 +323,7 @@ impl Player for EnginePlayer {
                     self.resolver.as_ref(),
                     self.loudness.as_ref(),
                     self.preference.get(),
-                    &self.stall,
-                    &self.spool_dir,
-                    &self.buffer_ahead,
+                    &self.source_deps(),
                     track,
                 )
                 .await;
@@ -361,9 +387,7 @@ impl Player for EnginePlayer {
                         self.resolver.as_ref(),
                         self.loudness.as_ref(),
                         self.preference.get(),
-                        &self.stall,
-                        &self.spool_dir,
-                        &self.buffer_ahead,
+                        &self.source_deps(),
                         track,
                     )
                     .await
@@ -401,9 +425,7 @@ impl Player for EnginePlayer {
                         self.resolver.as_ref(),
                         self.loudness.as_ref(),
                         self.preference.get(),
-                        &self.stall,
-                        &self.spool_dir,
-                        &self.buffer_ahead,
+                        &self.source_deps(),
                         track,
                     )
                     .await
@@ -586,6 +608,36 @@ impl PlayerSettings for EnginePlayer {
         // it only picks which source factory the next `Load`/`QueueNext` uses.
         self.buffer_ahead.set(ahead);
     }
+
+    fn set_audio_cache(&self, settings: AudioCacheSettings) {
+        // `set_max_bytes` evicts down to the new budget immediately, so lowering the
+        // limit in the settings page frees the disk right away rather than at the next
+        // promoted track.
+        self.audio_cache_enabled.set(settings.enabled);
+        self.audio_cache.set_max_bytes(settings.limit.bytes());
+    }
+
+    fn audio_cache_usage_bytes(&self) -> u64 {
+        self.audio_cache.usage_bytes()
+    }
+
+    fn audio_cache_entry_count(&self) -> usize {
+        self.audio_cache.entry_count()
+    }
+
+    fn audio_cache_hits(&self) -> u64 {
+        self.audio_cache.hits()
+    }
+
+    fn audio_cache_misses(&self) -> u64 {
+        self.audio_cache.misses()
+    }
+
+    fn clear_audio_cache(&self) -> Result<(), CoreError> {
+        self.audio_cache
+            .clear()
+            .map_err(|err| CoreError::Other(err.to_string()))
+    }
 }
 
 /// `app_core`'s persisted output-rate policy -> the engine's own. The two enums are
@@ -644,6 +696,19 @@ mod tests {
 
     fn cleanup(dir: &std::path::Path) {
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A fresh, off-by-default local track cache for a single player — these tests
+    /// never turn it on, so this only exists to give the constructor somewhere to put
+    /// an index file that will not collide with another parallel test's.
+    fn unique_audio_cache() -> Arc<audio_cache::AudioCache> {
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "playback-engine-player-audio-cache-{}-{id}",
+            std::process::id()
+        ));
+        Arc::new(audio_cache::AudioCache::open(dir, 0))
     }
 
     fn write_fixture(path: &std::path::Path, seconds: f32, frequency: f32) {
@@ -879,6 +944,7 @@ mod tests {
             QualityPreference::Max,
             Arc::new(app_core::NoLoudnessCache),
             unique_spool_dir(),
+            unique_audio_cache(),
         )
     }
 
@@ -897,6 +963,7 @@ mod tests {
             QualityPreference::Max,
             loudness,
             unique_spool_dir(),
+            unique_audio_cache(),
         )
     }
 
@@ -914,6 +981,7 @@ mod tests {
             Arc::new(app_core::NoLoudnessCache),
             policy,
             unique_spool_dir(),
+            unique_audio_cache(),
         )
     }
 

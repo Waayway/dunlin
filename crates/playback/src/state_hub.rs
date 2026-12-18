@@ -1,8 +1,11 @@
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use app_core::{ListenTracker, PlayContext, PlayerState, Quality, ResolvedStream, TrackDuration};
 
+use crate::cache_promotion::CachePromotion;
 use crate::queue::Queue;
 
 /// Everything `EnginePlayer`'s `Player` methods and its engine-event thread both need to
@@ -41,6 +44,17 @@ pub(crate) struct Inner {
     /// The position last credited to `listen_tracker`, so only genuine forward playback
     /// (never a seek's jump, never paused time) is credited.
     pub(crate) last_credit_position: Option<TrackDuration>,
+    /// The local track cache's promotion tracker for the track currently playing
+    /// (D17/phase 22b), restarted at every `TrackStarted` exactly like `listen_tracker`
+    /// — `None` whenever the cache is off, the track is itself a cache hit (already
+    /// complete, nothing to promote), or no `TrackStarted` has confirmed one yet.
+    pub(crate) cache_promotion: Option<CachePromotion>,
+    /// The flag `cache_promotion` will flip, staged here between `load.rs` building the
+    /// source (immediate load, or `QueueNext`'s prefetch) and the `TrackStarted` that
+    /// confirms which track it was for — mirrors `pending_next`'s own staging, and for
+    /// the same reason: a load that gets superseded before it is ever confirmed current
+    /// must not end up crediting playback time against the wrong track.
+    pub(crate) pending_cache_keep: Option<Arc<AtomicBool>>,
     subscribers: Vec<Sender<PlayerState>>,
 }
 

@@ -11,11 +11,13 @@ use app_core::{
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 use audio_engine::source::StallCounters;
 
+use crate::audio_cache_cell::AudioCacheCell;
 use crate::buffer_ahead_cell::BufferAheadCell;
 use crate::eq_profiles_cell::EqProfilesCell;
 use crate::equalizer_curve::equalizer_command;
 use crate::load::{self, resolve_and_queue_next};
 use crate::prefetch;
+use crate::source_deps::SourceDeps;
 use crate::state_hub::{Inner, StateHub};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -51,6 +53,24 @@ pub(crate) struct Deps {
     /// [`crate::source_factory::Spool`].
     pub(crate) spool_dir: Arc<PathBuf>,
     pub(crate) buffer_ahead: Arc<BufferAheadCell>,
+    /// The local track cache (D17/phase 22b) and whether it is on — read on every load
+    /// and prefetch this thread drives, same as `spool_dir`/`buffer_ahead`.
+    pub(crate) audio_cache: Arc<audio_cache::AudioCache>,
+    pub(crate) audio_cache_enabled: Arc<AudioCacheCell>,
+}
+
+impl Deps {
+    /// Bundles the pieces `load.rs`'s functions take as one `SourceDeps`, borrowed from
+    /// this `Deps`'s own owned `Arc`s.
+    fn source_deps(&self) -> SourceDeps<'_> {
+        SourceDeps {
+            stall: &self.stall,
+            spool_dir: &self.spool_dir,
+            buffer_ahead: &self.buffer_ahead,
+            audio_cache: &self.audio_cache,
+            audio_cache_enabled: &self.audio_cache_enabled,
+        }
+    }
 }
 
 /// Drains the engine's event stream for as long as `shutdown` is unset, translating each
@@ -100,9 +120,7 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                                 deps.resolver.as_ref(),
                                 deps.loudness.as_ref(),
                                 deps.preference.get(),
-                                &deps.stall,
-                                &deps.spool_dir,
-                                &deps.buffer_ahead,
+                                &deps.source_deps(),
                                 next_track,
                             )
                             .await
@@ -147,14 +165,25 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 inner.consecutive_failures = 0;
                 inner.last_credit_position = None;
                 start_new_listen_tracker(inner);
+                start_cache_promotion_tracker(inner);
                 recompute_stream_info(inner);
-                inner.queue.current().map(|track| track.id.clone())
+                let current = inner.queue.current().map(|track| track.id.clone());
+                let next = inner.queue.peek_next().map(|track| track.id.clone());
+                (current, next)
             });
             // Resets the per-track half of the network-stall counter at the one place
             // that reliably knows a new track just became current, gapless or not.
-            if let Some(track) = started {
+            if let Some(track) = &started.0 {
                 deps.stall.track_started(track.as_str());
             }
+            // Never evict the track actually playing or queued up next (D17/phase 22b),
+            // the one place that reliably knows both the moment either changes.
+            deps.audio_cache.set_protected(
+                [started.0, started.1]
+                    .into_iter()
+                    .flatten()
+                    .map(|id| id.as_str().to_string()),
+            );
         }
         // The engine emits this just before the `TrackEnded` of the track it measured, so
         // the queue has not moved on yet and `current()` is still that track.
@@ -241,12 +270,16 @@ fn credit_listen_time(inner: &mut Inner, position: TrackDuration) {
         inner.last_credit_position = None;
         return;
     }
-    if let (Some(tracker), Some(last)) = (inner.listen_tracker.as_mut(), inner.last_credit_position)
+    if let Some(last) = inner.last_credit_position
         && position >= last
     {
-        tracker.credit_playback(TrackDuration::from_secs(
-            position.as_secs() - last.as_secs(),
-        ));
+        let step = TrackDuration::from_secs(position.as_secs() - last.as_secs());
+        if let Some(tracker) = inner.listen_tracker.as_mut() {
+            tracker.credit_playback(step);
+        }
+        if let Some(cache_promotion) = inner.cache_promotion.as_mut() {
+            cache_promotion.credit_playback(step);
+        }
     }
     inner.last_credit_position = Some(position);
 }
@@ -306,6 +339,23 @@ fn start_new_listen_tracker(inner: &mut Inner) {
     }
 }
 
+/// The local-cache sibling of `start_new_listen_tracker`: restarted at every
+/// `TrackStarted`, gapless or not, from whichever `should_keep` flag `load.rs` staged
+/// in `pending_cache_keep` for the track that just became current — `None` when the
+/// cache is off or the track was itself a cache hit (see `load.rs`).
+fn start_cache_promotion_tracker(inner: &mut Inner) {
+    // Always overwritten, never left stale: a track that starts with nothing pending
+    // (the cache is off, or this track was itself a cache hit) must not go on crediting
+    // playback time towards whatever the previous track's tracker was protecting.
+    inner.cache_promotion = match (inner.pending_cache_keep.take(), inner.queue.current()) {
+        (Some(should_keep), Some(track)) => Some(crate::cache_promotion::CachePromotion::start(
+            track.duration,
+            should_keep,
+        )),
+        _ => None,
+    };
+}
+
 fn recompute_stream_info(inner: &mut Inner) {
     if let Some((quality, codec)) = inner.current_quality_codec.clone() {
         let (sample_rate, bit_depth) = inner.current_format.unwrap_or((0, None));
@@ -338,9 +388,7 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
                 deps.resolver.as_ref(),
                 deps.loudness.as_ref(),
                 deps.preference.get(),
-                &deps.stall,
-                &deps.spool_dir,
-                &deps.buffer_ahead,
+                &deps.source_deps(),
                 track,
             )
             .await;

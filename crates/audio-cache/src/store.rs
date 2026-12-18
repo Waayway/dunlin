@@ -108,6 +108,16 @@ impl AudioCache {
         })
     }
 
+    /// Drops `track_id`'s entry and deletes its file: the caller found it unreadable or
+    /// corrupt and is about to fall through to the network. A no-op if there was no
+    /// such entry.
+    pub fn invalidate(&self, track_id: &str) {
+        let mut index = self.lock_index();
+        if let Some(entry) = index.remove(&self.dir, track_id) {
+            let _ = fs::remove_file(self.dir.join(&entry.file_name));
+        }
+    }
+
     /// Call once a [`Self::lookup`] hit is actually going to be played: bumps recency
     /// (protecting it from the next eviction) and counts it in [`Self::hits`].
     pub fn record_hit(&self, track_id: &str) {
@@ -249,6 +259,30 @@ mod tests {
 
         cache.record_miss();
         assert_eq!(cache.misses(), 1);
+    }
+
+    #[test]
+    fn invalidate_drops_the_entry_and_deletes_its_file() {
+        let dir = fixture_dir("invalidate");
+        let staging = dir.join("staging");
+        let cache = AudioCache::open(dir.join("cache"), 1_000_000);
+
+        cache
+            .promote(
+                "t1",
+                "lossless",
+                &staged_file(&staging, "t1", b"0123456789"),
+                10,
+            )
+            .unwrap();
+        let path = cache.lookup("t1").unwrap().path;
+
+        cache.invalidate("t1");
+
+        assert!(cache.lookup("t1").is_none());
+        assert!(!path.exists());
+        // A no-op on a track id it has never heard of.
+        cache.invalidate("never-cached");
     }
 
     #[test]

@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 app-core = { path = "../app-core" }
 app-queue = { path = "../app-queue" }
+audio-cache = { path = "../audio-cache" }
 audio-engine = { path = "../audio-engine" }
 pollster = "0.4"
 tracing = "0.1"
