@@ -1,11 +1,13 @@
 package com.vanwaaij.dunlin.backend.rust
 
+import com.vanwaaij.dunlin.domain.AudioCacheLimit
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
 import com.vanwaaij.dunlin.domain.SleepTimer
+import uniffi.dunlin_ffi.AudioCacheLimit as FfiAudioCacheLimit
 import uniffi.dunlin_ffi.BufferAhead as FfiBufferAhead
 import uniffi.dunlin_ffi.PlaybackStatus as FfiPlaybackStatus
 import uniffi.dunlin_ffi.Quality as FfiQuality
@@ -89,5 +91,19 @@ internal object EnumMapping {
     fun bufferAhead(ahead: BufferAhead): FfiBufferAhead = when (ahead) {
         BufferAhead.Standard -> FfiBufferAhead.STANDARD
         BufferAhead.Long -> FfiBufferAhead.LONG
+    }
+
+    fun audioCacheLimit(limit: FfiAudioCacheLimit): AudioCacheLimit = when (limit) {
+        FfiAudioCacheLimit.ONE_GB -> AudioCacheLimit.OneGb
+        FfiAudioCacheLimit.FIVE_GB -> AudioCacheLimit.FiveGb
+        FfiAudioCacheLimit.TEN_GB -> AudioCacheLimit.TenGb
+        FfiAudioCacheLimit.TWENTY_GB -> AudioCacheLimit.TwentyGb
+    }
+
+    fun audioCacheLimit(limit: AudioCacheLimit): FfiAudioCacheLimit = when (limit) {
+        AudioCacheLimit.OneGb -> FfiAudioCacheLimit.ONE_GB
+        AudioCacheLimit.FiveGb -> FfiAudioCacheLimit.FIVE_GB
+        AudioCacheLimit.TenGb -> FfiAudioCacheLimit.TEN_GB
+        AudioCacheLimit.TwentyGb -> FfiAudioCacheLimit.TWENTY_GB
     }
 }

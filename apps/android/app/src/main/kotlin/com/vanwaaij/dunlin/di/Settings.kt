@@ -4,6 +4,7 @@ import com.vanwaaij.dunlin.BuildConfig
 import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
+import com.vanwaaij.dunlin.domain.AudioCacheSettings
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.resume.ResumeSettings
@@ -27,6 +28,12 @@ data class Settings(
      * playback, at the cost of mobile data for a next track that may be skipped.
      */
     val bufferAhead: BufferAhead = BufferAhead.Long,
+    /**
+     * D17/phase 22b. Off out of the box: keeps a complete copy of a played track in
+     * this device's private storage, up to the chosen size, so it plays again with no
+     * network at all.
+     */
+    val audioCache: AudioCacheSettings = AudioCacheSettings(),
     val theme: ThemeChoice = ThemeChoice.System,
     /**
      * Frame-stats measuring and its small overlay. Default OFF, and the switch only

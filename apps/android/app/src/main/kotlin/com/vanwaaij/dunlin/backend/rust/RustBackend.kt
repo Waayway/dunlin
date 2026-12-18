@@ -6,6 +6,8 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.AudioCacheSettings
+import com.vanwaaij.dunlin.domain.AudioCacheUsage
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import uniffi.dunlin_ffi.AudioCacheSettings as FfiAudioCacheSettings
 import uniffi.dunlin_ffi.DunlinCoreInterface
 import uniffi.dunlin_ffi.PlayerListener
 import uniffi.dunlin_ffi.PlayerSnapshot
@@ -331,6 +334,42 @@ class RustBackend(
         val core = ready ?: return BufferAhead.Long
         return RustCalls.readOr(BufferAhead.Long) { EnumMapping.bufferAhead(core.bufferAhead()) }
     }
+
+    override suspend fun setAudioCache(settings: AudioCacheSettings): BackendResult<Unit> =
+        onCore {
+            it.setAudioCache(
+                FfiAudioCacheSettings(
+                    enabled = settings.enabled,
+                    limit = EnumMapping.audioCacheLimit(settings.limit),
+                ),
+            )
+        }
+
+    override fun audioCache(): AudioCacheSettings {
+        val core = ready ?: return AudioCacheSettings()
+        return RustCalls.readOr(AudioCacheSettings()) {
+            val settings = core.audioCache()
+            AudioCacheSettings(
+                enabled = settings.enabled,
+                limit = EnumMapping.audioCacheLimit(settings.limit),
+            )
+        }
+    }
+
+    override fun audioCacheUsage(): AudioCacheUsage {
+        val core = ready ?: return AudioCacheUsage()
+        return RustCalls.readOr(AudioCacheUsage()) {
+            val usage = core.audioCacheUsage()
+            AudioCacheUsage(
+                usageBytes = usage.usageBytes.toLong(),
+                entryCount = usage.entryCount.toLong(),
+                hits = usage.hits.toLong(),
+                misses = usage.misses.toLong(),
+            )
+        }
+    }
+
+    override suspend fun clearAudioCache(): BackendResult<Unit> = onCore { it.clearAudioCache() }
 
     // ---- diagnostics ----
 

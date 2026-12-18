@@ -4,6 +4,8 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.AudioCacheSettings
+import com.vanwaaij.dunlin.domain.AudioCacheUsage
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
@@ -199,6 +201,23 @@ interface Backend {
 
     /** The backend's own answer, so the Settings row cannot disagree with it. */
     fun bufferAhead(): BufferAhead
+
+    /**
+     * D17/phase 22b: keep a complete copy of a track played to the end (or past
+     * halfway) in this device's private storage, up to the chosen size, so it plays
+     * again with no network at all. Lowering the limit while it is already running
+     * evicts straight away.
+     */
+    suspend fun setAudioCache(settings: AudioCacheSettings): BackendResult<Unit>
+
+    /** The backend's own answer, so the Settings row cannot disagree with it. */
+    fun audioCache(): AudioCacheSettings
+
+    /** How much the local track cache currently holds, for Settings and Diagnostics. */
+    fun audioCacheUsage(): AudioCacheUsage
+
+    /** Empties the local track cache. Tracks are cached again the next time they play through. */
+    suspend fun clearAudioCache(): BackendResult<Unit>
 
     // ---- diagnostics ----
 

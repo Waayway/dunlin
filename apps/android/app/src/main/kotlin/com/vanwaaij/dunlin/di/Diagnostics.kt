@@ -6,6 +6,9 @@ import com.vanwaaij.dunlin.backend.BackendChoice
 import com.vanwaaij.dunlin.backend.rust.CoreErrors
 import com.vanwaaij.dunlin.backend.rust.CoreStatus
 import com.vanwaaij.dunlin.backend.rust.RustDiagnostics
+import com.vanwaaij.dunlin.domain.AudioCacheSettings
+import com.vanwaaij.dunlin.domain.AudioCacheUsage
+import com.vanwaaij.dunlin.domain.ByteFormat
 import com.vanwaaij.dunlin.domain.LoginStatus
 import com.vanwaaij.dunlin.domain.NetworkStats
 import com.vanwaaij.dunlin.images.ImageCounters
@@ -46,6 +49,12 @@ data class Diagnostics(
      * already existed for this screen.
      */
     val buffering: String = bufferingLine(NetworkStats(0, 0)),
+    /**
+     * "on, 1.2 GB, 87 tracks, 41 hits / 12 misses" or "off" (D17/phase 22b) — the local
+     * track cache next to the network/audio lines above, since all three are about why
+     * (or whether) playback needed the network.
+     */
+    val audioCache: String = audioCacheLine(AudioCacheSettings(), AudioCacheUsage()),
     /** The cover loader's counters; see `images/ImageCounters`. */
     val covers: String = "no covers loaded yet",
     /** `running / foreground`, `running / background` or `not running`. */
@@ -72,6 +81,7 @@ data class Diagnostics(
         appendLine("login:         $loginState $account".trimEnd())
         appendLine("audio sink:    $audioSink")
         appendLine("buffering:     $buffering")
+        appendLine("cache:         $audioCache")
         appendLine("covers:        $covers")
         appendLine("service:       $service")
         appendLine("controller:    $controller")
@@ -98,6 +108,8 @@ data class Diagnostics(
             notifications: NotificationAccess = NotificationAccess.NotAsked,
             batteryExempt: Boolean = false,
             network: NetworkStats = NetworkStats(0, 0),
+            audioCache: AudioCacheSettings = AudioCacheSettings(),
+            audioCacheUsage: AudioCacheUsage = AudioCacheUsage(),
         ): Diagnostics = Diagnostics(
             requested = requested,
             active = active,
@@ -112,6 +124,7 @@ data class Diagnostics(
             lastError = RustDiagnostics.lastError(),
             audioSink = AudioSinkReport.describe(),
             buffering = bufferingLine(network),
+            audioCache = audioCacheLine(audioCache, audioCacheUsage),
             covers = ImageCounters.describe(),
             service = PlaybackReport.serviceLine(),
             controller = PlaybackReport.controller,
@@ -163,3 +176,15 @@ private fun bufferingLine(network: NetworkStats): String {
     return "Network: ${network.stalls} stall(s), ${"%.1f".format(waitedSecs)} s waited; " +
         "Audio: ${AudioSinkReport.underrunCount()} underrun(s)"
 }
+
+/**
+ * "on, 1.2 GB, 87 tracks, 41 hits / 12 misses" or "off" — see [Diagnostics.audioCache].
+ * A top-level function for the same reason [bufferingLine] is one.
+ */
+private fun audioCacheLine(settings: AudioCacheSettings, usage: AudioCacheUsage): String =
+    if (!settings.enabled) {
+        "off"
+    } else {
+        "on, ${ByteFormat.human(usage.usageBytes)}, ${usage.entryCount} tracks, " +
+            "${usage.hits} hits / ${usage.misses} misses"
+    }

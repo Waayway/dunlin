@@ -10,6 +10,8 @@ import com.vanwaaij.dunlin.domain.AlbumDetail
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.ArtistId
+import com.vanwaaij.dunlin.domain.AudioCacheSettings
+import com.vanwaaij.dunlin.domain.AudioCacheUsage
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.DeviceLoginTiming
 import com.vanwaaij.dunlin.domain.EqEditTarget
@@ -73,6 +75,17 @@ class FakeBackend(
 
     /** D17/phase 22a. Nothing here ever touches the network, so it has no effect. */
     private var bufferAheadSetting: BufferAhead = BufferAhead.Long
+
+    /** D17/phase 22b. Nothing here ever writes a file, so there is nothing to cache. */
+    private var audioCacheSettings: AudioCacheSettings = AudioCacheSettings()
+
+    /**
+     * A fixed fixture once the setting is on, so the owner's walkthrough and a
+     * screenshot see a plausible Storage row and Diagnostics line rather than a cache
+     * that always reads empty — this fake does not simulate an actual download. Reset
+     * to zero by [clearAudioCache] and by [logout], the same as the real core's cache.
+     */
+    private var audioCacheUsage: AudioCacheUsage = AudioCacheUsage()
 
     // ---- equalizer (phase 16) ----
     private var defaultEqualizer = EqualizerSettings(EqPreset.Flat, emptyList(), 0f, false)
@@ -357,6 +370,21 @@ class FakeBackend(
 
     override fun bufferAhead(): BufferAhead = bufferAheadSetting
 
+    override suspend fun setAudioCache(settings: AudioCacheSettings): BackendResult<Unit> = mutex.withLock {
+        audioCacheSettings = settings
+        audioCacheUsage = if (settings.enabled) FIXTURE_USAGE else AudioCacheUsage()
+        BackendResult.Ok(Unit)
+    }
+
+    override fun audioCache(): AudioCacheSettings = audioCacheSettings
+
+    override fun audioCacheUsage(): AudioCacheUsage = audioCacheUsage
+
+    override suspend fun clearAudioCache(): BackendResult<Unit> = mutex.withLock {
+        audioCacheUsage = AudioCacheUsage()
+        BackendResult.Ok(Unit)
+    }
+
     // ---- diagnostics ----
 
     /** Nothing here ever touches the network, so there is nothing to have waited for. */
@@ -386,7 +414,13 @@ class FakeBackend(
     override suspend fun finishLogin(redirectUrl: String): BackendResult<Unit> =
         mutex.withLock { login.finishLogin(redirectUrl) }
 
-    override suspend fun logout(): BackendResult<Unit> = mutex.withLock { login.logout() }
+    override suspend fun logout(): BackendResult<Unit> = mutex.withLock {
+        // Privacy/hygiene (D17/phase 22b): nothing cached here is tied to an account on
+        // disk, but signing out is still the moment nothing kept for one user should
+        // outlive it — the same reasoning `dunlin_core::Core::logout` has.
+        audioCacheUsage = AudioCacheUsage()
+        login.logout()
+    }
 
     /**
      * Settings > Developer picked another scripted sign-in. Applied immediately rather than
@@ -430,6 +464,14 @@ class FakeBackend(
         private const val SEARCH_LIMIT = 25
         private const val LIBRARY_ALBUMS = 8
         private const val NO_LYRICS_EVERY = 4
+
+        /** "1.2 GB, 87 tracks, 41 hits / 12 misses" — the brief's own Diagnostics example. */
+        private val FIXTURE_USAGE = AudioCacheUsage(
+            usageBytes = 1_288_490_189L,
+            entryCount = 87L,
+            hits = 41L,
+            misses = 12L,
+        )
 
         private val LYRIC_LINES = listOf(
             "The tide goes out past the breakwater",

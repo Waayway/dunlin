@@ -137,6 +137,8 @@ class AppContainer private constructor(
         notifications = notifications(),
         batteryExempt = batteryExempt(),
         network = backend.networkStats(),
+        audioCache = backend.audioCache(),
+        audioCacheUsage = backend.audioCacheUsage(),
     )
 
     /** What the last `library()` call answered; the one fact Diagnostics cannot read. */
@@ -155,6 +157,13 @@ class AppContainer private constructor(
      */
     fun probeLibrary() {
         scope.launch { libraryLoad = describeLibrary() }
+    }
+
+    /** Settings > "Clear audio cache" (D17/phase 22b), behind the screen's own confirm. */
+    fun clearAudioCache() {
+        scope.launch {
+            backend.clearAudioCache().reportFailure(feedback, UserAction.ClearAudioCache)
+        }
     }
 
     private suspend fun describeLibrary(): String {
@@ -206,6 +215,13 @@ class AppContainer private constructor(
             settings.state.collect { current ->
                 backend.setBufferAhead(current.bufferAhead)
                     .reportFailure(feedback, UserAction.SetBufferAhead)
+            }
+        }
+        // Settings > "Keep played tracks" (D17/phase 22b), the same one-writer reasoning.
+        scope.launch {
+            settings.state.collect { current ->
+                backend.setAudioCache(current.audioCache)
+                    .reportFailure(feedback, UserAction.SetAudioCache)
             }
         }
         // Settings > Developer > Pretend output, the fake's stand-in for an AudioManager

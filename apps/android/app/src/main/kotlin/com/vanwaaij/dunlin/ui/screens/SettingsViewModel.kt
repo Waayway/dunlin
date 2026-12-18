@@ -7,6 +7,7 @@ import com.vanwaaij.dunlin.backend.FakeOutput
 import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.di.SettingsStore
+import com.vanwaaij.dunlin.domain.AudioCacheLimit
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
@@ -37,6 +38,15 @@ class SettingsViewModel(
      * collects it and pushes it into the backend, the same reasoning the AI filter uses.
      */
     fun setBufferAhead(ahead: BufferAhead) = store.setBufferAhead(ahead)
+
+    /**
+     * Settings > "Keep played tracks". Only the store is written:
+     * [com.vanwaaij.dunlin.di.AppContainer] collects it and pushes it into the backend,
+     * the same reasoning read-ahead uses.
+     */
+    fun setAudioCacheEnabled(enabled: Boolean) = store.setAudioCacheEnabled(enabled)
+
+    fun setAudioCacheLimit(limit: AudioCacheLimit) = store.setAudioCacheLimit(limit)
 
     fun setTheme(theme: ThemeChoice) = store.setTheme(theme)
 

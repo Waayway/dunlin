@@ -2,6 +2,9 @@ package com.vanwaaij.dunlin.backend.rust
 
 import uniffi.dunlin_ffi.AlbumDetail
 import uniffi.dunlin_ffi.ArtistDetail
+import uniffi.dunlin_ffi.AudioCacheLimit
+import uniffi.dunlin_ffi.AudioCacheSettings
+import uniffi.dunlin_ffi.AudioCacheUsage
 import uniffi.dunlin_ffi.BufferAhead
 import uniffi.dunlin_ffi.CoreInfo
 import uniffi.dunlin_ffi.DunlinCoreInterface
@@ -140,6 +143,15 @@ internal open class FakeCore(
     override fun bufferAhead(): BufferAhead = BufferAhead.LONG
 
     override suspend fun setBufferAhead(ahead: BufferAhead) = answer("setBufferAhead:$ahead", Unit)
+
+    override fun audioCache(): AudioCacheSettings = AudioCacheSettings(enabled = false, limit = AudioCacheLimit.FIVE_GB)
+
+    override suspend fun setAudioCache(settings: AudioCacheSettings) = answer("setAudioCache:$settings", Unit)
+
+    override fun audioCacheUsage(): AudioCacheUsage =
+        AudioCacheUsage(usageBytes = 0uL, entryCount = 0uL, hits = 0uL, misses = 0uL)
+
+    override suspend fun clearAudioCache() = answer("clearAudioCache", Unit)
 
     /**
      * Null and all-zero, which is what a *fake* core answers on the Rust side too

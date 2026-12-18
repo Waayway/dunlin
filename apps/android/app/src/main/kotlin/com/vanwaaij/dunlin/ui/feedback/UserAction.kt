@@ -53,6 +53,12 @@ enum class UserAction(
     /** Settings > "Read-ahead" (D17/phase 22a): a write that reaches the core. */
     SetBufferAhead(phrase = "apply the read-ahead setting"),
 
+    /** Settings > "Keep played tracks" (D17/phase 22b): a write that reaches the core. */
+    SetAudioCache(phrase = "apply the local track cache setting"),
+
+    /** Settings > "Clear audio cache" (D17/phase 22b). */
+    ClearAudioCache(phrase = "clear the local track cache"),
+
     /**
      * Settings > Equalizer: a curve, a preset, the pre-amp or the headroom switch. One
      * action for all of them — a drag sends many writes and a per-control sentence would

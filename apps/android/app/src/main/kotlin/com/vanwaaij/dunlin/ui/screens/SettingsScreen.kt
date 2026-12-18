@@ -8,13 +8,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendChoice
@@ -23,7 +29,11 @@ import com.vanwaaij.dunlin.backend.LoginScenario
 import com.vanwaaij.dunlin.di.Diagnostics
 import com.vanwaaij.dunlin.di.Settings
 import com.vanwaaij.dunlin.domain.AiFilter
+import com.vanwaaij.dunlin.domain.AudioCacheLimit
+import com.vanwaaij.dunlin.domain.AudioCacheSettings
+import com.vanwaaij.dunlin.domain.AudioCacheUsage
 import com.vanwaaij.dunlin.domain.BufferAhead
+import com.vanwaaij.dunlin.domain.ByteFormat
 import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.ui.theme.Dimens
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
@@ -39,6 +49,9 @@ fun SettingsScreen(
     onAllowAiChange: (Boolean) -> Unit,
     onQualityChange: (Quality) -> Unit,
     onBufferAheadChange: (BufferAhead) -> Unit,
+    onAudioCacheEnabledChange: (Boolean) -> Unit,
+    onAudioCacheLimitChange: (AudioCacheLimit) -> Unit,
+    onClearAudioCache: () -> Unit,
     onThemeChange: (ThemeChoice) -> Unit,
     onOpenCarSettings: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -53,6 +66,7 @@ fun SettingsScreen(
     onLoginScenarioChange: (LoginScenario) -> Unit = {},
     onFakeOutputChange: (FakeOutput) -> Unit = {},
     diagnostics: Diagnostics = Diagnostics.of(BackendChoice.DEFAULT, BackendChoice.DEFAULT),
+    audioCacheUsage: AudioCacheUsage = AudioCacheUsage(),
     onCopyDiagnostics: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
     onOpenBatterySettings: () -> Unit = {},
@@ -131,6 +145,16 @@ fun SettingsScreen(
             selected = settings.bufferAhead,
             label = { it.label },
             onSelect = onBufferAheadChange,
+        )
+
+        HorizontalDivider()
+
+        AudioCacheSection(
+            settings = settings.audioCache,
+            usage = audioCacheUsage,
+            onEnabledChange = onAudioCacheEnabledChange,
+            onLimitChange = onAudioCacheLimitChange,
+            onClear = onClearAudioCache,
         )
 
         HorizontalDivider()
@@ -293,6 +317,62 @@ private fun DiagnosticsCard(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(onClick = onOpenBatterySettings) { Text("Open battery settings") }
+}
+
+/**
+ * Settings > "Keep played tracks" (D17/phase 22b): the switch, the size choice (visible
+ * only while it is on), "Currently using X" and a "Clear audio cache" button behind a
+ * confirmation — the same reasoning [AccountSection]'s sign-out confirmation has: this
+ * throws away what is on disk, not something to do by a mis-tap.
+ */
+@Composable
+private fun AudioCacheSection(
+    settings: AudioCacheSettings,
+    usage: AudioCacheUsage,
+    onEnabledChange: (Boolean) -> Unit,
+    onLimitChange: (AudioCacheLimit) -> Unit,
+    onClear: () -> Unit,
+) {
+    var confirmingClear by remember { mutableStateOf(false) }
+
+    SwitchRow(
+        title = "Keep played tracks",
+        body = "Keeps tracks you play on this device so they play without a connection " +
+            "and without interruptions. Uses up to the chosen size.",
+        checked = settings.enabled,
+        onCheckedChange = onEnabledChange,
+    )
+    if (settings.enabled) {
+        ChipRow(
+            options = AudioCacheLimit.entries,
+            selected = settings.limit,
+            label = { it.label },
+            onSelect = onLimitChange,
+        )
+        Text(
+            text = "Currently using ${ByteFormat.human(usage.usageBytes)} (${usage.entryCount} tracks).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    OutlinedButton(onClick = { confirmingClear = true }) { Text("Clear audio cache") }
+
+    if (confirmingClear) {
+        AlertDialog(
+            onDismissRequest = { confirmingClear = false },
+            title = { Text("Clear the audio cache?") },
+            text = { Text("Played tracks are cached again the next time they play through.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingClear = false
+                    onClear()
+                }) { Text("Clear cache") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingClear = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
