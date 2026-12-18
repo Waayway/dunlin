@@ -82,7 +82,7 @@ class DunlinSessionCallback(
         args: Bundle,
     ): ListenableFuture<SessionResult> {
         if (customCommand.customAction != FavoriteCommand.ACTION) {
-            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
         }
         val track = (session.player as? DunlinPlayer)?.currentTrack
         if (track == null) {
