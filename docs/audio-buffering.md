@@ -116,6 +116,89 @@ spooling, finishes exactly as it started. It reaches the engine through `PlayerS
 Android through `dunlin-ffi`'s `set_buffer_ahead`/`buffer_ahead`, pushed reactively from the Kotlin settings
 store the same way the AI-track filter already is.
 
+## Local cache (D17, phase 22b)
+
+The second half of D17: a **setting, off by default**, that keeps a complete copy of a track that was
+actually played (to the end, or at least half of it) in the app's private storage, up to a size the owner
+picks, replayed from disk with no network at all. Unlike the spool above, this storage survives a track
+change, a restart and a crash — it is a cache, not a buffer — which is exactly why D2 (no audio caching in
+any release) had to be explicitly, personally reversed for this one owner's own builds (D17) rather than
+quietly extended to cover it.
+
+### What is cached, and when
+
+A track is promoted into the cache only once it has actually played past the point of no return: credited
+*playing* time (never a seek's jump, never paused time — the same accounting `app_core::ListenTracker`
+already uses for scrobbling) reaching half the track's duration (`playback::cache_promotion::CachePromotion`).
+A track skipped before that — including a gapless-prefetched *next* track that never starts, or starts and
+is skipped early — is never kept: its spool file is deleted exactly as it always was under `BufferAhead::Long`.
+There is no separate "finished to the end" check: playing a track through to its end necessarily plays past
+its own halfway point first, so the one threshold covers both of the brief's cases.
+
+Mechanically, this rides on top of the phase 22a spool rather than fetching a track twice: enabling the cache
+makes `playback::source_factory::build_source` spool the track in full even if `Read-ahead` is set to
+`Standard` (there is otherwise never a complete file to keep), and `audio_engine::source::spool::SpoolSource`
+gained a `Promotion` — a `should_keep` flag, read only at `Drop`, and an `on_promote` callback run with the
+finished file's path instead of deleting it. `CachePromotion` is what flips that flag, from the very same
+position ticks that already credit a listen. The flag is staged (`Inner::pending_cache_keep`) between the
+source being built and the engine's own `TrackStarted` confirming which track it was actually for, so a load
+that gets superseded before it is ever confirmed current cannot credit playback time — or a promotion —
+against the wrong track.
+
+### The cache itself (`audio-cache`, a new crate)
+
+A small, platform-free crate (compiles for Android unchanged, like `audio-engine`) holding an on-disk,
+size-bounded, least-recently-used cache: `AudioCache::{lookup, record_hit, record_miss, promote, invalidate,
+clear, set_max_bytes, set_protected}`. Each entry's on-disk name is a hash of the track id *and* quality
+(`audio_cache::key::file_name`) — never the title, same discipline the spool's own file names already follow.
+An index file (`index.json`, write-temp-then-rename, the same atomicity `app_settings`'s own settings file
+uses) holds each entry's file name, size, quality and a logical recency counter (not wall time, so eviction
+order is exact and deterministic to test). Loading the index verifies every entry against the directory it
+describes: a missing file or one whose recorded size no longer matches is dropped — and the stray file, if
+any, removed — rather than trusted, so a crash can never leave the index pointing at something missing or
+half-written. Eviction walks oldest-used-first until back under budget, skipping whatever `set_protected` was
+last told is the track currently playing or queued up next (`playback::events`, at every `TrackStarted`).
+
+Replaying a cache hit never touches the network: `load.rs` looks the track up *before* calling the
+`StreamResolver` at all, and only calls it when there is no hit or the cached quality is too low for what
+`QualityPreference` now asks for (`source_factory::cache_write::{minimum_quality, cached_quality_is_sufficient}`)
+— in which case the network is used and, once that new download is itself played past halfway, it replaces
+the old entry (`AudioCache::promote` always keeps at most one entry per track, deleting the file it replaces).
+A cached file that turns out unreadable or corrupt is dropped from the index and the resolve falls through to
+the network, logged, exactly as the brief asks.
+
+### Where it lives, and its limits
+
+Durable storage, not disposable cache storage, on purpose — unlike the spool and the cover-art cache, which
+the OS may clear without asking and which would be useless here: desktop under `directories::ProjectDirs`'
+**data** dir (`~/.local/share/dunlin/audio-cache` on Linux, the same directory `app_history`'s SQLite file
+already uses), Android under a subdirectory of `Context.getNoBackupFilesDir()` — chosen over `getCacheDir()`
+for the same reason, and excluded from Android's auto-backup so a cached track is never silently copied to
+a cloud backup either. The size is one of four choices (1/5/10/20 GB, default 5 — `app_core::AudioCacheLimit`),
+off by default (`app_core::AudioCacheSettings`); lowering the limit evicts down to it immediately
+(`AudioCache::set_max_bytes`), the same "now, not at the next write" promise the cover-art cache already
+makes. Settings schema v16 → v17 (`app_settings::migrate`): purely additive, so there is no `upgrade_16_to_17`
+— an older file's missing field lands on `AudioCacheSettings::default()`, which is exactly the "no cache at
+all" behaviour it already had.
+
+### Privacy, hygiene, and what is honestly *not* done
+
+Nothing here is encrypted — it sits in the app's own private storage (not the device's shared media store),
+which this document says plainly rather than overclaiming. Signing out clears it (`dunlin_core::Core::logout`,
+which is the one path both the desktop's own sign-out action and Android's FFI `logout` both call), so nothing
+cached under one TIDAL account outlives that session on a shared machine. It never leaves the device: there is
+no export, and no code path anywhere sends a cached file, its path, or its index anywhere but the local
+filesystem.
+
+**Desktop** has the Storage section's switch, size choice, "Currently using X" and "Clear cache" button next
+to the cover-art cache row, and a `tracing::info!` line (on/off, limit, usage, entry count, hits, misses)
+logged whenever the setting is applied. **Android's FFI surface and Settings/Diagnostics screens were not
+wired in this phase** — see the phase 22b report for exactly why and what is left. The shared Rust core
+(`audio-cache`, `audio-engine`'s `Promotion`, `playback`'s wiring, the settings schema) already compiles for
+Android (`scripts/check-core-deps.sh`, `scripts/check-android-core.sh` both pass) and needs no further
+changes to work there; only the Kotlin side of the bridge — `dunlin-ffi`'s exported methods and
+`SettingsScreen`/`Diagnostics` — remains to be written before a phone build can turn the setting on at all.
+
 ## What the tests actually proved
 
 - The stall counter: a fake slow source causes a measured, logged stall, and the count/wait survive a track
@@ -139,7 +222,27 @@ store the same way the AI-track filter already is.
   (`playback::engine_player::tests`).
 - The settings migration and round trip, Rust-side and through `dunlin-ffi`'s FFI surface
   (`app_settings::migrate::tests`, `dunlin_core`/`dunlin_ffi` settings tests), and the Kotlin enum mapping
-  on the JVM (`MappingTest`).
+  on the JVM (`MappingTest`) — all for `buffer_ahead`; see below for what `audio_cache` has and has not.
+- The cache core (`audio_cache::tests`, spread across `key`/`index`/`store`): promote-then-hit; LRU order
+  with a logical recency clock; lowering the limit evicts immediately; the currently-playing track survives
+  eviction even as the oldest entry; promoting a track again at a different quality replaces the old file and
+  deletes it; `clear` empties both the files and the index; a missing index, a truncated (corrupt) index, an
+  entry whose file is missing, and an entry whose file is the wrong size (a stand-in for a crash mid-write)
+  are all dropped rather than trusted, without panicking; the on-disk file name never contains the track id
+  or a title.
+- The spool's promotion mechanism in isolation (`audio_engine::source::spool::tests`): a fully downloaded
+  file with `should_keep` set is handed to `on_promote` instead of deleted; one abandoned partway through is
+  deleted even with `should_keep` set (never a partial file kept); one finished but never asked to be kept is
+  deleted exactly as before this phase existed.
+- The wiring in `playback` (`source_factory::tests`, `cache_promotion::tests`): a cache-write request forces
+  full spooling even under `BufferAhead::Standard` and promotes the finished file into a real `AudioCache` on
+  drop once kept; the played-enough tracker crosses its threshold at exactly half a track's duration (not
+  `ListenTracker`'s lower scrobble minimum), including for a short track, and never crosses it on an early
+  skip; quality tags round-trip through their on-disk string and an unrecognised one reads as the lowest
+  quality rather than failing; every `QualityPreference` has a minimum quality a hit must meet.
+- Default-off changes nothing: with the cache disabled, `load.rs` never calls into `AudioCache` at all (no
+  lookup, no promotion wiring is even constructed) — the same "byte-for-byte today's behaviour" proof
+  `BufferAhead::Standard` already has for the spool.
 
 ## What is not proven
 
@@ -148,3 +251,16 @@ uses a local loopback HTTP/DASH fixture server or an in-memory fake source; the 
 simulate a drop by the test server closing early, not by an actual cell hand-over. The owner's own drive is
 what will tell whether the Diagnostics `buffering:` line actually lands on "stalls" or "underruns" for his
 reported stutter, and whether `Long` measurably reduces it.
+
+The local cache adds its own gaps on top of that. Nothing exercises a *real* cache hit end to end through a
+running `EnginePlayer` (play a real-shaped track past halfway, drop it, reload the same track id, and assert
+the network fake was never called) — the coverage above proves each link of that chain (the promotion flag,
+the spool handing off its file, the cache storing and returning it, the quality-floor comparison) separately
+rather than as one running player, for lack of remaining time in this phase. Android's half is entirely
+unbuilt (see the "Privacy, hygiene" section above and the phase 22b report), so nothing here says anything
+about a phone's `noBackupFilesDir`, its storage limits, or Android's own backup exclusion actually behaving
+as documented — that is read from the platform's own documentation, not exercised by a test. And the
+"never evict the playing/next track" guarantee is proven at the `audio_cache` level (a protected key survives
+eviction) and wired from `playback::events` on every `TrackStarted`, but not proven against a real race
+between a promotion on one thread and an eviction from another beyond what the crate's own mutex already
+serialises — there is no stress test hammering both at once.
