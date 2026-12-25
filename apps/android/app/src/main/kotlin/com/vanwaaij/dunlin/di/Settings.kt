@@ -29,6 +29,12 @@ data class Settings(
      */
     val bufferAhead: BufferAhead = BufferAhead.Long,
     /**
+     * Phase 25/D18. On out of the box, same as the shared core's own default: when the
+     * queue runs out (repeat off, nothing queued after the current track), keep
+     * playing recommendations seeded from it instead of stopping.
+     */
+    val autoplay: Boolean = true,
+    /**
      * D17/phase 22b. Off out of the box: keeps a complete copy of a played track in
      * this device's private storage, up to the chosen size, so it plays again with no
      * network at all.

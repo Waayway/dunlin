@@ -157,6 +157,7 @@ private fun SettingsPreview() {
             onAllowAiChange = {},
             onQualityChange = {},
             onBufferAheadChange = {},
+            onAutoplayChange = {},
             onAudioCacheEnabledChange = {},
             onAudioCacheLimitChange = {},
             onClearAudioCache = {},

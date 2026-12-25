@@ -49,6 +49,7 @@ fun SettingsRoute(
         onAllowAiChange = viewModel::setAllowAiTracks,
         onQualityChange = viewModel::setQuality,
         onBufferAheadChange = viewModel::setBufferAhead,
+        onAutoplayChange = viewModel::setAutoplay,
         onAudioCacheEnabledChange = viewModel::setAudioCacheEnabled,
         onAudioCacheLimitChange = viewModel::setAudioCacheLimit,
         onClearAudioCache = container::clearAudioCache,

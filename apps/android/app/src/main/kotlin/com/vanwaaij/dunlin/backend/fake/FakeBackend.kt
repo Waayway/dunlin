@@ -76,6 +76,12 @@ class FakeBackend(
     /** D17/phase 22a. Nothing here ever touches the network, so it has no effect. */
     private var bufferAheadSetting: BufferAhead = BufferAhead.Long
 
+    /**
+     * Phase 25/D18. This fake never ends a queue on its own, so there is nothing to
+     * trigger it, but the setting itself still round-trips for the Settings row.
+     */
+    private var autoplaySetting: Boolean = true
+
     /** D17/phase 22b. Nothing here ever writes a file, so there is nothing to cache. */
     private var audioCacheSettings: AudioCacheSettings = AudioCacheSettings()
 
@@ -369,6 +375,13 @@ class FakeBackend(
     }
 
     override fun bufferAhead(): BufferAhead = bufferAheadSetting
+
+    override suspend fun setAutoplay(enabled: Boolean): BackendResult<Unit> = mutex.withLock {
+        autoplaySetting = enabled
+        BackendResult.Ok(Unit)
+    }
+
+    override fun autoplay(): Boolean = autoplaySetting
 
     override suspend fun setAudioCache(settings: AudioCacheSettings): BackendResult<Unit> = mutex.withLock {
         audioCacheSettings = settings

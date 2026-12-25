@@ -144,6 +144,10 @@ internal open class FakeCore(
 
     override suspend fun setBufferAhead(ahead: BufferAhead) = answer("setBufferAhead:$ahead", Unit)
 
+    override fun autoplay(): Boolean = true
+
+    override suspend fun setAutoplay(enabled: Boolean) = answer("setAutoplay:$enabled", Unit)
+
     override fun audioCache(): AudioCacheSettings = AudioCacheSettings(enabled = false, limit = AudioCacheLimit.FIVE_GB)
 
     override suspend fun setAudioCache(settings: AudioCacheSettings) = answer("setAudioCache:$settings", Unit)

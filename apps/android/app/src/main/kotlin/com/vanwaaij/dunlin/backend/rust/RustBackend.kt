@@ -335,6 +335,14 @@ class RustBackend(
         return RustCalls.readOr(BufferAhead.Long) { EnumMapping.bufferAhead(core.bufferAhead()) }
     }
 
+    override suspend fun setAutoplay(enabled: Boolean): BackendResult<Unit> =
+        onCore { it.setAutoplay(enabled) }
+
+    override fun autoplay(): Boolean {
+        val core = ready ?: return true
+        return RustCalls.readOr(true) { core.autoplay() }
+    }
+
     override suspend fun setAudioCache(settings: AudioCacheSettings): BackendResult<Unit> =
         onCore {
             it.setAudioCache(

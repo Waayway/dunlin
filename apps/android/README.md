@@ -722,6 +722,12 @@ underrun(s)` and says which of the two possible causes it was: a stall count cli
 dry (what Settings → Read-ahead's `Long` option, on by default, is meant to prevent on a weak connection);
 an underrun count climbing means the audio thread itself ran dry instead. See `docs/audio-buffering.md`.
 
+Let a playlist or album play all the way to its last track (repeat off, nothing queued after it) and keep
+listening: with **Settings → Autoplay** on (the default), it should keep going with similar music instead of
+stopping. Turning the switch off and doing the same thing should make it stop exactly as it always did. The
+queue screen does not yet mark which tracks autoplay added (the desktop queue page does) — see
+`docs/autoplay.md`.
+
 ### Stage E — ten minutes in the background
 
 Start something playing, press home, leave the phone alone for ten minutes (lock it), then come back.

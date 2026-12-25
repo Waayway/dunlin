@@ -49,6 +49,7 @@ fun SettingsScreen(
     onAllowAiChange: (Boolean) -> Unit,
     onQualityChange: (Quality) -> Unit,
     onBufferAheadChange: (BufferAhead) -> Unit,
+    onAutoplayChange: (Boolean) -> Unit,
     onAudioCacheEnabledChange: (Boolean) -> Unit,
     onAudioCacheLimitChange: (AudioCacheLimit) -> Unit,
     onClearAudioCache: () -> Unit,
@@ -145,6 +146,15 @@ fun SettingsScreen(
             selected = settings.bufferAhead,
             label = { it.label },
             onSelect = onBufferAheadChange,
+        )
+
+        HorizontalDivider()
+
+        SwitchRow(
+            title = "Autoplay",
+            body = "When your queue ends, keep playing similar music.",
+            checked = settings.autoplay,
+            onCheckedChange = onAutoplayChange,
         )
 
         HorizontalDivider()

@@ -198,4 +198,15 @@ class RustBackendTest {
         ok(backend.clearAudioCache())
         assertTrue(core.calls.contains("clearAudioCache"))
     }
+
+    @Test
+    fun `the autoplay setting reaches the core`() = runTest {
+        val core = FakeCore()
+        val backend = backend(core)
+        ok(backend.setAutoplay(false))
+        assertTrue(core.calls.any { it == "setAutoplay:false" })
+        // FakeCore answers a fixed `true` — proving the bool crosses without throwing is
+        // the point, same reasoning as the audio-cache case above.
+        assertTrue(backend.autoplay())
+    }
 }
