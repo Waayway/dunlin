@@ -3,8 +3,8 @@
 mod support;
 
 use dunlin_core::Core;
-use dunlin_core::dto::LoginStatus;
-use support::{SEED, run};
+use dunlin_core::dto::{LoginStatus, PlaySource};
+use support::{ALBUM, SEED, run};
 
 #[test]
 fn a_fresh_core_is_signed_out() {
@@ -47,6 +47,30 @@ fn signing_out_goes_back_to_the_start() {
     run(core.poll_device_login()).expect("signed in");
     run(core.logout()).expect("signed out");
     assert_eq!(core.login_status(), LoginStatus::LoggedOut);
+}
+
+/// D26: signing out must not leave the player bar going on showing (or playing) the
+/// track from the account that just left — a shared-machine privacy concern, same as
+/// the audio cache clear right next to this call.
+#[test]
+fn signing_out_stops_and_clears_whatever_was_playing() {
+    let core = Core::fake(SEED);
+    run(core.poll_device_login()).expect("signed in");
+    run(core.play(PlaySource::Album {
+        id: ALBUM.to_string(),
+        start_at: None,
+    }))
+    .expect("the fixture album plays");
+    assert!(core.player_state().current.is_some());
+
+    run(core.logout()).expect("signed out");
+
+    let snapshot = core.player_state();
+    assert!(
+        snapshot.current.is_none(),
+        "nothing should keep showing as playing once signed out"
+    );
+    assert!(snapshot.context_queue.is_empty());
 }
 
 #[test]

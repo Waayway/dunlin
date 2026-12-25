@@ -1232,6 +1232,11 @@ mod tests {
                 FixtureResolver::default().with_fixture("t1", &path),
             );
             pollster::block_on(player.set_speed(speed)).unwrap();
+            // Subscribed before the queue starts: the queue ending clears
+            // `PlayerState.position` back to zero (the empty-player state, D26), so
+            // whether the track actually reached close to its own end has to be read
+            // off the snapshots played *through*, not the final one.
+            let snapshots = player.subscribe();
             let started = Instant::now();
             pollster::block_on(player.load_queue(
                 vec![track("t1", 4)],
@@ -1241,18 +1246,26 @@ mod tests {
             ))
             .unwrap();
             let state = wait_until(&player, Duration::from_secs(15), |s| {
-                s.status == PlaybackStatus::Stopped && s.position.as_secs() > 0
+                // Not just `status == Stopped`: that is also true before playback has
+                // even started. `queue_index` going back to `None` is what marks the
+                // queue as genuinely finished (D26's empty state), the moment at which
+                // `status` settles on `Stopped` for good too.
+                s.status == PlaybackStatus::Stopped && s.queue_index.is_none()
             });
             elapsed.push(started.elapsed());
+            let max_position = std::iter::from_fn(|| snapshots.try_recv().ok())
+                .map(|s| s.position.as_secs())
+                .max()
+                .unwrap_or(0);
             assert_eq!(
                 state.speed, speed,
                 "the speed stays visible in the state while it plays"
             );
             assert!(
-                state.position.as_secs() >= 3,
+                max_position >= 3,
                 "at {} the position should have reached the track's own 4 s, got {:?}",
                 speed.label(),
-                state.position
+                max_position
             );
         }
 
@@ -1386,6 +1399,88 @@ mod tests {
             state.status == PlaybackStatus::Stopped && state.position.as_secs() > 0
         });
         assert!(cache.is_empty(), "nothing should have been measured");
+
+        cleanup(&dir);
+    }
+
+    /// D26: a queue that ends naturally (repeat off, no user queue, nothing to wrap
+    /// to) must not go on showing the track that just finished — the player bar and
+    /// the now-playing page read `current_track()`/`queue_index` as "nothing loaded",
+    /// not "the last thing that happened to play".
+    #[test]
+    fn a_queue_that_ends_naturally_goes_back_to_the_empty_state() {
+        let dir = fixture_dir("ends-naturally-empty");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 1.0, 440.0);
+
+        let player = player_with(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 1)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        let state = wait_until(&player, Duration::from_secs(5), |state| {
+            // Not just `status == Stopped`: that is also true before playback has
+            // even started. `queue_index` is what tells the two apart.
+            state.status == PlaybackStatus::Stopped && state.queue_index.is_none()
+        });
+        assert!(state.queue.is_empty());
+        assert_eq!(state.queue_index, None);
+        assert_eq!(state.current_track(), None);
+        assert_eq!(state.position, TrackDuration::ZERO);
+        assert_eq!(state.stream, None);
+        assert_eq!(state.context, PlayContext::None);
+
+        cleanup(&dir);
+    }
+
+    /// D26: when every automatic retry after a natural end fails to resolve (the
+    /// `load::load_with_retry` cascade gives up after `MAX_CONSECUTIVE_FAILURES`), the
+    /// player must land on the same empty state as a clean end — not on the last track
+    /// it tried and failed. The error that explains why is kept, so the player bar's
+    /// dismissible error line still has something to show.
+    #[test]
+    fn giving_up_after_repeated_resolve_failures_also_empties_the_state() {
+        let dir = fixture_dir("gives-up-empty");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 1.0, 440.0);
+
+        let player = player_with(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            // "t2"/"t3"/"t4" are deliberately left unregistered, standing in for
+            // tracks that fail to resolve (geo-blocked/unavailable/subscription) —
+            // three in a row is `load::MAX_CONSECUTIVE_FAILURES`.
+            FixtureResolver::default().with_fixture("t1", &path),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![
+                track("t1", 1),
+                track("t2", 1),
+                track("t3", 1),
+                track("t4", 1),
+            ],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        let state = wait_until(&player, Duration::from_secs(5), |state| {
+            state.status == PlaybackStatus::Stopped && state.error.is_some()
+        });
+        assert!(state.queue.is_empty());
+        assert_eq!(state.queue_index, None);
+        assert_eq!(state.current_track(), None);
+        assert!(
+            state.error.is_some(),
+            "the last failure should still explain why"
+        );
 
         cleanup(&dir);
     }

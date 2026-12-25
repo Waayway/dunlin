@@ -1,3 +1,5 @@
+use app_core::PlayContext;
+
 use crate::Core;
 use crate::dto::LoginStatus;
 use crate::error::FacadeError;
@@ -41,6 +43,13 @@ impl Core {
         // disk, but signing out is still the moment nothing kept for one user should
         // outlive it on a shared machine.
         let _ = self.services.player_settings.clear_audio_cache();
+        // D26: nothing should keep playing, or keep showing as "now playing", for an
+        // account that is no longer signed in.
+        let _ = self
+            .services
+            .player
+            .load_queue(Vec::new(), 0, PlayContext::default(), String::new())
+            .await;
         Ok(())
     }
 

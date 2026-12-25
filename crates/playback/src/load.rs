@@ -252,6 +252,11 @@ pub(crate) async fn load_with_retry(
         let next = hub.mutate(|inner| {
             inner.consecutive_failures += 1;
             if inner.consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
+                // Gives up on the queue rather than leaving the last track that
+                // failed to resolve looking current; `end_queue` leaves `state.error`
+                // alone, so `fail`'s message above is still what the empty player bar
+                // shows.
+                crate::events::end_queue(inner);
                 None
             } else {
                 inner.queue.advance().cloned()

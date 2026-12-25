@@ -106,6 +106,9 @@
 #   now-playing-queue  as now-playing, then clicks the "Queue" tab.
 #   now-playing-long-title  as now-playing, with --fake-player-long-title's deliberately
 #                 long title/artist.
+#   now-playing-idle  --fake-open-now-playing with nothing loaded at all (no
+#                 --fake-player-playing): the D26 empty state — "Nothing playing", the
+#                 hint line, no cover/badges/heart.
 #   history       clicks "History" in the sidebar ("Recently played").
 #   history-top   as history, then switches to the "Most played" tab.
 #   activity      clicks "My activity" in the sidebar: the current month's top tracks and
@@ -220,6 +223,7 @@ case "$page" in
     palette | palette-search | palette-theme | \
     new-playlist | lyrics | lyrics-plain | \
     now-playing | now-playing-no-lyrics | now-playing-queue | now-playing-long-title | \
+    now-playing-idle | \
     history | activity | blocked | \
     history-top | settings | settings-bottom | settings-crossfade | settings-crossfade-on | \
     settings-loudness | settings-loudness-on | \
@@ -234,7 +238,7 @@ case "$page" in
   login) fake_login_state="logged-out" ;;
   login-device) fake_login_state="awaiting-device-code" ;;
   *)
-    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, mixed-script, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, settings-equalizer-highpass, settings-equalizer-12-points, settings-equalizer-own-output-eq, settings-equalizer-outputs-list, integrations, text-input, login or login-device)" >&2
+    echo "unknown page: $page (want home, search, album, artist, playlist, playlist-mosaic, playlist-numbers, playlist-ai, album-ai, mixed-script, playlist-sort-menu, playlist-sorted, playing, seeking, player-paused, player-shuffle, player-shuffle-album, player-shuffle-artist, player-repeat-one, player-muted, collection, queue, queue-shuffled, queue-radio, queue-long-title, track-menu, toast, favorite-error, playlist-submenu, context-menu-bottom, context-menu-right, playlist-submenu-bottom, player-menu, player-menu-idle, now-playing-menu, sleep-menu, now-playing-sleep, speed-menu, now-playing-speed, new-playlist, lyrics, lyrics-plain, now-playing, now-playing-no-lyrics, now-playing-queue, now-playing-long-title, now-playing-idle, history, activity, blocked, history-top, settings, settings-bottom, settings-crossfade, settings-crossfade-on, settings-loudness, settings-loudness-on, settings-equalizer, settings-equalizer-rock, settings-equalizer-shelf, settings-equalizer-lowpass, settings-equalizer-highpass, settings-equalizer-12-points, settings-equalizer-own-output-eq, settings-equalizer-outputs-list, integrations, text-input, login or login-device)" >&2
     exit 1
     ;;
 esac
@@ -424,6 +428,7 @@ sleep 5
 
 case "$page" in
   home | login | login-device | now-playing | now-playing-long-title | \
+    now-playing-idle | \
     playlist-ai | album-ai | mixed-script) ;;
   now-playing-no-lyrics)
     # "Halflight" (Amber Static's second track) has no lyrics fixture, unlike the

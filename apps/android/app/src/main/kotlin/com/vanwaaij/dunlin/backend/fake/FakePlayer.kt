@@ -171,6 +171,29 @@ internal class FakePlayer(private val shuffleSeed: Long) {
     fun sleepTimerDisplay(): String? =
         SleepTimerCountdown.display(current.sleepTimer, elapsedMs - sleepArmedAtMs)
 
+    /**
+     * Clears everything about what is loaded — what signing out needs (D26): nothing
+     * should keep playing, or keep showing as playing, for an account that just left.
+     * `volumePosition`/`shuffle`/`repeat` survive, the same as starting a fresh queue
+     * keeps them in [load].
+     */
+    fun stop() {
+        played.clear()
+        elapsedMs = 0
+        sleepArmedAtMs = 0
+        published = current.copy(
+            status = PlaybackStatus.Idle,
+            current = null,
+            positionMs = 0,
+            userQueue = emptyList(),
+            contextQueue = emptyList(),
+            contextLabel = "",
+            contextSource = null,
+            sleepTimer = SleepTimer.Off,
+            error = null,
+        )
+    }
+
     private fun advance() {
         val snapshot = current
         if (snapshot.repeat == RepeatMode.One && snapshot.current != null) {
@@ -205,7 +228,7 @@ internal class FakePlayer(private val shuffleSeed: Long) {
             )
             return
         }
-        published = snapshot.copy(status = PlaybackStatus.Idle, positionMs = 0, current = null)
+        stop()
     }
 
     private fun List<Track>.toQueueItems(prefix: String): List<QueueItem> = map { track ->

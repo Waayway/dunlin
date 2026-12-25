@@ -419,6 +419,9 @@ class FakeBackend(
         // disk, but signing out is still the moment nothing kept for one user should
         // outlive it — the same reasoning `dunlin_core::Core::logout` has.
         audioCacheUsage = AudioCacheUsage()
+        // D26: nothing should keep playing, or keep showing as "now playing", for an
+        // account that is no longer signed in.
+        player.stop()
         login.logout()
     }
 

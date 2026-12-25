@@ -132,6 +132,14 @@ impl Player for FakePlayer {
         context_title: String,
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
+            if tracks.is_empty() {
+                // Same empty-player state as `playback::EnginePlayer`'s own
+                // `load_queue([])` (D26): sign-out and "the queue is now genuinely
+                // empty" both load nothing, and nothing about the track that used to
+                // be loaded should linger (the error banner, a stale cover/stream).
+                self.mutate(|state| *state = PlayerState::default());
+                return Ok(());
+            }
             self.edit(|edit| edit.load(tracks, start_index));
             self.mutate(|state| {
                 state.context = context;
@@ -247,6 +255,11 @@ impl Player for FakePlayer {
     fn remove_from_queue(&self, index: usize) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             self.edit(|edit| edit.remove(index));
+            if self.state().current_track().is_none() {
+                // Same reasoning as `load_queue([])` (D26): removing the last track
+                // the queue had left must not leave the player bar showing it.
+                self.mutate(|state| *state = PlayerState::default());
+            }
             Ok(())
         })
     }
@@ -399,6 +412,47 @@ mod tests {
             .unwrap();
         pollster::block_on(player.next()).unwrap();
         assert_eq!(player.state().queue_index, Some(last));
+    }
+
+    /// D26: `load_queue([])` is what sign-out and "the queue is now genuinely empty"
+    /// both load — the resulting state must look like a fresh, idle player, not keep
+    /// anything about whatever track used to be current.
+    #[test]
+    fn loading_an_empty_queue_clears_everything_about_the_current_track() {
+        let player = FakePlayer::new();
+        pollster::block_on(player.load_queue(build_tracks(), 0, PlayContext::None, String::new()))
+            .unwrap();
+        pollster::block_on(player.play()).unwrap();
+        pollster::block_on(player.set_volume(0.4)).unwrap();
+
+        pollster::block_on(player.load_queue(Vec::new(), 0, PlayContext::None, String::new()))
+            .unwrap();
+
+        let state = player.state();
+        assert_eq!(state.current_track(), None);
+        assert!(state.queue.is_empty());
+        assert_eq!(state.queue_index, None);
+        assert_eq!(state.status, PlaybackStatus::Stopped);
+        assert_eq!(state.position, TrackDuration::ZERO);
+    }
+
+    /// D26: removing the last track a queue had left must land on the same empty
+    /// state as `load_queue([])`, not just an empty `queue` Vec with stale
+    /// status/position/error sitting next to it.
+    #[test]
+    fn removing_the_last_track_clears_everything_about_the_current_track() {
+        let player = FakePlayer::new();
+        let only = vec![build_tracks()[0].clone()];
+        pollster::block_on(player.load_queue(only, 0, PlayContext::None, String::new())).unwrap();
+        pollster::block_on(player.play()).unwrap();
+
+        pollster::block_on(player.remove_from_queue(0)).unwrap();
+
+        let state = player.state();
+        assert_eq!(state.current_track(), None);
+        assert!(state.queue.is_empty());
+        assert_eq!(state.queue_index, None);
+        assert_eq!(state.status, PlaybackStatus::Stopped);
     }
 
     #[test]

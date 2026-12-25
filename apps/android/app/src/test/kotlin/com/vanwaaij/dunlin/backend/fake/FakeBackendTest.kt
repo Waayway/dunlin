@@ -128,6 +128,47 @@ class FakeBackendTest {
         }
     }
 
+    /** D26: a queue that runs out (repeat off, nothing more to advance to) must go back
+     * to the empty state, not keep showing the track that just finished. */
+    @Test
+    fun `a queue that runs out with repeat off goes back to the empty state`() {
+        runTest {
+            val fake = backend()
+            val album = ok(fake.album(albumId(ok(fake.home()))))
+            fake.play(PlaySource.Album(album.album.id))
+            val trackCount = 1 + fake.playerState.first().contextQueue.size
+
+            repeat(trackCount) {
+                fake.tick(fake.playerState.first().durationMs.coerceAtLeast(1))
+            }
+
+            val state = fake.playerState.first()
+            assertEquals(PlaybackStatus.Idle, state.status)
+            assertEquals(null, state.current)
+            assertEquals(0L, state.positionMs)
+            assertTrue(state.contextQueue.isEmpty())
+        }
+    }
+
+    /** D26: signing out must not leave the player going on playing, or showing, the
+     * track from the account that just left. */
+    @Test
+    fun `signing out stops and clears whatever was playing`() {
+        runTest {
+            val fake = backend()
+            val album = ok(fake.album(albumId(ok(fake.home()))))
+            fake.play(PlaySource.Album(album.album.id))
+            assertNotNull(fake.playerState.first().current)
+
+            ok(fake.logout())
+
+            val state = fake.playerState.first()
+            assertEquals(null, state.current)
+            assertEquals(PlaybackStatus.Idle, state.status)
+            assertTrue(state.contextQueue.isEmpty())
+        }
+    }
+
     @Test
     fun `an armed sleep timer pauses playback when it runs out`() {
         runTest {

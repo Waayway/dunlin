@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use app_core::{
     BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, OutputInfo, OutputKind,
-    PlayReporter, PlaybackSpeed, PlaybackStatus, StreamInfo, StreamResolver, Track, TrackDuration,
+    PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus, StreamInfo, StreamResolver, Track,
+    TrackDuration,
 };
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 use audio_engine::source::StallCounters;
@@ -141,10 +142,18 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 let position = inner.state.position;
                 finish_current_listen(inner, position, deps.reporter.as_ref());
                 if inner.expecting_gapless_continue {
-                    None
-                } else {
-                    inner.queue.advance().cloned()
+                    return None;
                 }
+                let next = inner.queue.advance().cloned();
+                // Off stops with the queue's index untouched (see `Queue::advance`), so
+                // nothing left to play here means the queue has genuinely run out —
+                // not transiently empty mid-transition, since a gapless continuation
+                // already returned above. The player must not go on showing the track
+                // that just finished as if it were still loaded.
+                if next.is_none() {
+                    end_queue(inner);
+                }
+                next
             });
             if let Some(next_track) = to_load {
                 spawn_load(hub.clone(), sender.clone(), deps.clone(), next_track);
@@ -207,6 +216,11 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 let position = inner.state.position;
                 finish_current_listen(inner, position, deps.reporter.as_ref());
                 if inner.consecutive_failures >= load::MAX_CONSECUTIVE_FAILURES {
+                    // Gives up on the queue entirely rather than leaving the track
+                    // that failed looking current — `end_queue` leaves `state.error`
+                    // alone, so the message set just above is still what the empty
+                    // player bar shows.
+                    end_queue(inner);
                     None
                 } else {
                     inner.queue.advance().cloned()
@@ -259,6 +273,36 @@ fn map_status(state: PlaybackState) -> PlaybackStatus {
         PlaybackState::Paused => PlaybackStatus::Paused,
         PlaybackState::Stopped => PlaybackStatus::Stopped,
     }
+}
+
+/// Clears everything about *what is loaded* once the queue has genuinely run out —
+/// repeat off at the last track, or every automatic retry exhausted — so
+/// `PlayerState::current_track` goes back to `None` instead of going on showing the
+/// track that just finished or failed. Session-wide state that has nothing to do with
+/// which track is loaded (`volume`, `speed`, `quality`, `current_output`) and
+/// `state.error` (the caller's business — a natural end has none to keep, a give-up
+/// keeps the message it just set) are left untouched; shuffle and repeat survive too,
+/// same as starting a new queue keeps them (`EnginePlayer::load_queue`). Also called
+/// from `load::load_with_retry`, the other place that gives up after
+/// `MAX_CONSECUTIVE_FAILURES`.
+pub(crate) fn end_queue(inner: &mut Inner) {
+    inner.queue.load(Vec::new(), 0, crate::queue_ops::seed());
+    inner.context = PlayContext::default();
+    inner.context_title = None;
+    inner.state.status = PlaybackStatus::Stopped;
+    inner.state.position = TrackDuration::ZERO;
+    inner.state.stream = None;
+    inner.state.buffering = false;
+    inner.current_quality_codec = None;
+    inner.current_format = None;
+    inner.pending_next = None;
+    inner.expecting_gapless_continue = false;
+    inner.prefetch_attempted_for_index = None;
+    inner.consecutive_failures = 0;
+    inner.needs_load = false;
+    inner.last_credit_position = None;
+    inner.cache_promotion = None;
+    inner.pending_cache_keep = None;
 }
 
 /// Credits time actually spent playing since the last tick — never a seek's jump (a seek

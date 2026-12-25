@@ -79,14 +79,26 @@ impl AppShell {
             .track_id
             .clone()
             .map(|id| self.favorite_track_button(theme, &id, &vm.title, "now-playing", cx));
-        let badges_row = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme.gap)
-            .when(vm.ai, |row| row.child(ai_badge(theme, "now-playing")))
-            .child(quality_badge(theme, vm.quality_label.clone()))
-            .children(favorite);
+        // D26: a quality badge for nothing loaded would be stating a format that is
+        // not actually playing, so the whole badges row — favorite heart included —
+        // only appears once there is a real track to describe.
+        let badges_row = vm.has_track.then(|| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(theme.gap)
+                .when(vm.ai, |row| row.child(ai_badge(theme, "now-playing")))
+                .child(quality_badge(theme, vm.quality_label.clone()))
+                .children(favorite)
+        });
+        let hint = (!vm.has_track).then(|| {
+            div()
+                .max_w(cover_size)
+                .text_color(theme.text_muted)
+                .type_body()
+                .child("Pick something from your library or search")
+        });
 
         div()
             .id("now-playing-left")
@@ -111,6 +123,7 @@ impl AppShell {
             .child(cover_wrapper)
             .child(title)
             .child(meta_row)
-            .child(badges_row)
+            .children(badges_row)
+            .children(hint)
     }
 }

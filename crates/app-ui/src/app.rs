@@ -7,8 +7,8 @@ use std::time::Duration;
 use app_actions::{ActionId, Invocation};
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, ImageId, IntegrationKind,
-    IntegrationReport, LoginState, Lyrics, Playlist, PlaylistDetail, PlaylistId, RecordedPlay,
-    SearchResults, Services, TrackId,
+    IntegrationReport, LoginState, Lyrics, PlayContext, Playlist, PlaylistDetail, PlaylistId,
+    RecordedPlay, SearchResults, Services, TrackId,
 };
 use app_queue::SleepTimer;
 use app_settings::{SettingsHub, ThemeChoice};
@@ -490,11 +490,17 @@ impl AppShell {
             }
             LoginAction::RetryLogin | LoginAction::CancelLogin | LoginAction::SignOut => {
                 let player_settings = self.services.player_settings.clone();
+                let player = self.services.player.clone();
                 vec![Box::pin(async move {
                     let _ = session.logout().await;
                     // Privacy/hygiene (D17/phase 22b): nothing cached should outlive
                     // the account it was played under on a shared machine.
                     let _ = player_settings.clear_audio_cache();
+                    // D26: nothing should keep playing, or keep showing as "now
+                    // playing", for an account that is no longer signed in.
+                    let _ = player
+                        .load_queue(Vec::new(), 0, PlayContext::default(), String::new())
+                        .await;
                 })]
             }
         };

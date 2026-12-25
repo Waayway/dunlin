@@ -20,6 +20,9 @@ impl AppShell {
         let (shuffle, repeat) = (vm.shuffle, vm.repeat);
         let (shuffle_icon, repeat_icon) = (vm.shuffle_icon(), vm.repeat_icon());
         let playing = vm.is_playing;
+        // D26: with nothing loaded there is nothing for any of these to transport, so
+        // they go inert rather than firing a `Player` call that can only error.
+        let disabled = !vm.has_track;
         div()
             .flex()
             .flex_row()
@@ -31,6 +34,7 @@ impl AppShell {
                 shuffle_icon,
                 shuffle.label(),
                 shuffle.is_on(),
+                disabled,
                 PlayerBarAction::CycleShuffle,
                 cx,
             ))
@@ -39,15 +43,17 @@ impl AppShell {
                 "prev",
                 IconName::SkipBack,
                 "Previous",
+                disabled,
                 PlayerBarAction::Previous,
                 cx,
             ))
-            .child(self.play_pause_button(theme, playing, cx))
+            .child(self.play_pause_button(theme, playing, disabled, cx))
             .child(self.transport_icon_button(
                 theme,
                 "next",
                 IconName::SkipForward,
                 "Next",
+                disabled,
                 PlayerBarAction::Next,
                 cx,
             ))
@@ -57,6 +63,7 @@ impl AppShell {
                 repeat_icon,
                 repeat.label(),
                 repeat != RepeatMode::Off,
+                disabled,
                 PlayerBarAction::CycleRepeat,
                 cx,
             ))
@@ -68,6 +75,7 @@ impl AppShell {
         &mut self,
         theme: &Theme,
         playing: bool,
+        disabled: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let (name, label) = if playing {
@@ -83,23 +91,29 @@ impl AppShell {
             .flex()
             .items_center()
             .justify_center()
-            .cursor_pointer()
             .bg(theme.accent)
-            .hover(|row| row.bg(theme.border_focus))
-            .on_click(cx.listener(|this, _event, _window, cx| {
-                this.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
-            }))
+            .opacity(if disabled { 0.5 } else { 1.0 })
+            .when(!disabled, |button| {
+                button
+                    .cursor_pointer()
+                    .hover(|row| row.bg(theme.border_focus))
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
+                    }))
+            })
             .child(icon(name, theme.icon_size_large, theme.accent_text))
             .tooltip(crate::components::tooltip::simple_tooltip(label))
     }
 
     /// Prev/next: plain icon buttons, no active state.
+    #[allow(clippy::too_many_arguments)]
     fn transport_icon_button(
         &mut self,
         theme: &Theme,
         id: &'static str,
         name: IconName,
         label: &'static str,
+        disabled: bool,
         action: PlayerBarAction,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -111,12 +125,16 @@ impl AppShell {
             .flex()
             .items_center()
             .justify_center()
-            .cursor_pointer()
             .text_color(theme.text)
-            .hover(|row| row.bg(theme.surface_hover))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.dispatch_player_action(action, cx);
-            }))
+            .opacity(if disabled { 0.5 } else { 1.0 })
+            .when(!disabled, |button| {
+                button
+                    .cursor_pointer()
+                    .hover(|row| row.bg(theme.surface_hover))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.dispatch_player_action(action, cx);
+                    }))
+            })
             .child(icon(name, theme.icon_size, theme.text))
             .tooltip(crate::components::tooltip::simple_tooltip(label))
     }
@@ -131,6 +149,7 @@ impl AppShell {
         name: IconName,
         label: &'static str,
         active: bool,
+        disabled: bool,
         action: PlayerBarAction,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -147,11 +166,15 @@ impl AppShell {
             .flex()
             .items_center()
             .justify_center()
-            .cursor_pointer()
-            .hover(|row| row.bg(theme.surface_hover))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.dispatch_player_action(action, cx);
-            }))
+            .opacity(if disabled { 0.5 } else { 1.0 })
+            .when(!disabled, |button| {
+                button
+                    .cursor_pointer()
+                    .hover(|row| row.bg(theme.surface_hover))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.dispatch_player_action(action, cx);
+                    }))
+            })
             .child(icon(name, theme.icon_size, color))
             .tooltip(crate::components::tooltip::simple_tooltip(label))
     }
