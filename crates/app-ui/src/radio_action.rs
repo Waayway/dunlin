@@ -1,13 +1,8 @@
 use app_core::{BoxFuture, PlayerState, Track};
-use app_radio::{RadioSeed, StationLimits, station};
+use app_radio::{RadioSeed, StationLimits, build_station};
 use gpui::Context;
 
 use crate::app::AppShell;
-
-/// How many of the queue's tracks are offered to the [`app_core::RadioSource`] as seeds.
-/// The source decides how many of them it actually asks TIDAL about (`TidalRadio` takes
-/// three); handing it a few more costs nothing and lets a different source be broader.
-const SEED_TRACKS: usize = 5;
 
 impl AppShell {
     /// "Start radio": seeds a station from the **whole queue** (`app-radio`), fetches
@@ -30,19 +25,20 @@ impl AppShell {
         let filter = self.services.filter.clone();
         let player = self.services.player.clone();
         let step: BoxFuture<'static, ()> = Box::pin(async move {
-            let candidates = match source.candidates(seed.seed_tracks(SEED_TRACKS)).await {
-                Ok(candidates) => candidates,
+            let tracks = match build_station(
+                source.as_ref(),
+                &seed,
+                &filter.current(),
+                StationLimits::default(),
+            )
+            .await
+            {
+                Ok(tracks) => tracks,
                 Err(error) => {
                     tracing::warn!(error = %error, "no radio candidates for this queue");
                     return;
                 }
             };
-            let tracks = station(
-                &seed,
-                candidates,
-                &filter.current(),
-                StationLimits::default(),
-            );
             if tracks.is_empty() {
                 tracing::info!("every radio candidate was already queued or filtered out");
                 return;

@@ -1,7 +1,9 @@
 #[cfg(test)]
 mod tests;
 
-use app_core::{RepeatMode, ShuffleMode, Track};
+use std::collections::HashMap;
+
+use app_core::{QueueOrigin, RepeatMode, ShuffleMode, Track, TrackId};
 use app_queue::{next_seed, shuffle_order, shuffle_order_from};
 
 /// Pure queue/index bookkeeping: the context's play order, which entry is current, the
@@ -28,6 +30,10 @@ pub(crate) struct Queue {
     /// The context's play order: shuffled while `shuffle` is on, as loaded otherwise.
     /// Never includes user-queue tracks.
     tracks: Vec<Track>,
+    /// `tracks[i]`'s own origin (phase 25/D18) — always the same length as `tracks`,
+    /// kept in step with every edit below that reorders, removes or appends to it. See
+    /// [`Self::append_autoplay`] for the one thing that ever adds a non-`Context` entry.
+    origins: Vec<QueueOrigin>,
     /// `Some` exactly when `tracks` is non-empty. Always the context track most recently
     /// current — even while a user-queue track is actually playing, this is the point
     /// the context resumes from once the user queue drains.
@@ -36,6 +42,8 @@ pub(crate) struct Queue {
     /// The order `tracks` had before shuffle was turned on — `Some` exactly while
     /// `shuffle` is on, so turning it off restores it.
     unshuffled: Option<Vec<Track>>,
+    /// `origins` alongside `unshuffled`, kept in step with it the same way.
+    unshuffled_origins: Option<Vec<QueueOrigin>>,
     /// What the current cycle's order was built from. Replaced by a derived seed on every
     /// new cycle, so a queue wrapping round under `RepeatMode::All` does not replay the
     /// order it just finished — and so the whole thing stays reproducible in a test.
@@ -65,7 +73,9 @@ impl Queue {
     /// silently turning shuffle off). `seed` only matters when shuffle is on.
     pub(crate) fn load(&mut self, tracks: Vec<Track>, start_index: usize, seed: u64) {
         self.unshuffled = None;
+        self.unshuffled_origins = None;
         self.index = (!tracks.is_empty()).then(|| start_index.min(tracks.len() - 1));
+        self.origins = vec![QueueOrigin::Context; tracks.len()];
         self.tracks = tracks;
         self.user_queue.clear();
         self.current_user_track = None;
@@ -91,6 +101,31 @@ impl Queue {
     /// The context's play order (not including the user queue).
     pub(crate) fn tracks(&self) -> &[Track] {
         &self.tracks
+    }
+
+    /// `tracks()`'s own origin, one per entry, same length and order (phase 25/D18).
+    pub(crate) fn origins(&self) -> &[QueueOrigin] {
+        &self.origins
+    }
+
+    /// Appends `tracks` to the end of the context, as [`QueueOrigin::Autoplay`] — what a
+    /// finished queue is extended with instead of stopping (phase 25/D18). Unlike
+    /// [`Self::enqueue_last`] this never touches the user queue or starts anything: it
+    /// only exists for a queue that already has a current track, so there is always
+    /// something still playing when it is called. A no-op for an empty `tracks`.
+    pub(crate) fn append_autoplay(&mut self, tracks: Vec<Track>) {
+        if tracks.is_empty() {
+            return;
+        }
+        let added = vec![QueueOrigin::Autoplay; tracks.len()];
+        if let Some(unshuffled) = &mut self.unshuffled {
+            unshuffled.extend(tracks.clone());
+            if let Some(unshuffled_origins) = &mut self.unshuffled_origins {
+                unshuffled_origins.extend(added.clone());
+            }
+        }
+        self.tracks.extend(tracks);
+        self.origins.extend(added);
     }
 
     /// The context's current index — always the context track last current, even while
@@ -278,10 +313,16 @@ impl Queue {
             return false;
         }
         let removed = self.tracks.remove(index);
+        self.origins.remove(index);
         if let Some(unshuffled) = &mut self.unshuffled
             && let Some(position) = unshuffled.iter().position(|t| t.id == removed.id)
         {
             unshuffled.remove(position);
+            if let Some(unshuffled_origins) = &mut self.unshuffled_origins
+                && position < unshuffled_origins.len()
+            {
+                unshuffled_origins.remove(position);
+            }
         }
         let Some(current) = self.index else {
             return false;
@@ -312,6 +353,8 @@ impl Queue {
         }
         let track = self.tracks.remove(from);
         self.tracks.insert(to, track);
+        let origin = self.origins.remove(from);
+        self.origins.insert(to, origin);
         if let Some(current) = self.index {
             self.index = Some(shifted_index(current, from, to));
         }
@@ -322,12 +365,23 @@ impl Queue {
     pub(crate) fn clear_after_current(&mut self) {
         let Some(current) = self.index else {
             self.tracks.clear();
+            self.origins.clear();
             self.unshuffled = None;
+            self.unshuffled_origins = None;
             return;
         };
         self.tracks.truncate(current + 1);
+        self.origins.truncate(current + 1);
         if let Some(unshuffled) = &mut self.unshuffled {
             let kept: Vec<_> = self.tracks.iter().map(|t| t.id.clone()).collect();
+            if let Some(unshuffled_origins) = &mut self.unshuffled_origins {
+                *unshuffled_origins = unshuffled
+                    .iter()
+                    .zip(unshuffled_origins.iter())
+                    .filter(|(track, _)| kept.contains(&track.id))
+                    .map(|(_, origin)| *origin)
+                    .collect();
+            }
             unshuffled.retain(|track| kept.contains(&track.id));
         }
     }
@@ -376,12 +430,17 @@ impl Queue {
 
     fn turn_shuffle_on(&mut self) {
         self.unshuffled = Some(self.tracks.clone());
+        self.unshuffled_origins = Some(self.origins.clone());
         let Some(current) = self.index.and_then(|index| self.tracks.get(index)) else {
-            self.tracks = shuffle_order(&self.tracks, self.shuffle, self.seed, None);
+            let reordered = shuffle_order(&self.tracks, self.shuffle, self.seed, None);
+            self.origins = remap_origins(&self.tracks, &self.origins, &reordered);
+            self.tracks = reordered;
             return;
         };
-        self.tracks =
-            shuffle_order_from(&self.tracks, self.shuffle, self.seed, &current.id.clone());
+        let current_id = current.id.clone();
+        let reordered = shuffle_order_from(&self.tracks, self.shuffle, self.seed, &current_id);
+        self.origins = remap_origins(&self.tracks, &self.origins, &reordered);
+        self.tracks = reordered;
         self.index = Some(0);
     }
 
@@ -389,20 +448,22 @@ impl Queue {
     /// track and everything before it exactly where they are.
     fn reorder_pending(&mut self) {
         let Some(current) = self.index else {
-            self.tracks = shuffle_order(&self.tracks, self.shuffle, self.seed, None);
+            let reordered = shuffle_order(&self.tracks, self.shuffle, self.seed, None);
+            self.origins = remap_origins(&self.tracks, &self.origins, &reordered);
+            self.tracks = reordered;
             return;
         };
         let after = self
             .tracks
             .get(current)
             .map(|track| track.artist_id.clone());
-        let pending = self.tracks.split_off((current + 1).min(self.tracks.len()));
-        self.tracks.extend(shuffle_order(
-            &pending,
-            self.shuffle,
-            self.seed,
-            after.as_ref(),
-        ));
+        let split_at = (current + 1).min(self.tracks.len());
+        let pending = self.tracks.split_off(split_at);
+        let pending_origins = self.origins.split_off(split_at.min(self.origins.len()));
+        let reordered = shuffle_order(&pending, self.shuffle, self.seed, after.as_ref());
+        self.origins
+            .extend(remap_origins(&pending, &pending_origins, &reordered));
+        self.tracks.extend(reordered);
     }
 
     /// The next cycle: the whole context in a new order, starting at its front, kept off
@@ -414,7 +475,9 @@ impl Queue {
             .and_then(|index| self.tracks.get(index))
             .map(|track| track.artist_id.clone());
         self.seed = next_seed(self.seed);
-        self.tracks = shuffle_order(&self.tracks, self.shuffle, self.seed, after.as_ref());
+        let reordered = shuffle_order(&self.tracks, self.shuffle, self.seed, after.as_ref());
+        self.origins = remap_origins(&self.tracks, &self.origins, &reordered);
+        self.tracks = reordered;
     }
 
     /// Whether moving to `next` means the cycle wrapped round, i.e. a shuffled queue
@@ -428,11 +491,16 @@ impl Queue {
         let Some(unshuffled) = self.unshuffled.take() else {
             return;
         };
+        let unshuffled_origins = self
+            .unshuffled_origins
+            .take()
+            .unwrap_or_else(|| vec![QueueOrigin::Context; unshuffled.len()]);
         let current_id = self
             .index
             .and_then(|i| self.tracks.get(i))
             .map(|track| track.id.clone());
         self.tracks = unshuffled;
+        self.origins = unshuffled_origins;
         self.index = current_id
             .and_then(|id| self.tracks.iter().position(|track| track.id == id))
             .or_else(|| (!self.tracks.is_empty()).then_some(0));
@@ -458,6 +526,29 @@ impl Queue {
             Some(0)
         }
     }
+}
+
+/// Carries each track's origin across a reorder: `previous`/`previous_origins` are the
+/// order before it (same length, same index), `new_order` is the order after — a
+/// permutation of the same tracks (shuffle never drops or adds one). Looked up by id
+/// rather than position, since that is all a permutation preserves; a duplicate id
+/// (the same track twice in one queue) resolves to whichever of its origins this id was
+/// seen at last, which only matters for a queue state this feature does not promise to
+/// track perfectly.
+fn remap_origins(
+    previous: &[Track],
+    previous_origins: &[QueueOrigin],
+    new_order: &[Track],
+) -> Vec<QueueOrigin> {
+    let lookup: HashMap<&TrackId, QueueOrigin> = previous
+        .iter()
+        .map(|track| &track.id)
+        .zip(previous_origins.iter().copied())
+        .collect();
+    new_order
+        .iter()
+        .map(|track| lookup.get(&track.id).copied().unwrap_or_default())
+        .collect()
 }
 
 /// Where the entry at `current` ends up after the one at `from` is moved to `to`.

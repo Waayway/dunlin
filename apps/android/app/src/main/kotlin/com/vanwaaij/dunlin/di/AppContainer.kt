@@ -217,6 +217,14 @@ class AppContainer private constructor(
                     .reportFailure(feedback, UserAction.SetBufferAhead)
             }
         }
+        // Settings > Autoplay (phase 25/D18), the same one-writer reasoning as read-ahead
+        // above.
+        scope.launch {
+            settings.state.collect { current ->
+                backend.setAutoplay(current.autoplay)
+                    .reportFailure(feedback, UserAction.SetAutoplay)
+            }
+        }
         // Settings > "Keep played tracks" (D17/phase 22b), the same one-writer reasoning.
         scope.launch {
             settings.state.collect { current ->

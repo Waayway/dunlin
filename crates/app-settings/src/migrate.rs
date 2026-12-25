@@ -98,7 +98,16 @@ use crate::settings::Settings;
 ///   himself, for exactly the installs it affects, so there is no `upgrade_15_to_16`
 ///   either, but for the opposite reason: not because there is nothing to carry over,
 ///   but because carrying over the old behaviour is not what was asked for.
-/// - **17** — today: `audio_cache` exists ([`app_core::AudioCacheSettings`],
+/// - **18** — today: `autoplay` exists (phase 25/D18): when a queue runs out (repeat
+///   off, nothing queued after the current track), keep playing recommendations seeded
+///   from it instead of stopping. Additive, and an older file lands on `true`: unlike
+///   v17's `audio_cache`, this one **is** meant to change an existing install's
+///   behaviour, not just a fresh one's — "stop at the end of the playlist" was never a
+///   choice anyone made on purpose, it was simply what every earlier version did, so
+///   there is no `upgrade_17_to_18` either, but for the same reason v16's `buffer_ahead`
+///   had none: the owner asked for the new behaviour everywhere, not only on new
+///   installs.
+/// - **17** — `audio_cache` exists ([`app_core::AudioCacheSettings`],
 ///   D17/phase 22b): whether the local track cache is on, and the size it is capped at.
 ///   Additive and, unlike v16's `buffer_ahead`, back to the usual rule — an older file
 ///   gets `AudioCacheSettings::default()` (`enabled: false`, `limit: FiveGb`) from
@@ -106,7 +115,7 @@ use crate::settings::Settings;
 ///   all): caching is the owner's own opt-in for builds he makes himself, never a
 ///   release default an unrelated install should wake up with. Hence no
 ///   `upgrade_16_to_17`, only the version bump.
-pub const CURRENT_VERSION: u32 = 17;
+pub const CURRENT_VERSION: u32 = 18;
 
 /// Upgrades a parsed settings document to [`CURRENT_VERSION`] and deserialises it.
 ///
@@ -975,6 +984,29 @@ mod tests {
     fn a_v16_file_keeps_the_buffer_ahead_it_stored() {
         let settings = parse(r#"{"version": 16, "buffer_ahead": "standard"}"#).unwrap();
         assert_eq!(settings.buffer_ahead, app_core::BufferAhead::Standard);
+    }
+
+    /// v18 added `autoplay`. Every older file has to land on `true`: unlike most of
+    /// this ladder, this is the one case (alongside v16's `buffer_ahead`) where an
+    /// upgrade is meant to change existing behaviour — a queue stopping at its end was
+    /// never a choice, just what every earlier version did.
+    #[test]
+    fn a_file_from_before_autoplay_existed_gets_it_turned_on() {
+        for text in [
+            r#"{"version": 17, "audio_cache": {"enabled": true}}"#,
+            r#"{"version": 8, "crossfade_secs": 5}"#,
+            "{}",
+        ] {
+            let settings = parse(text).expect("an old file is old, not corrupt");
+            assert!(settings.autoplay, "{text}");
+            assert_eq!(settings.version, CURRENT_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_v18_file_keeps_the_autoplay_choice_it_stored() {
+        let settings = parse(r#"{"version": 18, "autoplay": false}"#).unwrap();
+        assert!(!settings.autoplay);
     }
 
     #[test]

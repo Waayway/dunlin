@@ -1,4 +1,4 @@
-use app_core::{PlayerState, Track};
+use app_core::{PlayerState, QueueOrigin, Track};
 use gpui::{
     AnyElement, Context, IntoElement, SharedString, Styled, Window, div, prelude::*, px, size,
 };
@@ -23,6 +23,10 @@ enum QueueSlot {
     /// Index into `PlayerState::user_queue`.
     UserQueueRow(usize),
     ContextHeading,
+    /// A small sub-heading within the context section (phase 25/D18), right before the
+    /// first context entry whose [`QueueOrigin`] is `Autoplay` — what a queue that ran
+    /// out and kept going on its own looks like on screen.
+    RecommendedHeading,
     /// Index into `PlayerState::queue` (not an offset from the split point — the
     /// move/remove actions address the full queue by this index).
     ContextRow(usize),
@@ -34,7 +38,8 @@ impl QueueSlot {
             QueueSlot::NowPlayingHeading
             | QueueSlot::UserQueueHeading
             | QueueSlot::UserQueueEmptyHint
-            | QueueSlot::ContextHeading => theme.list_heading_height,
+            | QueueSlot::ContextHeading
+            | QueueSlot::RecommendedHeading => theme.list_heading_height,
             QueueSlot::NowPlayingRow | QueueSlot::UserQueueRow(_) | QueueSlot::ContextRow(_) => {
                 theme.row_height
             }
@@ -64,7 +69,17 @@ fn queue_plan(state: &PlayerState) -> Vec<QueueSlot> {
     let split = state.queue_index.map_or(0, |index| index + 1);
     if split < state.queue.len() {
         items.push(QueueSlot::ContextHeading);
-        items.extend((split..state.queue.len()).map(QueueSlot::ContextRow));
+        // The first autoplay-origin entry still to come (phase 25/D18) — where the
+        // "Recommended" sub-heading goes. `None` for a context that was never
+        // extended, or whose extension has already fully played.
+        let recommended_at = (split..state.queue.len())
+            .find(|&index| state.queue_origin(index) == QueueOrigin::Autoplay);
+        for index in split..state.queue.len() {
+            if Some(index) == recommended_at {
+                items.push(QueueSlot::RecommendedHeading);
+            }
+            items.push(QueueSlot::ContextRow(index));
+        }
     }
 
     items
@@ -236,6 +251,17 @@ impl AppShell {
                 });
                 heading_row(theme, &heading, reshuffle)
             }
+            // A small, token-styled sub-heading (phase 25/D18) — no "Clear"/reshuffle
+            // control of its own, since it marks a point inside the context section
+            // rather than a section the user can act on as a whole.
+            QueueSlot::RecommendedHeading => div()
+                .h(theme.list_heading_height)
+                .flex()
+                .items_center()
+                .text_color(theme.text_muted)
+                .type_caption()
+                .child("Recommended")
+                .into_any_element(),
             QueueSlot::ContextRow(index) => self.context_queue_row(theme, state, *index, cx),
         }
     }
@@ -522,6 +548,7 @@ mod tests {
     fn base_state() -> PlayerState {
         PlayerState {
             queue: Vec::new(),
+            queue_origins: Vec::new(),
             queue_index: None,
             user_queue: Vec::new(),
             current_user_track: None,
@@ -606,6 +633,47 @@ mod tests {
             })
             .collect();
         assert_eq!(user_rows, vec![0, 1]);
+    }
+
+    #[test]
+    fn a_context_with_no_autoplay_tracks_has_no_recommended_heading() {
+        let tracks = app_fakes::build_tracks();
+        let mut state = base_state();
+        state.queue = tracks[..3].to_vec();
+        state.queue_origins = vec![QueueOrigin::Context; 3];
+        state.queue_index = Some(0);
+        let plan = queue_plan(&state);
+        assert!(
+            !plan
+                .iter()
+                .any(|slot| matches!(slot, QueueSlot::RecommendedHeading))
+        );
+    }
+
+    #[test]
+    fn a_recommended_heading_sits_right_before_the_first_autoplay_track() {
+        let tracks = app_fakes::build_tracks();
+        let mut state = base_state();
+        state.queue = tracks[..4].to_vec();
+        state.queue_origins = vec![
+            QueueOrigin::Context,
+            QueueOrigin::Context,
+            QueueOrigin::Autoplay,
+            QueueOrigin::Autoplay,
+        ];
+        state.queue_index = Some(0);
+        let plan = queue_plan(&state);
+        let heading_at = plan
+            .iter()
+            .position(|slot| matches!(slot, QueueSlot::RecommendedHeading))
+            .expect("a recommended heading should be present");
+        assert!(matches!(plan[heading_at + 1], QueueSlot::ContextRow(2)));
+        assert!(
+            !plan[..heading_at]
+                .iter()
+                .any(|slot| matches!(slot, QueueSlot::ContextRow(2) | QueueSlot::ContextRow(3))),
+            "the autoplay rows must come after their heading, not before it"
+        );
     }
 
     #[test]

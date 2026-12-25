@@ -135,7 +135,7 @@ pub use play::{Play, RecordedPlay};
 pub use play_context::PlayContext;
 pub use play_history::{PlayHistory, RecentPlays, TopArtist, TopTrack};
 pub use playback_speed::PlaybackSpeed;
-pub use player::{PlaybackStatus, Player, PlayerState};
+pub use player::{PlaybackStatus, Player, PlayerState, QueueOrigin};
 pub use player_settings::{AudioDevices, PlayerSettings};
 pub use playlist::Playlist;
 pub use quality::Quality;

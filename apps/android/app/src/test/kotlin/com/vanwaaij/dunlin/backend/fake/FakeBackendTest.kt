@@ -249,6 +249,20 @@ class FakeBackendTest {
         }
     }
 
+    // ---- autoplay (phase 25/D18) ----
+
+    @Test
+    fun `autoplay is on by default, and the setting round trips`() = runTest {
+        val fake = backend()
+        assertTrue(fake.autoplay())
+
+        ok(fake.setAutoplay(false))
+        assertEquals(false, fake.autoplay())
+
+        ok(fake.setAutoplay(true))
+        assertTrue(fake.autoplay())
+    }
+
     // ---- the local track cache (D17/phase 22b) ----
 
     @Test

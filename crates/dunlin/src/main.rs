@@ -221,6 +221,14 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         settings.audio_cache.limit.bytes(),
     ));
 
+    // Built before the player so the very same instances (not fresh ones) are what an
+    // autoplay fetch (phase 25/D18) reads live — `filter` is also what
+    // `Services::filter` holds below, so a settings-page change reaches a fetch exactly
+    // as it reaches the catalog.
+    let radio: Arc<dyn app_core::RadioSource> =
+        Arc::new(tidal_api::TidalRadio::new(handle.clone()));
+    let filter = Arc::new(app_core::FilterState::new(settings.catalog_filter()));
+
     let engine_player = Arc::new(playback::EnginePlayer::with_output_rate_policy(
         |device_name: Option<&str>| {
             Box::new(CpalSink::with_device(device_name.map(str::to_string)))
@@ -234,6 +242,8 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         settings.output_rate_policy,
         spool_dir,
         audio_cache,
+        radio.clone(),
+        filter.clone(),
     ));
     if let Some(device) = settings.output_device.clone() {
         let _ = engine_player.set_output_device(Some(device));
@@ -244,6 +254,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
     let _ = engine_player.set_crossfade(settings.crossfade_secs);
     engine_player.set_buffer_ahead(settings.buffer_ahead);
     engine_player.set_audio_cache(settings.audio_cache);
+    engine_player.set_autoplay(settings.autoplay);
 
     let images: Arc<dyn app_core::ImageLoader> = match app_images::real_loader_with_limit(
         "com",
@@ -255,9 +266,6 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         Err(_) => Arc::new(app_images::NullImageLoader),
     };
 
-    // Built from the saved block list straight away, so a blocked artist is already
-    // filtered out of the first home page rather than from the second one on.
-    let filter = Arc::new(app_core::FilterState::new(settings.catalog_filter()));
     Services {
         catalog: app_core::FilteredCatalog::wrap(
             Arc::new(tidal_api::TidalCatalog::new(handle.clone())),
@@ -278,7 +286,7 @@ fn real_services(bridge: Arc<TokioRuntimeBridge>, settings: &Settings) -> Servic
         // Replaced in `main` once the integrations have started: they need the player,
         // which is built right here.
         integrations: Arc::new(app_core::NoIntegrations),
-        radio: Arc::new(tidal_api::TidalRadio::new(handle)),
+        radio,
         filter,
     }
 }

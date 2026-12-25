@@ -53,6 +53,9 @@ enum class UserAction(
     /** Settings > "Read-ahead" (D17/phase 22a): a write that reaches the core. */
     SetBufferAhead(phrase = "apply the read-ahead setting"),
 
+    /** Settings > "Autoplay" (phase 25/D18): a write that reaches the core. */
+    SetAutoplay(phrase = "apply the autoplay setting"),
+
     /** Settings > "Keep played tracks" (D17/phase 22b): a write that reaches the core. */
     SetAudioCache(phrase = "apply the local track cache setting"),
 

@@ -6,6 +6,8 @@
 //! `audio_cpal::CpalSink`.
 
 mod audio_cache_cell;
+mod autoplay;
+mod autoplay_cell;
 mod buffer_ahead_cell;
 mod cache_promotion;
 mod crossfade_cell;

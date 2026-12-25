@@ -35,6 +35,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
     /** [AppContainer] collects it and pushes it into the backend (D17/phase 22a). */
     fun setBufferAhead(ahead: BufferAhead) = write(current.copy(bufferAhead = ahead))
 
+    /** [AppContainer] collects it and pushes it into the backend (phase 25/D18). */
+    fun setAutoplay(enabled: Boolean) = write(current.copy(autoplay = enabled))
+
     /** [AppContainer] collects it and pushes it into the backend (D17/phase 22b). */
     fun setAudioCacheEnabled(enabled: Boolean) =
         write(current.copy(audioCache = current.audioCache.copy(enabled = enabled)))
@@ -79,6 +82,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putBoolean(KEY_ALLOW_AI, settings.allowAiTracks)
             .putString(KEY_QUALITY, settings.quality.name)
             .putString(KEY_BUFFER_AHEAD, settings.bufferAhead.name)
+            .putBoolean(KEY_AUTOPLAY, settings.autoplay)
             .putBoolean(KEY_AUDIO_CACHE_ENABLED, settings.audioCache.enabled)
             .putString(KEY_AUDIO_CACHE_LIMIT, settings.audioCache.limit.name)
             .putString(KEY_THEME, settings.theme.name)
@@ -110,6 +114,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             bufferAhead = prefs.getString(KEY_BUFFER_AHEAD, null)
                 ?.let { name -> BufferAhead.entries.firstOrNull { it.name == name } }
                 ?: defaults.bufferAhead,
+            autoplay = prefs.getBoolean(KEY_AUTOPLAY, defaults.autoplay),
             audioCache = AudioCacheSettings(
                 enabled = prefs.getBoolean(KEY_AUDIO_CACHE_ENABLED, defaults.audioCache.enabled),
                 limit = prefs.getString(KEY_AUDIO_CACHE_LIMIT, null)
@@ -142,6 +147,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_ALLOW_AI = "allow_ai_tracks"
         const val KEY_QUALITY = "quality"
         const val KEY_BUFFER_AHEAD = "buffer_ahead"
+        const val KEY_AUTOPLAY = "autoplay"
         const val KEY_AUDIO_CACHE_ENABLED = "audio_cache_enabled"
         const val KEY_AUDIO_CACHE_LIMIT = "audio_cache_limit"
         const val KEY_THEME = "theme"

@@ -5,14 +5,17 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use app_core::{
-    BackgroundRuntime, BoxFuture, CrossfadeSecs, LoudnessCache, OutputInfo, OutputKind,
-    PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus, StreamInfo, StreamResolver, Track,
-    TrackDuration,
+    BackgroundRuntime, BoxFuture, CrossfadeSecs, FilterState, LoudnessCache, OutputInfo,
+    OutputKind, PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus, RadioSource, StreamInfo,
+    StreamResolver, Track, TrackDuration,
 };
+use app_radio::{RadioSeed, StationLimits};
 use audio_engine::engine::{Command, EngineEvent, EngineEvents, PlaybackState};
 use audio_engine::source::StallCounters;
 
 use crate::audio_cache_cell::AudioCacheCell;
+use crate::autoplay;
+use crate::autoplay_cell::AutoplayCell;
 use crate::buffer_ahead_cell::BufferAheadCell;
 use crate::eq_profiles_cell::EqProfilesCell;
 use crate::equalizer_curve::equalizer_command;
@@ -58,6 +61,14 @@ pub(crate) struct Deps {
     /// and prefetch this thread drives, same as `spool_dir`/`buffer_ahead`.
     pub(crate) audio_cache: Arc<audio_cache::AudioCache>,
     pub(crate) audio_cache_enabled: Arc<AudioCacheCell>,
+    /// Radio candidates for the autoplay fetch (phase 25/D18) — read only from this
+    /// thread, when [`autoplay::should_fetch`] says a queue just ran out.
+    pub(crate) radio: Arc<dyn RadioSource>,
+    /// The live block/AI/clean-edition filter, read fresh at fetch time so a filter
+    /// change made while TIDAL was answering still applies to what gets queued — same
+    /// reasoning as `app-ui`'s manual "Start radio" step.
+    pub(crate) filter: Arc<FilterState>,
+    pub(crate) autoplay_enabled: Arc<AutoplayCell>,
 }
 
 impl Deps {
@@ -103,10 +114,28 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
         }
         EngineEvent::Position(position) => {
             let position = TrackDuration::from(position);
-            let candidate = hub.mutate(|inner| {
+            let (candidate, autoplay_seed) = hub.mutate(|inner| {
                 credit_listen_time(inner, position);
                 inner.state.position = position;
-                prefetch_candidate(inner, deps.crossfade.get(), deps.speed.get())
+                let candidate = prefetch_candidate(inner, deps.crossfade.get(), deps.speed.get());
+                // Autoplay (phase 25/D18): checked on every position tick, not just
+                // `TrackStarted`, since `TrackStarted` only ever fires for the engine's
+                // own gapless/crossfade continuation — a fresh `Load` (the first track
+                // of a session, an explicit skip, a retried failure) never emits it, and
+                // a queue of exactly one track never would otherwise fetch at all. A
+                // tick is frequent enough (`POLL_INTERVAL`-ish) that this still reaches
+                // "right after the last track starts" for practical purposes, and
+                // `autoplay_fetch_in_flight` keeps it to one fetch per queue end.
+                let autoplay_seed = autoplay::should_fetch(
+                    &inner.queue,
+                    deps.autoplay_enabled.get(),
+                    inner.autoplay_fetch_in_flight,
+                )
+                .then(|| {
+                    inner.autoplay_fetch_in_flight = true;
+                    autoplay::seed_tracks(&inner.queue)
+                });
+                (candidate, autoplay_seed)
             });
             if let Some(next_track) = candidate {
                 spawn(
@@ -135,6 +164,9 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                         })
                     },
                 );
+            }
+            if let Some(seed_tracks) = autoplay_seed {
+                spawn_autoplay(hub.clone(), sender.clone(), deps.clone(), seed_tracks);
             }
         }
         EngineEvent::TrackEnded => {
@@ -436,6 +468,46 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
                 track,
             )
             .await;
+        })
+    });
+}
+
+/// Fetches and ranks a station for `seed_tracks` and appends whatever comes back to the
+/// context queue (phase 25/D18) — the automatic twin of `app-ui`'s manual "Start radio"
+/// step, built on the same core service (`app_radio::build_station`). Always clears
+/// `autoplay_fetch_in_flight` when it is done, success or failure, so the *next* queue
+/// end (a chained autoplay, or a fresh context the user picked in the meantime) can
+/// fetch again.
+fn spawn_autoplay(
+    hub: Arc<StateHub>,
+    sender: Sender<Command>,
+    deps: Deps,
+    seed_tracks: Vec<Track>,
+) {
+    spawn(hub, sender, deps, move |hub, _sender, deps| {
+        Box::pin(async move {
+            let seed = RadioSeed::from_queue(&seed_tracks);
+            let result = app_radio::build_station(
+                deps.radio.as_ref(),
+                &seed,
+                &deps.filter.current(),
+                StationLimits::default(),
+            )
+            .await;
+            hub.mutate(|inner| {
+                inner.autoplay_fetch_in_flight = false;
+                match result {
+                    Ok(tracks) if !tracks.is_empty() => inner.queue.append_autoplay(tracks),
+                    Ok(_) => {
+                        tracing::info!(
+                            "every autoplay candidate was already queued or filtered out"
+                        );
+                    }
+                    Err(err) => {
+                        tracing::warn!(%err, "no autoplay candidates for this queue");
+                    }
+                }
+            });
         })
     });
 }

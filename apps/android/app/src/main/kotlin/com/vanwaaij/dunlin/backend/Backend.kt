@@ -203,6 +203,16 @@ interface Backend {
     fun bufferAhead(): BufferAhead
 
     /**
+     * Phase 25/D18: when the queue runs out (repeat off, nothing queued after the
+     * current track), keep playing recommendations seeded from it instead of
+     * stopping. Takes effect from the next queue end on.
+     */
+    suspend fun setAutoplay(enabled: Boolean): BackendResult<Unit>
+
+    /** The backend's own answer, so the Settings toggle cannot disagree with it. */
+    fun autoplay(): Boolean
+
+    /**
      * D17/phase 22b: keep a complete copy of a track played to the end (or past
      * halfway) in this device's private storage, up to the chosen size, so it plays
      * again with no network at all. Lowering the limit while it is already running

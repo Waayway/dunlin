@@ -10,3 +10,6 @@ workspace = true
 
 [dependencies]
 app-core = { path = "../app-core" }
+
+[dev-dependencies]
+pollster = "0.4"

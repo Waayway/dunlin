@@ -55,6 +55,12 @@ pub(crate) struct Inner {
     /// the same reason: a load that gets superseded before it is ever confirmed current
     /// must not end up crediting playback time against the wrong track.
     pub(crate) pending_cache_keep: Option<Arc<AtomicBool>>,
+    /// Set while an autoplay fetch (phase 25/D18) for the queue's current end is
+    /// running, so a second `TrackStarted` cannot start a second one for the same end —
+    /// cleared when that fetch's background step finishes, success or failure, and
+    /// whenever a new context is loaded (`load_queue`/`restore_queue`), since a fetch
+    /// started for the queue that is being replaced no longer means anything.
+    pub(crate) autoplay_fetch_in_flight: bool,
     subscribers: Vec<Sender<PlayerState>>,
 }
 
@@ -97,6 +103,7 @@ impl StateHub {
         let mut inner = self.lock();
         let result = f(&mut inner);
         inner.state.queue = inner.queue.tracks().to_vec();
+        inner.state.queue_origins = inner.queue.origins().to_vec();
         inner.state.queue_index = inner.queue.index();
         inner.state.user_queue = inner.queue.user_queue().to_vec();
         inner.state.current_user_track = inner.queue.current_user_track().cloned();

@@ -40,6 +40,12 @@ class SettingsViewModel(
     fun setBufferAhead(ahead: BufferAhead) = store.setBufferAhead(ahead)
 
     /**
+     * Settings > Autoplay. Only the store is written: [com.vanwaaij.dunlin.di.AppContainer]
+     * collects it and pushes it into the backend, the same reasoning read-ahead uses.
+     */
+    fun setAutoplay(enabled: Boolean) = store.setAutoplay(enabled)
+
+    /**
      * Settings > "Keep played tracks". Only the store is written:
      * [com.vanwaaij.dunlin.di.AppContainer] collects it and pushes it into the backend,
      * the same reasoning read-ahead uses.
