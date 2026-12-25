@@ -41,6 +41,23 @@ impl Core {
         self.persist_settings()
     }
 
+    /// Phase 25/D18. On out of the box, same as every platform: when the queue runs
+    /// out (repeat off, nothing queued after the current track) it keeps playing
+    /// recommendations seeded from it instead of stopping.
+    pub fn autoplay(&self) -> bool {
+        self.settings.current().autoplay
+    }
+
+    /// Takes effect from the next queue end on, same as the desktop's `set_autoplay`
+    /// on `app_core::PlayerSettings`, which this just reaches.
+    pub async fn set_autoplay(&self, enabled: bool) -> Result<(), FacadeError> {
+        self.settings.update(|settings| {
+            settings.autoplay = enabled;
+        });
+        self.services.player_settings.set_autoplay(enabled);
+        self.persist_settings()
+    }
+
     /// D17/phase 22b. Off out of the box, same as every platform.
     pub fn audio_cache(&self) -> AudioCacheSettings {
         self.settings.current().audio_cache.into()

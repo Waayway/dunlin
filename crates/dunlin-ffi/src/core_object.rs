@@ -445,6 +445,19 @@ impl DunlinCore {
             .await
     }
 
+    /// Phase 25/D18. On out of the box.
+    pub fn autoplay(&self) -> bool {
+        self.core.autoplay()
+    }
+
+    /// Takes effect from the next queue end on.
+    pub async fn set_autoplay(&self, enabled: bool) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.set_autoplay(enabled).await })
+            .await
+    }
+
     /// D17/phase 22a. `Long` out of the box.
     pub fn buffer_ahead(&self) -> BufferAhead {
         self.core.buffer_ahead()

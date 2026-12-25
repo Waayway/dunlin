@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use app_core::{
     AudioCacheSettings, BackgroundRuntime, BoxFuture, BufferAhead, CoreError, CrossfadeSecs,
-    EqualizerSettings, LoudnessCache, LoudnessTarget, NetworkStats, OutputEq, OutputInfo,
-    OutputKey, OutputRatePolicy, PlayContext, PlayReporter, PlaybackSpeed, PlaybackStatus, Player,
-    PlayerSettings, PlayerState, QualityPreference, RepeatMode, ReplayGainMode, ShuffleMode,
-    StreamResolver, Track, TrackDuration,
+    EqualizerSettings, FilterState, LoudnessCache, LoudnessTarget, NetworkStats, OutputEq,
+    OutputInfo, OutputKey, OutputRatePolicy, PlayContext, PlayReporter, PlaybackSpeed,
+    PlaybackStatus, Player, PlayerSettings, PlayerState, QualityPreference, RadioSource,
+    RepeatMode, ReplayGainMode, ShuffleMode, StreamResolver, Track, TrackDuration,
 };
 use audio_engine::engine::{Command, Engine, OutputRatePolicy as EngineRatePolicy};
 use audio_engine::loudness::LevelingSettings;
@@ -20,6 +20,7 @@ use audio_engine::sink::AudioSink;
 use audio_engine::source::StallCounters;
 
 use crate::audio_cache_cell::AudioCacheCell;
+use crate::autoplay_cell::AutoplayCell;
 use crate::buffer_ahead_cell::BufferAheadCell;
 use crate::crossfade_cell::CrossfadeCell;
 use crate::eq_profiles_cell::EqProfilesCell;
@@ -85,6 +86,10 @@ pub struct EnginePlayer {
     /// Whether the local track cache is on, shared with the event thread for the same
     /// reason as `buffer_ahead`.
     audio_cache_enabled: Arc<AudioCacheCell>,
+    /// Whether autoplay (phase 25/D18) is on, shared with the event thread, which is
+    /// the one place that ever reads it (a queue-end trigger). Defaults to on, same as
+    /// a fresh install; `PlayerSettings::set_autoplay` is what a saved `false` applies.
+    autoplay_enabled: Arc<AutoplayCell>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -100,6 +105,8 @@ impl EnginePlayer {
         loudness: Arc<dyn LoudnessCache>,
         spool_dir: PathBuf,
         audio_cache: Arc<audio_cache::AudioCache>,
+        radio: Arc<dyn RadioSource>,
+        filter: Arc<FilterState>,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -114,6 +121,8 @@ impl EnginePlayer {
             OutputRatePolicy::default(),
             spool_dir,
             audio_cache,
+            radio,
+            filter,
         )
     }
 
@@ -133,6 +142,8 @@ impl EnginePlayer {
         policy: OutputRatePolicy,
         spool_dir: PathBuf,
         audio_cache: Arc<audio_cache::AudioCache>,
+        radio: Arc<dyn RadioSource>,
+        filter: Arc<FilterState>,
     ) -> Self
     where
         F: Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
@@ -162,6 +173,9 @@ impl EnginePlayer {
         // Off until the settings are applied (`PlayerSettings::set_audio_cache`), same
         // as `buffer_ahead` above — a fresh install never caches anything (D17).
         let audio_cache_enabled = Arc::new(AudioCacheCell::default());
+        // On until `PlayerSettings::set_autoplay` says otherwise — a fresh install
+        // keeps playing recommendations when a queue ends (phase 25/D18).
+        let autoplay_enabled = Arc::new(AutoplayCell::default());
         let deps = events::Deps {
             resolver: resolver.clone(),
             reporter: reporter.clone(),
@@ -176,6 +190,9 @@ impl EnginePlayer {
             buffer_ahead: buffer_ahead.clone(),
             audio_cache: audio_cache.clone(),
             audio_cache_enabled: audio_cache_enabled.clone(),
+            radio: radio.clone(),
+            filter: filter.clone(),
+            autoplay_enabled: autoplay_enabled.clone(),
         };
 
         let events_thread = std::thread::spawn({
@@ -201,6 +218,7 @@ impl EnginePlayer {
             buffer_ahead,
             audio_cache,
             audio_cache_enabled,
+            autoplay_enabled,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -273,6 +291,7 @@ impl Player for EnginePlayer {
                 inner.consecutive_failures = 0;
                 inner.prefetch_attempted_for_index = None;
                 inner.expecting_gapless_continue = false;
+                inner.autoplay_fetch_in_flight = false;
                 inner.pending_next = None;
                 inner.current_quality_codec = None;
                 inner.current_format = None;
@@ -651,6 +670,13 @@ impl PlayerSettings for EnginePlayer {
             .clear()
             .map_err(|err| CoreError::Other(err.to_string()))
     }
+
+    fn set_autoplay(&self, enabled: bool) {
+        // Read on the next `TrackStarted` by the event thread — see `AutoplayCell`.
+        // Nothing to send the engine: it only gates whether that thread ever kicks off
+        // a fetch.
+        self.autoplay_enabled.set(enabled);
+    }
 }
 
 /// `app_core`'s persisted output-rate policy -> the engine's own. The two enums are
@@ -958,6 +984,10 @@ mod tests {
             Arc::new(app_core::NoLoudnessCache),
             unique_spool_dir(),
             unique_audio_cache(),
+            Arc::new(app_fakes::FakeRadio::new()),
+            Arc::new(app_core::FilterState::new(
+                app_core::CatalogFilter::default(),
+            )),
         )
     }
 
@@ -977,6 +1007,10 @@ mod tests {
             loudness,
             unique_spool_dir(),
             unique_audio_cache(),
+            Arc::new(app_fakes::FakeRadio::new()),
+            Arc::new(app_core::FilterState::new(
+                app_core::CatalogFilter::default(),
+            )),
         )
     }
 
@@ -995,6 +1029,33 @@ mod tests {
             policy,
             unique_spool_dir(),
             unique_audio_cache(),
+            Arc::new(app_fakes::FakeRadio::new()),
+            Arc::new(app_core::FilterState::new(
+                app_core::CatalogFilter::default(),
+            )),
+        )
+    }
+
+    /// As `player_with`, but with a radio source the test controls (a success/failure
+    /// `app_fakes::FakeRadio::with_sim`) — what the autoplay (phase 25/D18) tests need.
+    fn player_with_radio(
+        sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+        resolver: FixtureResolver,
+        radio: Arc<dyn app_core::RadioSource>,
+    ) -> EnginePlayer {
+        EnginePlayer::new(
+            sink_factory,
+            Arc::new(resolver),
+            Arc::new(app_fakes::NoopPlayReporter),
+            Arc::new(app_fakes::ImmediateRuntime),
+            QualityPreference::Max,
+            Arc::new(app_core::NoLoudnessCache),
+            unique_spool_dir(),
+            unique_audio_cache(),
+            radio,
+            Arc::new(app_core::FilterState::new(
+                app_core::CatalogFilter::default(),
+            )),
         )
     }
 
@@ -2235,6 +2296,125 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "dropping the player took too long: {:?}",
             started.elapsed()
+        );
+
+        cleanup(&dir);
+    }
+
+    /// The whole autoplay path (phase 25/D18), through a real queue and engine: a
+    /// one-track queue with repeat off starts its only track, which is already the
+    /// end, so the event thread fetches a station and appends it as ordinary queue
+    /// entries marked `QueueOrigin::Autoplay` — without ever disturbing the original
+    /// `Context` entry.
+    #[test]
+    fn autoplay_appends_a_recommended_station_when_the_queue_ends() {
+        let dir = fixture_dir("autoplay-success");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 2.0, 440.0);
+
+        let player = player_with_radio(
+            |_| Box::new(PacedSink::default()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+            Arc::new(app_fakes::FakeRadio::new()),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+
+        let state = wait_until(&player, Duration::from_secs(3), |s| s.queue.len() > 1);
+        assert!(
+            state.queue.len() > 1,
+            "the fake radio's candidates should have been appended"
+        );
+        assert_eq!(state.queue_origins.len(), state.queue.len());
+        assert_eq!(state.queue_origins[0], app_core::QueueOrigin::Context);
+        assert!(
+            state.queue_origins[1..]
+                .iter()
+                .all(|origin| *origin == app_core::QueueOrigin::Autoplay),
+            "{:?}",
+            state.queue_origins
+        );
+        assert!(
+            !state.queue[1..]
+                .iter()
+                .any(|track| track.id.as_str() == "t1"),
+            "the track already in the queue must never be queued again"
+        );
+
+        cleanup(&dir);
+    }
+
+    /// A radio source that fails leaves the queue exactly as it was — the queue ends
+    /// exactly as it did before autoplay existed, with nothing half-applied.
+    #[test]
+    fn a_failed_autoplay_fetch_leaves_the_queue_untouched() {
+        let dir = fixture_dir("autoplay-failure");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 2.0, 440.0);
+
+        let player = player_with_radio(
+            |_| Box::new(PacedSink::default()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+            Arc::new(app_fakes::FakeRadio::with_sim(app_fakes::Sim {
+                delay: None,
+                fail: true,
+            })),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+        // There is no success signal to wait for here on purpose: the assertion is
+        // that nothing ever arrives, so the wait has to be a fixed one.
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(player.state().queue.len(), 1, "a failed fetch adds nothing");
+
+        cleanup(&dir);
+    }
+
+    /// `set_autoplay(false)` must stop a queue end from fetching at all, same as never
+    /// having the feature.
+    #[test]
+    fn autoplay_off_never_fetches() {
+        let dir = fixture_dir("autoplay-off");
+        let path = dir.join("a.wav");
+        write_fixture(&path, 2.0, 440.0);
+
+        let player = player_with_radio(
+            |_| Box::new(PacedSink::default()) as Box<dyn AudioSink>,
+            FixtureResolver::default().with_fixture("t1", &path),
+            Arc::new(app_fakes::FakeRadio::new()),
+        );
+        player.set_autoplay(false);
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            player.state().queue.len(),
+            1,
+            "autoplay is off: nothing should have been fetched"
         );
 
         cleanup(&dir);

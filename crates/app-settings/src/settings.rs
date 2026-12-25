@@ -61,6 +61,11 @@ pub struct Settings {
     /// one's: it is the owner's own fix for stutters he already hears, not a feature an
     /// unrelated user might be surprised by.
     pub buffer_ahead: BufferAhead,
+    /// When a queue runs out (repeat off, nothing queued after the current track), keep
+    /// playing recommendations seeded from it instead of stopping (phase 25/D18). On by
+    /// default, same reasoning as `buffer_ahead` above: "the music just stops" was never
+    /// a choice, only what every earlier version did.
+    pub autoplay: bool,
     /// The parametric equalizer: the chosen preset, the points drawn by hand, and the
     /// pre-amp. Flat out of the box, which the engine passes through bit for bit.
     ///
@@ -146,6 +151,7 @@ impl Default for Settings {
             loudness_target: LoudnessTarget::DEFAULT,
             crossfade_secs: CrossfadeSecs::OFF,
             buffer_ahead: BufferAhead::default(),
+            autoplay: true,
             equalizer: EqualizerSettings::flat(),
             output_equalizers: BTreeMap::new(),
             volume: app_core::volume::DEFAULT_POSITION,
@@ -420,6 +426,10 @@ mod tests {
             "a fresh install spools the current and next track ahead of time (D17)"
         );
         assert!(
+            settings.autoplay,
+            "a fresh install keeps playing recommendations when a queue ends (D18)"
+        );
+        assert!(
             !settings.audio_cache.enabled,
             "the local track cache is off out of the box: caching is the owner's own \
              opt-in, not a release default (D17)"
@@ -495,8 +505,8 @@ mod tests {
             "the settings file must not carry a playback speed:\n{text}"
         );
         assert_eq!(
-            CURRENT_VERSION, 17,
-            "the version audio_cache (phase 22b) left it on: one step, and a step is \
+            CURRENT_VERSION, 18,
+            "the version autoplay (phase 25/D18) left it on: one step, and a step is \
              due again only when a field's meaning changes"
         );
     }

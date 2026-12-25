@@ -100,6 +100,11 @@ pub trait PlayerSettings: Send + Sync {
     fn clear_audio_cache(&self) -> Result<(), CoreError> {
         Ok(())
     }
+
+    /// Whether a queue that runs out (repeat off, nothing queued after the current
+    /// track) keeps playing with recommendations seeded from it (phase 25/D18). Applies
+    /// from the next queue end on; a fetch already in flight finishes either way.
+    fn set_autoplay(&self, _enabled: bool) {}
 }
 
 /// The output devices the machine offers, as display names. A trait so the settings page

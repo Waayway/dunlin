@@ -391,6 +391,7 @@ name = "app-radio"
 version = "0.0.0"
 dependencies = [
  "app-core",
+ "pollster 0.4.0",
 ]
 
 [[package]]
@@ -6417,6 +6418,7 @@ dependencies = [
  "app-fakes",
  "app-loudness",
  "app-queue",
+ "app-radio",
  "audio-cache",
  "audio-engine",
  "pollster 0.4.0",

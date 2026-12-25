@@ -13,6 +13,20 @@ pub enum PlaybackStatus {
     Paused,
 }
 
+/// Where one `PlayerState.queue` entry came from, for the queue page's "Recommended"
+/// section label (phase 25/D18 autoplay). Parallel to `queue`, same length, same
+/// index — `Context` for what the queue was loaded/restored with, `Autoplay` for what
+/// a finished queue was extended with once it ran out. `User` exists for completeness
+/// (`user_queue` is implicitly all `User`) but today nothing ever builds one: `queue`
+/// itself never holds a manually-queued track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QueueOrigin {
+    #[default]
+    Context,
+    User,
+    Autoplay,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerState {
     /// The remaining tracks of the context the queue was started from (the album,
@@ -20,6 +34,11 @@ pub struct PlayerState {
     /// **not** include the user queue — see `user_queue`. Shuffling only ever reorders
     /// this list.
     pub queue: Vec<Track>,
+    /// `queue`'s own origin, one per entry (phase 25/D18) — see [`QueueOrigin`]. Always
+    /// the same length as `queue`; a mismatch (an older `Player` that never set it)
+    /// reads as `QueueOrigin::Context` for the missing tail rather than panicking — see
+    /// [`PlayerState::queue_origin`].
+    pub queue_origins: Vec<QueueOrigin>,
     pub queue_index: Option<usize>,
     /// Tracks the user added by hand ("Play next" / "Add to queue"), FIFO: these play
     /// *before* the rest of `queue` and are removed the moment they have played (they
@@ -96,12 +115,22 @@ impl PlayerState {
                 .len()
                 .saturating_sub(self.queue_index.map_or(self.queue.len(), |index| index + 1))
     }
+
+    /// `queue_origins[index]`, defaulting to [`QueueOrigin::Context`] for an index
+    /// `queue_origins` does not reach — see that field's own doc comment.
+    pub fn queue_origin(&self, index: usize) -> QueueOrigin {
+        self.queue_origins
+            .get(index)
+            .copied()
+            .unwrap_or(QueueOrigin::Context)
+    }
 }
 
 impl Default for PlayerState {
     fn default() -> Self {
         Self {
             queue: Vec::new(),
+            queue_origins: Vec::new(),
             queue_index: None,
             user_queue: Vec::new(),
             current_user_track: None,

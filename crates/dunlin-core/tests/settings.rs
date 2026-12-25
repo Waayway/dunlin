@@ -79,6 +79,20 @@ fn the_buffer_ahead_setting_round_trips_and_reaches_the_player() {
 }
 
 #[test]
+fn the_autoplay_setting_round_trips_and_reaches_the_player() {
+    let core = Core::fake(SEED);
+    assert!(core.autoplay(), "phase 25/D18: on by default");
+    assert!(core.settings().autoplay);
+
+    run(core.set_autoplay(false)).expect("saved");
+    assert!(!core.autoplay());
+    assert!(!core.settings().autoplay, "and it is in the document");
+
+    run(core.set_autoplay(true)).expect("saved");
+    assert!(core.autoplay());
+}
+
+#[test]
 fn persisting_the_settings_is_not_an_error_against_the_hosts_store() {
     let core = Core::fake(SEED);
     core.persist_settings()

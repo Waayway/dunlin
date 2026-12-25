@@ -105,6 +105,7 @@ impl AppShell {
             self.loudness_target_row(theme, &settings, cx),
             self.crossfade_row(theme, settings.crossfade_secs, cx),
             self.buffer_ahead_row(theme, settings.buffer_ahead, cx),
+            self.autoplay_row(theme, settings.autoplay, cx),
             self.keep_awake_row(theme, settings.keep_awake, cx),
         ];
         section(theme, "Playback", rows)
@@ -288,6 +289,29 @@ impl AppShell {
                 .into()
             }),
             radio_group(theme, controls),
+        )
+    }
+
+    /// Autoplay (phase 25/D18): when the queue ends, keep playing recommendations
+    /// seeded from it instead of stopping. On by default.
+    fn autoplay_row(
+        &mut self,
+        theme: &Theme,
+        autoplay: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        setting_row(
+            theme,
+            "Autoplay",
+            Some("When your queue ends, keep playing similar music.".into()),
+            toggle_row(
+                theme,
+                "autoplay",
+                autoplay,
+                cx.listener(move |shell, _event, _window, cx| {
+                    shell.edit_settings(|settings| settings.autoplay = !autoplay, cx);
+                }),
+            ),
         )
     }
 

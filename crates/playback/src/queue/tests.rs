@@ -896,3 +896,92 @@ fn shuffling_an_empty_queue_is_harmless_both_ways() {
     assert_eq!(q.shuffle(), ShuffleMode::Off);
     assert!(q.tracks().is_empty());
 }
+
+use app_core::QueueOrigin;
+
+#[test]
+fn a_freshly_loaded_queue_is_all_context_origin() {
+    let q = Queue::new(tracks(), 0);
+    assert!(
+        q.origins()
+            .iter()
+            .all(|origin| *origin == QueueOrigin::Context)
+    );
+    assert_eq!(q.origins().len(), q.tracks().len());
+}
+
+#[test]
+fn appended_autoplay_tracks_are_marked_as_such_and_kept_at_the_end() {
+    let mut q = Queue::new(tracks(), 2);
+    q.append_autoplay(vec![track("auto1"), track("auto2")]);
+    assert_eq!(ids(&q), vec!["t1", "t2", "t3", "auto1", "auto2"]);
+    assert_eq!(
+        q.origins(),
+        &[
+            QueueOrigin::Context,
+            QueueOrigin::Context,
+            QueueOrigin::Context,
+            QueueOrigin::Autoplay,
+            QueueOrigin::Autoplay,
+        ]
+    );
+}
+
+#[test]
+fn appending_no_autoplay_tracks_is_a_no_op() {
+    let mut q = Queue::new(tracks(), 0);
+    q.append_autoplay(Vec::new());
+    assert_eq!(q.tracks().len(), 3);
+    assert_eq!(q.origins().len(), 3);
+}
+
+#[test]
+fn autoplay_origin_survives_remove_move_and_truncate() {
+    let mut q = Queue::new(tracks(), 0);
+    q.append_autoplay(vec![track("auto1")]);
+    assert_eq!(q.origins().last(), Some(&QueueOrigin::Autoplay));
+
+    q.move_track(3, 1);
+    assert_eq!(
+        ids(&q),
+        vec!["t1", "auto1", "t2", "t3"],
+        "the move landed where expected"
+    );
+    assert_eq!(q.origins()[1], QueueOrigin::Autoplay);
+
+    q.remove(0);
+    assert_eq!(ids(&q), vec!["auto1", "t2", "t3"]);
+    assert_eq!(q.origins()[0], QueueOrigin::Autoplay);
+}
+
+#[test]
+fn autoplay_origin_survives_a_shuffle_and_unshuffle_round_trip() {
+    let mut q = Queue::new(many(4), 1);
+    q.append_autoplay(vec![solo("auto1")]);
+    q.set_shuffle(ShuffleMode::Tracks, 0x1234);
+    let autoplay_still_tagged =
+        q.tracks().iter().zip(q.origins()).any(|(track, origin)| {
+            track.id.as_str() == "auto1" && *origin == QueueOrigin::Autoplay
+        });
+    assert!(autoplay_still_tagged, "shuffling must not lose the tag");
+
+    q.set_shuffle(ShuffleMode::Off, 0);
+    assert_eq!(
+        ids(&q),
+        vec!["t0", "t1", "t2", "t3", "auto1"],
+        "the loaded order, autoplay tail included, comes back"
+    );
+    assert_eq!(q.origins().last(), Some(&QueueOrigin::Autoplay));
+}
+
+#[test]
+fn reloading_the_queue_clears_every_autoplay_origin() {
+    let mut q = Queue::new(tracks(), 0);
+    q.append_autoplay(vec![track("auto1")]);
+    q.load(tracks(), 0, 0);
+    assert!(
+        q.origins()
+            .iter()
+            .all(|origin| *origin == QueueOrigin::Context)
+    );
+}

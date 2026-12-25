@@ -59,6 +59,7 @@ impl AppShell {
         player.set_quality_preference(settings.quality);
         player.set_buffer_ahead(settings.buffer_ahead);
         player.set_audio_cache(settings.audio_cache);
+        player.set_autoplay(settings.autoplay);
         // The catalog reads this on every call (`FilteredCatalog`), so a block takes
         // effect on the next load with nothing else to invalidate.
         self.services.filter.set(settings.catalog_filter());

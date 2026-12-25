@@ -178,6 +178,12 @@ impl Core {
             current.audio_cache.limit.bytes(),
         ));
 
+        // Built before the player so the very same instances (not fresh ones) are what
+        // an autoplay fetch (phase 25/D18) reads live — `filter` is also what
+        // `Services::filter` holds, so a settings-page change reaches a fetch exactly
+        // as it reaches the catalog.
+        let filter = Arc::new(FilterState::new(current.catalog_filter()));
+
         // The saved settings are applied as the player is built rather than pushed in
         // afterwards, so the very first track resolves at the user's quality instead of at
         // the default and is levelled the way the user asked.
@@ -191,14 +197,15 @@ impl Core {
             current.output_rate_policy,
             spool_dir,
             audio_cache,
+            parts.catalog.radio.clone(),
+            filter.clone(),
         ));
         let _ = player.set_replay_gain(current.replay_gain, current.effective_pre_amp_db());
         let _ = player.set_loudness_leveling(current.loudness_leveling, current.loudness_target);
         let _ = player.set_crossfade(current.crossfade_secs);
         player.set_buffer_ahead(current.buffer_ahead);
         player.set_audio_cache(current.audio_cache);
-
-        let filter = Arc::new(FilterState::new(current.catalog_filter()));
+        player.set_autoplay(current.autoplay);
         let services = Services {
             catalog: FilteredCatalog::wrap(parts.catalog.catalog, filter.clone()),
             library: parts.catalog.library,

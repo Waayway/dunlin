@@ -6,6 +6,7 @@
 //! [`app_core::RadioSource`] (`tidal-api` for real, `app-fakes` in tests and
 //! screenshots), and this crate only decides what a station made of them looks like.
 
+mod build;
 #[cfg(test)]
 mod fixtures;
 mod score;
@@ -13,6 +14,7 @@ mod seed;
 mod station;
 mod weight;
 
+pub use build::{SEED_TRACKS, build_station};
 pub use score::score;
 pub use seed::RadioSeed;
 pub use station::{StationLimits, station};
