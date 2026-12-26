@@ -1,5 +1,5 @@
-use app_core::PlaybackStatus;
-use mpris_server::{Metadata, Time, TrackId};
+use app_core::{PlaybackStatus, RepeatMode};
+use mpris_server::{LoopStatus, Metadata, Time, TrackId};
 
 use crate::mpris::snapshot::MprisSnapshot;
 
@@ -32,6 +32,25 @@ pub(crate) fn playback_status(status: PlaybackStatus) -> mpris_server::PlaybackS
         PlaybackStatus::Playing => mpris_server::PlaybackStatus::Playing,
         PlaybackStatus::Paused => mpris_server::PlaybackStatus::Paused,
         PlaybackStatus::Stopped => mpris_server::PlaybackStatus::Stopped,
+    }
+}
+
+/// Our repeat mode in MPRIS terms.
+pub(crate) fn loop_status(repeat: RepeatMode) -> LoopStatus {
+    match repeat {
+        RepeatMode::Off => LoopStatus::None,
+        RepeatMode::All => LoopStatus::Playlist,
+        RepeatMode::One => LoopStatus::Track,
+    }
+}
+
+/// The inverse of [`loop_status`], for `SetLoopStatus`: the mapping is 1:1, so there is
+/// no judgment call to make at the point where the command is planned.
+pub(crate) fn repeat_mode(loop_status: LoopStatus) -> RepeatMode {
+    match loop_status {
+        LoopStatus::None => RepeatMode::Off,
+        LoopStatus::Playlist => RepeatMode::All,
+        LoopStatus::Track => RepeatMode::One,
     }
 }
 
@@ -121,5 +140,19 @@ mod tests {
     fn position_is_in_microseconds() {
         let snapshot = snapshot_with_a_track();
         assert_eq!(position(&snapshot).as_micros(), 7_000_000);
+    }
+
+    #[test]
+    fn loop_status_round_trips_through_repeat_mode() {
+        for repeat in [RepeatMode::Off, RepeatMode::All, RepeatMode::One] {
+            assert_eq!(repeat_mode(loop_status(repeat)), repeat);
+        }
+    }
+
+    #[test]
+    fn loop_status_maps_onto_the_spec_names() {
+        assert_eq!(loop_status(RepeatMode::Off), LoopStatus::None);
+        assert_eq!(loop_status(RepeatMode::All), LoopStatus::Playlist);
+        assert_eq!(loop_status(RepeatMode::One), LoopStatus::Track);
     }
 }

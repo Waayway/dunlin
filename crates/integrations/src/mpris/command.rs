@@ -1,4 +1,6 @@
-use app_core::{PlaybackSpeed, PlaybackStatus, PlayerState, TrackDuration};
+use app_core::{
+    PlaybackSpeed, PlaybackStatus, PlayerState, RepeatMode, ShuffleMode, TrackDuration,
+};
 
 use crate::mpris::track_path::track_path;
 
@@ -24,6 +26,13 @@ pub enum MprisCommand {
     SetVolume(f64),
     /// `Rate`: playback speed, 1.0 being normal.
     SetRate(f64),
+    /// `Shuffle`: the spec's two states, in the spec's own terms — `plan` picks which
+    /// real `ShuffleMode` "on" means.
+    SetShuffle(bool),
+    /// `LoopStatus`, already translated into the player's own repeat mode (the mapping
+    /// is 1:1 and lossless, so the interface does it on the way in, the same as it turns
+    /// a `TrackId` into the plain `track_path` string `SetPosition` carries).
+    SetLoopStatus(RepeatMode),
 }
 
 /// What a command should do to `app_core::Player`. Nothing else in this crate calls the
@@ -37,6 +46,8 @@ pub enum PlayerAction {
     Seek(TrackDuration),
     SetVolume(f32),
     SetSpeed(PlaybackSpeed),
+    SetShuffle(ShuffleMode),
+    SetRepeat(RepeatMode),
 }
 
 /// Translates a command against the current state into zero or more player calls.
@@ -116,6 +127,17 @@ pub fn plan(command: &MprisCommand, state: &PlayerState) -> Vec<PlayerAction> {
                 *rate as f32,
             ))]
         }
+        // The spec's `Shuffle` is a bare on/off; `Tracks` is the mode a single press of
+        // the player bar's own cycling button turns on, so that is what "on" means here.
+        MprisCommand::SetShuffle(on) => {
+            let mode = if *on {
+                ShuffleMode::Tracks
+            } else {
+                ShuffleMode::Off
+            };
+            vec![PlayerAction::SetShuffle(mode)]
+        }
+        MprisCommand::SetLoopStatus(repeat) => vec![PlayerAction::SetRepeat(*repeat)],
     }
 }
 
@@ -409,6 +431,32 @@ mod tests {
         assert_eq!(
             plan(&MprisCommand::SetVolume(-9.0), &state),
             vec![PlayerAction::SetVolume(0.0)]
+        );
+    }
+
+    #[test]
+    fn set_shuffle_turns_on_the_default_cycling_mode_and_off_turns_it_off() {
+        let state = playing_at(0, 0);
+        assert_eq!(
+            plan(&MprisCommand::SetShuffle(true), &state),
+            vec![PlayerAction::SetShuffle(ShuffleMode::Tracks)]
+        );
+        assert_eq!(
+            plan(&MprisCommand::SetShuffle(false), &state),
+            vec![PlayerAction::SetShuffle(ShuffleMode::Off)]
+        );
+    }
+
+    #[test]
+    fn set_loop_status_lands_on_the_matching_repeat_mode() {
+        let state = playing_at(0, 0);
+        assert_eq!(
+            plan(&MprisCommand::SetLoopStatus(RepeatMode::All), &state),
+            vec![PlayerAction::SetRepeat(RepeatMode::All)]
+        );
+        assert_eq!(
+            plan(&MprisCommand::SetLoopStatus(RepeatMode::One), &state),
+            vec![PlayerAction::SetRepeat(RepeatMode::One)]
         );
     }
 }

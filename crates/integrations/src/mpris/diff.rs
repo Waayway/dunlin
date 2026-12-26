@@ -1,6 +1,6 @@
 use mpris_server::{Property, Time};
 
-use crate::mpris::metadata::{metadata, playback_status, position};
+use crate::mpris::metadata::{loop_status, metadata, playback_status, position};
 use crate::mpris::snapshot::MprisSnapshot;
 
 /// A position change larger than this, without a track change, is a seek rather than
@@ -27,6 +27,12 @@ pub(crate) fn changed_properties(old: &MprisSnapshot, new: &MprisSnapshot) -> Ve
     }
     if old.rate != new.rate {
         changed.push(Property::Rate(new.rate));
+    }
+    if old.shuffle != new.shuffle {
+        changed.push(Property::Shuffle(new.shuffle.is_on()));
+    }
+    if old.repeat != new.repeat {
+        changed.push(Property::LoopStatus(loop_status(new.repeat)));
     }
     if old.can_go_next != new.can_go_next {
         changed.push(Property::CanGoNext(new.can_go_next));
@@ -155,6 +161,31 @@ mod tests {
         assert_eq!(
             changed_properties(&before, &after),
             vec![Property::Rate(2.0)]
+        );
+    }
+
+    /// A widget's shuffle toggle and repeat cycle both need to see the change — this is
+    /// the round-trip F-6 is about: before this, the properties were never carried at
+    /// all, so a widget could never learn the player was shuffling or repeating.
+    #[test]
+    fn a_shuffle_change_is_announced() {
+        let before = snapshot_at(1, 10);
+        let mut after = before.clone();
+        after.shuffle = app_core::ShuffleMode::Tracks;
+        assert_eq!(
+            changed_properties(&before, &after),
+            vec![Property::Shuffle(true)]
+        );
+    }
+
+    #[test]
+    fn a_repeat_change_is_announced_as_the_matching_loop_status() {
+        let before = snapshot_at(1, 10);
+        let mut after = before.clone();
+        after.repeat = app_core::RepeatMode::One;
+        assert_eq!(
+            changed_properties(&before, &after),
+            vec![Property::LoopStatus(mpris_server::LoopStatus::Track)]
         );
     }
 

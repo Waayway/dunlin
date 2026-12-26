@@ -1,4 +1,4 @@
-use app_core::{PlaybackStatus, PlayerState, TrackDuration};
+use app_core::{PlaybackStatus, PlayerState, RepeatMode, ShuffleMode, TrackDuration};
 
 use crate::art::ArtUrlSource;
 use crate::mpris::track_path::{NO_TRACK_PATH, track_path};
@@ -25,6 +25,11 @@ pub struct MprisSnapshot {
     /// the position between `Seeked` signals from it — a widget that did not know about a
     /// 2x would show a progress bar running at half the real pace.
     pub rate: f64,
+    /// Whether the context queue is in some shuffled order — MPRIS's `Shuffle`, carried
+    /// (unlike before) so a widget's toggle reflects what the player is actually doing.
+    pub shuffle: ShuffleMode,
+    /// MPRIS's `LoopStatus`, in the player's own terms.
+    pub repeat: RepeatMode,
     pub can_go_next: bool,
     pub can_go_previous: bool,
     pub can_play: bool,
@@ -46,6 +51,8 @@ impl Default for MprisSnapshot {
             position: TrackDuration::ZERO,
             volume: 1.0,
             rate: 1.0,
+            shuffle: ShuffleMode::Off,
+            repeat: RepeatMode::Off,
             can_go_next: false,
             can_go_previous: false,
             can_play: false,
@@ -65,10 +72,17 @@ impl MprisSnapshot {
         // Already on the engine's 0.5..=2.0 grid, so nothing to clamp: `PlaybackSpeed` is
         // the only way a speed reaches the player at all.
         let rate = state.speed.as_f64();
+        // Shuffle/repeat are a transport-wide setting, not a property of the current
+        // track, so they are carried even with nothing loaded — the same reasoning as
+        // `rate` above.
+        let shuffle = state.shuffle;
+        let repeat = state.repeat;
         let Some(track) = state.current_track() else {
             return Self {
                 volume,
                 rate,
+                shuffle,
+                repeat,
                 ..Self::default()
             };
         };
@@ -85,6 +99,8 @@ impl MprisSnapshot {
             position: state.position,
             volume,
             rate,
+            shuffle,
+            repeat,
             can_go_next: index + 1 < state.queue.len(),
             can_go_previous: index > 0,
             can_play: true,
@@ -167,6 +183,27 @@ mod tests {
         assert_eq!(snapshot.status, PlaybackStatus::Playing);
         assert_eq!(snapshot.position, TrackDuration::from_secs(42));
         assert_eq!(snapshot.volume, 0.25);
+    }
+
+    /// Shuffle and repeat round-trip through the snapshot, with or without a track
+    /// loaded — both are a transport setting, not a property of the current track.
+    #[test]
+    fn shuffle_and_repeat_follow_the_player_with_or_without_a_track() {
+        let mut state = state_with(app_fakes::build_tracks(), Some(0));
+        state.shuffle = app_core::ShuffleMode::Tracks;
+        state.repeat = app_core::RepeatMode::All;
+        let snapshot = MprisSnapshot::from_state(&state, &NoArtUrls);
+        assert_eq!(snapshot.shuffle, app_core::ShuffleMode::Tracks);
+        assert_eq!(snapshot.repeat, app_core::RepeatMode::All);
+
+        let empty = PlayerState {
+            shuffle: app_core::ShuffleMode::ArtistRuns,
+            repeat: app_core::RepeatMode::One,
+            ..PlayerState::default()
+        };
+        let snapshot = MprisSnapshot::from_state(&empty, &NoArtUrls);
+        assert_eq!(snapshot.shuffle, app_core::ShuffleMode::ArtistRuns);
+        assert_eq!(snapshot.repeat, app_core::RepeatMode::One);
     }
 
     /// `Rate` follows the player's speed, with or without a track loaded — a client that

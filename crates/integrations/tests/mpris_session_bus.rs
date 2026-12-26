@@ -163,6 +163,24 @@ fn a_client_reads_metadata_and_drives_playback_over_the_bus() {
     let state = wait_for(&fixture.player, |state| (state.volume - 0.25).abs() < 0.001);
     assert_eq!(state.status, PlaybackStatus::Paused);
 
+    // Shuffle and LoopStatus (F-6): both now round-trip over the bus instead of
+    // reporting their neutral value no matter what the player is doing.
+    block_on(player_proxy.set_property("Shuffle", true)).expect("Shuffle is writable");
+    wait_for(&fixture.player, |state| {
+        state.shuffle == app_core::ShuffleMode::Tracks
+    });
+    let shuffle: bool = block_on(player_proxy.get_property("Shuffle")).expect("Shuffle reads");
+    assert!(shuffle);
+
+    block_on(player_proxy.set_property("LoopStatus", "Playlist".to_string()))
+        .expect("LoopStatus is writable");
+    wait_for(&fixture.player, |state| {
+        state.repeat == app_core::RepeatMode::All
+    });
+    let loop_status: String =
+        block_on(player_proxy.get_property("LoopStatus")).expect("LoopStatus reads");
+    assert_eq!(loop_status, "Playlist");
+
     // Position, read back over the bus after the seek.
     let position: i64 = block_on(player_proxy.get_property("Position")).expect("Position reads");
     assert_eq!(position, 30_000_000);

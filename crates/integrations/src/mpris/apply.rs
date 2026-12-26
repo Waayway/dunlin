@@ -13,6 +13,8 @@ pub async fn apply(actions: &[PlayerAction], player: &dyn Player) -> Result<(), 
             PlayerAction::Seek(position) => player.seek(*position).await?,
             PlayerAction::SetVolume(volume) => player.set_volume(*volume).await?,
             PlayerAction::SetSpeed(speed) => player.set_speed(*speed).await?,
+            PlayerAction::SetShuffle(mode) => player.set_shuffle(*mode).await?,
+            PlayerAction::SetRepeat(repeat) => player.set_repeat(*repeat).await?,
         }
     }
     Ok(())
@@ -92,6 +94,19 @@ mod tests {
         let player = player_at(0);
         run(MprisCommand::SetRate(1.5), &player);
         assert_eq!(player.state().speed, app_core::PlaybackSpeed::from_f32(1.5));
+    }
+
+    #[test]
+    fn setting_shuffle_and_loop_status_lands_on_the_player() {
+        let player = player_at(0);
+        run(MprisCommand::SetShuffle(true), &player);
+        assert_eq!(player.state().shuffle, app_core::ShuffleMode::Tracks);
+
+        run(
+            MprisCommand::SetLoopStatus(app_core::RepeatMode::All),
+            &player,
+        );
+        assert_eq!(player.state().repeat, app_core::RepeatMode::All);
     }
 
     #[test]

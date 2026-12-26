@@ -120,6 +120,18 @@ mod tests {
         assert_eq!(iface.snapshot().status, PlaybackStatus::Playing);
     }
 
+    /// F-6: the snapshot used to report `Shuffle=false`/`LoopStatus=None` no matter what
+    /// the player was doing; this is the round-trip that was missing.
+    #[test]
+    fn a_snapshot_reflects_the_players_shuffle_and_repeat() {
+        let (player, iface, _commands) = iface();
+        pollster::block_on(player.set_shuffle(app_core::ShuffleMode::ArtistRuns)).unwrap();
+        pollster::block_on(player.set_repeat(app_core::RepeatMode::One)).unwrap();
+        let snapshot = iface.snapshot();
+        assert_eq!(snapshot.shuffle, app_core::ShuffleMode::ArtistRuns);
+        assert_eq!(snapshot.repeat, app_core::RepeatMode::One);
+    }
+
     #[test]
     fn dispatch_queues_the_command() {
         let (_player, iface, commands) = iface();

@@ -5,16 +5,14 @@ use mpris_server::{
 
 use crate::mpris::command::MprisCommand;
 use crate::mpris::iface::MprisPlayer;
-use crate::mpris::metadata::{metadata, playback_status, position};
+use crate::mpris::metadata::{loop_status, metadata, playback_status, position, repeat_mode};
 
 /// `org.mpris.MediaPlayer2.Player`: the transport and the properties behind it.
 ///
 /// Every method is a `MprisCommand` planned against the live player state; every property
-/// is a field of the current `MprisSnapshot`. Loop and shuffle are not carried in that
-/// snapshot, so they report their neutral values and ignore writes — the player does have
-/// shuffle modes (`app_core::ShuffleMode`), they just do not cross this bridge yet. `Rate`
-/// does: it is readable, writable and announced, over the same 0.5 to 2.0 range the player
-/// bar's own speed control offers.
+/// is a field of the current `MprisSnapshot`, including `Shuffle` and `LoopStatus` —
+/// both readable, writable and announced, the same as `Rate`, over the player's own
+/// `ShuffleMode`/`RepeatMode`.
 impl PlayerInterface for MprisPlayer {
     async fn next(&self) -> fdo::Result<()> {
         self.dispatch(MprisCommand::Next)
@@ -62,11 +60,13 @@ impl PlayerInterface for MprisPlayer {
     }
 
     async fn loop_status(&self) -> fdo::Result<LoopStatus> {
-        Ok(LoopStatus::None)
+        Ok(loop_status(self.snapshot().repeat))
     }
 
-    async fn set_loop_status(&self, _loop_status: LoopStatus) -> Result<()> {
-        tracing::debug!("ignoring a LoopStatus set: the player has no repeat mode yet");
+    async fn set_loop_status(&self, value: LoopStatus) -> Result<()> {
+        if let Err(err) = self.dispatch(MprisCommand::SetLoopStatus(repeat_mode(value))) {
+            tracing::warn!(%err, "setting the loop status over MPRIS failed");
+        }
         Ok(())
     }
 
@@ -85,11 +85,13 @@ impl PlayerInterface for MprisPlayer {
     }
 
     async fn shuffle(&self) -> fdo::Result<bool> {
-        Ok(false)
+        Ok(self.snapshot().shuffle.is_on())
     }
 
-    async fn set_shuffle(&self, _shuffle: bool) -> Result<()> {
-        tracing::debug!("ignoring a Shuffle set: the MPRIS snapshot carries no shuffle mode");
+    async fn set_shuffle(&self, shuffle: bool) -> Result<()> {
+        if let Err(err) = self.dispatch(MprisCommand::SetShuffle(shuffle)) {
+            tracing::warn!(%err, "setting shuffle over MPRIS failed");
+        }
         Ok(())
     }
 
