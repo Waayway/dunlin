@@ -8,6 +8,15 @@ use app_core::{AlbumId, ArtistId, BlockedArtist, BlockedTrack, Playlist, Playlis
 #[derive(Debug, Clone, PartialEq)]
 pub enum MenuTarget {
     Track(Track),
+    /// A track row on its own playlist's page: the same menu `Track` gets, plus
+    /// "Remove from playlist" at the end. `position` is this entry's place in the
+    /// playlist as the catalog fetched it (`Track::meta::playlist_position`), never the
+    /// row's index on screen — see that field's doc for why the two can differ (D-1).
+    PlaylistTrack {
+        playlist: PlaylistId,
+        position: usize,
+        track: Track,
+    },
     Album {
         id: AlbumId,
         artist: Option<(ArtistId, String)>,
@@ -37,13 +46,23 @@ pub enum MenuAction {
     AddToQueue,
     /// Opens the playlist submenu in place, rather than acting straight away.
     ShowPlaylists,
-    AddToPlaylist(PlaylistId),
+    /// Carries the name along with the id so the confirmation toast can say which
+    /// playlist (D-28).
+    AddToPlaylist(PlaylistId, String),
     NewPlaylist,
     GoToAlbum(AlbumId),
     GoToArtist(ArtistId),
     ToggleFavorite,
     CopyShareLink,
-    DeletePlaylist(PlaylistId),
+    /// Carries the name along with the id so the confirm dialog can say which
+    /// playlist, not its id (D-3).
+    DeletePlaylist(PlaylistId, String),
+    /// Removes one entry from a playlist by its fetch position (see
+    /// `MenuTarget::PlaylistTrack`), never by the row's index on screen.
+    RemoveFromPlaylist {
+        playlist: PlaylistId,
+        position: usize,
+    },
     /// Never show or play this artist again. Carries the name as well as the id, because
     /// that is what the settings page's "Unblock" row has to show.
     BlockArtist(BlockedArtist),
@@ -80,7 +99,7 @@ pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
         items.push(item("Add to playlist…", MenuAction::ShowPlaylists));
     }
     match target {
-        MenuTarget::Track(track) => {
+        MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
             items.push(item(
                 "Go to album",
                 MenuAction::GoToAlbum(track.album_id.clone()),
@@ -114,7 +133,7 @@ pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
     // destructive-feeling end of the menu, and they are only offered where the target
     // carries the name the settings page will need to offer an "Unblock" row.
     match target {
-        MenuTarget::Track(track) => {
+        MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
             items.push(item(
                 "Block this track",
                 MenuAction::BlockTrack(BlockedTrack {
@@ -150,10 +169,24 @@ pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
         | MenuTarget::Playlist { .. }
         | MenuTarget::TrackSort { .. } => {}
     }
+    // Last of all: the one row only a playlist's own track-row menu offers, after the
+    // block rows for the same reason they sit last — a destructive-feeling action.
+    if let MenuTarget::PlaylistTrack {
+        playlist, position, ..
+    } = target
+    {
+        items.push(item(
+            "Remove from playlist",
+            MenuAction::RemoveFromPlaylist {
+                playlist: playlist.clone(),
+                position: *position,
+            },
+        ));
+    }
     if let MenuTarget::Playlist { playlist, .. } = target {
         items.push(item(
             "Delete playlist…",
-            MenuAction::DeletePlaylist(playlist.id.clone()),
+            MenuAction::DeletePlaylist(playlist.id.clone(), playlist.name.clone()),
         ));
     }
     items
@@ -190,7 +223,7 @@ fn sort_items(kind: TrackListKind, current: TrackSort) -> Vec<MenuItem> {
 /// The tracks a queue/playlist action on `target` would act on.
 pub fn tracks_of(target: &MenuTarget) -> Vec<Track> {
     match target {
-        MenuTarget::Track(track) => vec![track.clone()],
+        MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => vec![track.clone()],
         MenuTarget::Album { tracks, .. } | MenuTarget::Playlist { tracks, .. } => tracks.clone(),
         MenuTarget::Artist { .. } | MenuTarget::TrackSort { .. } => Vec::new(),
     }
@@ -201,7 +234,9 @@ pub fn tracks_of(target: &MenuTarget) -> Vec<Track> {
 /// is not a thing with a URL, and that menu has no share row to reach this.
 pub fn share_link(target: &MenuTarget) -> Option<String> {
     let (kind, id) = match target {
-        MenuTarget::Track(track) => ("track", track.id.as_str().to_string()),
+        MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
+            ("track", track.id.as_str().to_string())
+        }
         MenuTarget::Album { id, .. } => ("album", id.as_str().to_string()),
         MenuTarget::Artist { id } => ("artist", id.as_str().to_string()),
         MenuTarget::Playlist { playlist, .. } => ("playlist", playlist.id.as_str().to_string()),
@@ -213,7 +248,7 @@ pub fn share_link(target: &MenuTarget) -> Option<String> {
 /// A short name for the menu's heading, so it is obvious what it will act on.
 pub fn title(target: &MenuTarget) -> String {
     match target {
-        MenuTarget::Track(track) => track.title.clone(),
+        MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => track.title.clone(),
         MenuTarget::Album { id, tracks, .. } => tracks
             .first()
             .map(|track| track.album_title.clone())
@@ -230,7 +265,7 @@ pub fn title(target: &MenuTarget) -> String {
 /// playlist, neither of which TIDAL labels AI-generated itself.
 pub fn is_ai(target: &MenuTarget) -> bool {
     match target {
-        MenuTarget::Track(track) => track.ai,
+        MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => track.ai,
         MenuTarget::Album { tracks, .. } => tracks.first().is_some_and(|track| track.ai),
         MenuTarget::Artist { .. } | MenuTarget::Playlist { .. } | MenuTarget::TrackSort { .. } => {
             false
@@ -396,15 +431,57 @@ mod tests {
             playlist: playlist(),
             tracks: vec![track()],
         };
+        assert!(actions(&target, true).contains(&MenuAction::DeletePlaylist(
+            PlaylistId::new("playlist-1"),
+            "Deep Focus".to_string()
+        )));
         assert!(
-            actions(&target, true)
-                .contains(&MenuAction::DeletePlaylist(PlaylistId::new("playlist-1")))
+            !actions(&MenuTarget::Track(track()), false)
+                .iter()
+                .any(|a| matches!(a, MenuAction::DeletePlaylist(..)))
+        );
+    }
+
+    /// D-1: the row menu is where "Remove from playlist" now lives (the bare "✕" is
+    /// gone), carrying the entry's fetch position — a plain track menu gets no such row
+    /// at all, since it was not opened on a playlist's own page.
+    #[test]
+    fn only_a_playlist_track_menu_offers_remove_from_playlist() {
+        let target = MenuTarget::PlaylistTrack {
+            playlist: PlaylistId::new("playlist-1"),
+            position: 7,
+            track: track(),
+        };
+        assert!(
+            actions(&target, false).contains(&MenuAction::RemoveFromPlaylist {
+                playlist: PlaylistId::new("playlist-1"),
+                position: 7,
+            })
         );
         assert!(
             !actions(&MenuTarget::Track(track()), false)
                 .iter()
-                .any(|a| matches!(a, MenuAction::DeletePlaylist(_)))
+                .any(|a| matches!(a, MenuAction::RemoveFromPlaylist { .. })),
+            "a track menu opened away from a playlist page has nothing to remove"
         );
+    }
+
+    /// The rest of a playlist track's menu (queue, playlist, navigation, favorite,
+    /// share, block) matches a plain track menu row for row — only the trailing
+    /// "Remove from playlist" differs.
+    #[test]
+    fn a_playlist_track_menu_otherwise_matches_a_plain_track_menu() {
+        let plain = actions(&MenuTarget::Track(track()), false);
+        let in_playlist = actions(
+            &MenuTarget::PlaylistTrack {
+                playlist: PlaylistId::new("playlist-1"),
+                position: 0,
+                track: track(),
+            },
+            false,
+        );
+        assert_eq!(in_playlist.len(), plain.len() + 1);
+        assert_eq!(in_playlist[..plain.len()], plain);
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //! debounced save — see `settings_action.rs`.
 
 mod about;
+mod account;
 mod appearance;
 mod blocked;
 mod controls;
@@ -44,6 +45,7 @@ impl AppShell {
                     .text_color(theme.danger)
                     .child(format!("Settings could not be saved: {message}"))
             }))
+            .children(self.settings_account(theme, cx))
             .child(self.settings_playback(theme, cx))
             .child(self.settings_equalizer(theme, cx))
             .child(self.settings_appearance(theme, cx))

@@ -300,6 +300,7 @@ impl AppShell {
                 highlight: true,
                 position: RowPosition::Index(1),
                 number_chars: number_chars(state.queue.len()),
+                remove_from_playlist: None,
             },
             cx,
         )
@@ -360,6 +361,7 @@ impl AppShell {
                 highlight: false,
                 position: RowPosition::Index(index + 1),
                 number_chars: number_chars(state.user_queue.len()),
+                remove_from_playlist: None,
             },
             cx,
         )
@@ -424,6 +426,7 @@ impl AppShell {
                 highlight: false,
                 position: RowPosition::Index(position + 1),
                 number_chars: number_chars(state.queue.len()),
+                remove_from_playlist: None,
             },
             cx,
         )

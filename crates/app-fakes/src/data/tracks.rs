@@ -202,6 +202,7 @@ pub fn build_tracks() -> Vec<Track> {
                         popularity: (97 - album_index as u32 * 11 - number) % 101,
                         added_at: Some(added_at + u64::from(*number)),
                         release_year,
+                        ..TrackMeta::default()
                     },
                     id: TrackId::new(*id),
                     title: title.to_string(),

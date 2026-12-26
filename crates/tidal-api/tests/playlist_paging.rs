@@ -156,6 +156,14 @@ async fn playlist_items_load_everything_against_every_paging_quirk_seen_in_pract
         .collect();
     ids.sort_unstable();
     assert_eq!(ids, (0u64..1200).collect::<Vec<_>>());
+    for track in &detail.tracks {
+        let id: u64 = track.id.as_str().parse().unwrap();
+        assert_eq!(
+            track.meta.playlist_position,
+            Some(id),
+            "no gaps in this scenario, so the fetch position matches the id TIDAL gave it"
+        );
+    }
 
     // A server that ignores `offset`: the pager must notice the repeat and stop.
     server.set_scenario(Scenario::IgnoresOffset);

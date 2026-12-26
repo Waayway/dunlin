@@ -9,7 +9,6 @@ use crate::app::AppShell;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::components::tooltip::simple_tooltip;
 use crate::loadable::Loadable;
-use crate::login_action::LoginAction;
 use crate::menu_state::MenuTarget;
 use crate::nav::{NavAction, Route};
 use crate::theme::Theme;
@@ -224,9 +223,9 @@ impl AppShell {
             LoginState::LoggedIn { user } => user,
             _ => return div(),
         };
-        // A column, not a row: the user name plus two actions do not fit across a
-        // 220px sidebar, and "Settings" next to "Sign out" under the name still reads as
-        // the account block the brief asked for.
+        // D-5: Sign out moved into Settings under its own Account section, next to
+        // the signed-in name it reads below — the sidebar foot is just the account
+        // name and the gear to Settings, as the approved style guide draws it.
         div()
             .flex()
             .flex_col()
@@ -242,47 +241,25 @@ impl AppShell {
             )
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .id("open-settings")
-                            .px(theme.gap_small)
-                            .py(theme.gap_small)
-                            .rounded(theme.radius_small)
-                            .cursor_pointer()
-                            .text_color(if matches!(self.route(), Route::Settings) {
-                                theme.text
-                            } else {
-                                theme.text_muted
-                            })
-                            .when(matches!(self.route(), Route::Settings), |row| {
-                                row.bg(theme.surface_active)
-                            })
-                            .hover(|row| row.bg(theme.surface_hover))
-                            .on_click(cx.listener(|this, _event, _window, cx| {
-                                this.navigate(NavAction::GoSettings, cx);
-                            }))
-                            .type_body()
-                            .child("Settings"),
-                    )
-                    .child(
-                        div()
-                            .id("sign-out")
-                            .px(theme.gap_small)
-                            .py(theme.gap_small)
-                            .rounded(theme.radius_small)
-                            .cursor_pointer()
-                            .text_color(theme.text_muted)
-                            .hover(|row| row.bg(theme.surface_hover))
-                            .on_click(cx.listener(|this, _event, _window, cx| {
-                                this.dispatch_login_action(LoginAction::SignOut, cx);
-                            }))
-                            .type_body()
-                            .child("Sign out"),
-                    ),
+                    .id("open-settings")
+                    .px(theme.gap_small)
+                    .py(theme.gap_small)
+                    .rounded(theme.radius_small)
+                    .cursor_pointer()
+                    .text_color(if matches!(self.route(), Route::Settings) {
+                        theme.text
+                    } else {
+                        theme.text_muted
+                    })
+                    .when(matches!(self.route(), Route::Settings), |row| {
+                        row.bg(theme.surface_active)
+                    })
+                    .hover(|row| row.bg(theme.surface_hover))
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.navigate(NavAction::GoSettings, cx);
+                    }))
+                    .type_body()
+                    .child("Settings"),
             )
     }
 

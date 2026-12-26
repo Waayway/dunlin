@@ -3,7 +3,7 @@
 
 mod support;
 
-use dunlin_core::dto::{BufferAhead, PlaySource, PlaybackStatus};
+use dunlin_core::dto::{BufferAhead, PlaySource, PlaybackStatus, Quality};
 use dunlin_core::{Core, FacadeError};
 use support::{AI_ALBUM, AI_TRACK_TITLE, SEED, run};
 
@@ -90,6 +90,24 @@ fn the_autoplay_setting_round_trips_and_reaches_the_player() {
 
     run(core.set_autoplay(true)).expect("saved");
     assert!(core.autoplay());
+}
+
+#[test]
+fn the_quality_setting_round_trips_and_reaches_the_player() {
+    let core = Core::fake(SEED);
+    assert_eq!(core.quality(), Quality::HiRes, "F-2: Max by default");
+    assert_eq!(core.settings().quality, app_core::QualityPreference::Max);
+
+    run(core.set_quality(Quality::Lossless)).expect("saved");
+    assert_eq!(core.quality(), Quality::Lossless);
+    assert_eq!(
+        core.settings().quality,
+        app_core::QualityPreference::Lossless,
+        "and it is in the document"
+    );
+
+    run(core.set_quality(Quality::HiRes)).expect("saved");
+    assert_eq!(core.quality(), Quality::HiRes);
 }
 
 #[test]

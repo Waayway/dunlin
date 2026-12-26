@@ -1,4 +1,4 @@
-use gpui::rgb;
+use gpui::{rgb, rgba};
 
 use super::{Theme, sizes};
 
@@ -20,6 +20,9 @@ pub(super) fn palette() -> Theme {
     theme.accent_text = rgb(0x1b0d05);
     theme.selection = rgb(0x5b2d17);
     theme.danger = rgb(0xf0627a);
+    // 60% black, the same on both palettes: a dialog dims whatever is behind it rather
+    // than reading as part of either theme.
+    theme.scrim = rgba(0x00000099);
     theme.ai_badge_bg = rgb(0x17313b);
     theme.ai_badge_text = rgb(0x6bb7d1);
     // Point 1 is the new rust accent (it used to be the old cyan-blue accent); the
