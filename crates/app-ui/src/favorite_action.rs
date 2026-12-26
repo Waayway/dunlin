@@ -99,6 +99,10 @@ impl AppShell {
         if !matches!(self.favorite_ids, Loadable::Ready(_)) {
             self.favorite_ids = Loadable::Loading;
         }
+        // D4: a sign-out bumps this while a load (or one of its backoff retries) is
+        // still in flight, so the old account's set — or a retry of it — cannot land
+        // after a new account has signed in.
+        let generation = self.favorite_ids_generation;
         let library = self.services.library.clone();
         let runtime = self.services.background.clone();
         cx.spawn(async move |this, cx| {
@@ -137,6 +141,9 @@ impl AppShell {
             })
             .await;
             let _ = this.update(cx, |shell, cx| {
+                if shell.favorite_ids_generation != generation {
+                    return;
+                }
                 match result {
                     Ok((ids, skipped)) => {
                         shell.favorite_ids = Loadable::Ready(ids);
@@ -339,6 +346,12 @@ impl AppShell {
             self.pending_favorites.clear(kind, id);
         } else {
             self.load_favorite_ids(1, cx);
+        }
+        // D4: My Collection is nothing but these four lists — if it has already loaded
+        // this session, a like anywhere else in the app must not leave it stale until
+        // the user happens to leave and re-enter the page.
+        if matches!(self.collection, Loadable::Ready(_)) {
+            self.load_collection(cx);
         }
     }
 }
