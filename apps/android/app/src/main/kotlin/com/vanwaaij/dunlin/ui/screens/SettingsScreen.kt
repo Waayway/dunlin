@@ -35,6 +35,7 @@ import com.vanwaaij.dunlin.domain.AudioCacheUsage
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.ByteFormat
 import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.ui.components.clickableRow
 import com.vanwaaij.dunlin.ui.theme.Dimens
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
 
@@ -306,6 +307,12 @@ fun SettingsScreen(
  * Everything someone debugging this build on a phone needs, and a button that puts it on
  * the clipboard so it can be pasted into a message. There is no other way to get a fact
  * off the owner's phone.
+ *
+ * D-27: the detail — the raw `backend asked:`/`native lib:`/`wake lock:` lines and the
+ * notification/battery buttons — is developer material an ordinary reader does not need
+ * to see by default, so it folds behind this one row. "Copy diagnostics" stays visible
+ * either way: pasting the block into a message is the one thing this card is for, and it
+ * should not need an extra tap to find.
  */
 @Composable
 private fun DiagnosticsCard(
@@ -314,25 +321,39 @@ private fun DiagnosticsCard(
     onOpenNotificationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
 ) {
-    Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
-    Text(
-        text = diagnostics.asText().trimEnd(),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    var detailsOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickableRow { detailsOpen = !detailsOpen },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = if (detailsOpen) "Hide details" else "Show details",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     OutlinedButton(onClick = onCopy) { Text("Copy diagnostics") }
-    OutlinedButton(onClick = onOpenNotificationSettings) { Text("Open notification settings") }
-    // The system's battery-optimisation LIST, never a request-to-be-exempt dialog; see
-    // `notify/SystemSettingsLinks`. Shown here and nowhere else: most phones need no
-    // exemption, and an app that asks for one unprompted is an app that nags.
-    Text(
-        text = "If music stops when the screen has been off for a while, some phones are " +
-            "freezing Dunlin in the background. The battery line above says whether this " +
-            "phone exempts it; the button opens the system list where that can be changed.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    OutlinedButton(onClick = onOpenBatterySettings) { Text("Open battery settings") }
+    if (detailsOpen) {
+        Text(
+            text = diagnostics.asText().trimEnd(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onOpenNotificationSettings) { Text("Open notification settings") }
+        // The system's battery-optimisation LIST, never a request-to-be-exempt dialog;
+        // see `notify/SystemSettingsLinks`. Shown here and nowhere else: most phones
+        // need no exemption, and an app that asks for one unprompted is an app that nags.
+        Text(
+            text = "If music stops when the screen has been off for a while, some phones are " +
+                "freezing Dunlin in the background. The battery line above says whether this " +
+                "phone exempts it; the button opens the system list where that can be changed.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onOpenBatterySettings) { Text("Open battery settings") }
+    }
 }
 
 /**
