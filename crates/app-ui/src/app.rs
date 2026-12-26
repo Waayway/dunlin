@@ -54,11 +54,28 @@ pub struct AppShell {
     pub(crate) inputs: ShellInputs,
     pub(crate) search_results: Loadable<SearchResults>,
     pub(crate) search_generation: u64,
+    /// Whether a fresher query is already running (D15): kept apart from
+    /// `search_results` itself so the last results stay on screen — showing a small
+    /// "Searching…" line, not blanking the page — while it does.
+    pub(crate) search_loading: bool,
+    /// Whether the "Show all" link under the capped tracks section (D14) has been
+    /// clicked for the query currently on screen; reset once a fresher query's results
+    /// land, since a different search has nothing to do with the last one's expansion.
+    pub(crate) search_tracks_expanded: bool,
+    /// Set on `NavAction::GoSearch` and consumed by the next render (D15): the search
+    /// box's own focus needs a real `&mut Window`, which `AppShell::navigate` is never
+    /// handed, so the actual `FocusHandle::focus` call happens in `Render::render`.
+    pub(crate) focus_search_pending: bool,
     pub(crate) current_album: Loadable<AlbumDetail>,
     pub(crate) current_artist: Loadable<ArtistDetail>,
     pub(crate) current_playlist: Loadable<PlaylistDetail>,
     pub(crate) collection: Loadable<CollectionData>,
     pub(crate) collection_tab: CollectionTab,
+    /// Drops a `load_collection` result whose request is no longer the newest — the
+    /// same guard `history_generation` gives the history page, needed here now that
+    /// entering the page and a favorite change (D4) can both start a fresh load while
+    /// an older one is still in flight.
+    pub(crate) collection_generation: u64,
     /// The last player error the user dismissed, so it stays hidden until a *different*
     /// error (or none) replaces it — `Player` itself has no "clear the error" method, and
     /// dismissing is a UI-local concern, not a transport action.
@@ -68,6 +85,10 @@ pub struct AppShell {
     /// lazily and at most once per playlist id per session.
     pub(crate) playlist_mosaic_cache: HashMap<PlaylistId, Loadable<Vec<ImageId>>>,
     pub(crate) favorite_ids: Loadable<FavoriteIds>,
+    /// Drops a `load_favorite_ids` result whose request is no longer the newest —
+    /// bumped by `reset_cached_pages` on sign-out, so a retry already in flight for the
+    /// old account cannot land after a new one has signed in (D4).
+    pub(crate) favorite_ids_generation: u64,
     /// Favorite changes the user has asked for whose call has not come back yet
     /// (`favorite_pending.rs`): what makes a heart flip the moment it is clicked.
     pub(crate) pending_favorites: PendingFavorites,
@@ -105,6 +126,9 @@ pub struct AppShell {
     /// clock) and that month's loaded top lists.
     pub(crate) activity_month: Option<app_core::ActivityMonth>,
     pub(crate) activity_top: Loadable<HistoryTop>,
+    /// Drops a `load_activity` result whose request is no longer the newest — the same
+    /// guard `history_generation` gives the history page (D4).
+    pub(crate) activity_generation: u64,
     /// The persisted settings, shared with the theme and the player. The settings page
     /// edits them through `AppShell::edit_settings`, never directly.
     pub(crate) settings: Arc<SettingsHub>,
@@ -229,15 +253,20 @@ impl AppShell {
             inputs: ShellInputs::new(window, cx),
             search_results: Loadable::NotRequested,
             search_generation: 0,
+            search_loading: false,
+            search_tracks_expanded: false,
+            focus_search_pending: false,
             current_album: Loadable::NotRequested,
             current_artist: Loadable::NotRequested,
             current_playlist: Loadable::NotRequested,
             collection: Loadable::NotRequested,
             collection_tab: CollectionTab::default(),
+            collection_generation: 0,
             player_error_dismissed: None,
             cover_cache: HashMap::new(),
             playlist_mosaic_cache: HashMap::new(),
             favorite_ids: Loadable::NotRequested,
+            favorite_ids_generation: 0,
             pending_favorites: PendingFavorites::default(),
             toasts: Vec::new(),
             menu: None,
@@ -257,6 +286,7 @@ impl AppShell {
             pending_history_clear: false,
             activity_month: None,
             activity_top: Loadable::NotRequested,
+            activity_generation: 0,
             settings,
             settings_error: None,
             settings_save_generation: 0,
@@ -341,6 +371,9 @@ impl AppShell {
     /// the same album twice already did before history existed.
     pub(crate) fn navigate(&mut self, action: NavAction, cx: &mut Context<Self>) {
         let previous = self.route().clone();
+        // Always, not only on an actual route change: Ctrl+F while already on the
+        // Search page has to refocus the box too (D15), same as the sidebar's click.
+        let focus_search = matches!(action, NavAction::GoSearch);
         self.nav = reduce_nav(&self.nav, action);
         let current = self.route().clone();
         if current != previous {
@@ -354,18 +387,46 @@ impl AppShell {
                 Route::Playlist(id) => self.load_playlist(id.clone(), cx),
                 // The Collection page is nothing but favorites, so it is the natural place
                 // to ask again for an id set whose load ran out of tries.
-                Route::Collection => self.retry_failed_favorites(cx),
+                Route::Collection => {
+                    self.retry_failed_favorites(cx);
+                    // D4: re-query every time the page is entered, not only the first
+                    // time — `load_collection` keeps the old rows on screen while it does.
+                    self.load_collection(cx);
+                }
+                Route::History => self.refresh_history(cx),
+                Route::Activity => self.refresh_activity(cx),
                 Route::Home
                 | Route::Search
                 | Route::Queue
                 | Route::Lyrics
-                | Route::History
-                | Route::Activity
                 | Route::Settings
                 | Route::NowPlaying => {}
             }
         }
+        if focus_search {
+            self.focus_search_pending = true;
+        }
         cx.notify();
+    }
+
+    /// Clears every cached page tied to the signed-in account (D4): without this,
+    /// signing into a different TIDAL account would keep showing the previous
+    /// account's home, playlists, favorites and history until each page happened to
+    /// reload some other way. Bumps every generation counter alongside it, so a load
+    /// still in flight for the old account cannot land after this and repopulate a
+    /// page that is supposed to be empty again.
+    fn reset_cached_pages(&mut self) {
+        self.home = Loadable::NotRequested;
+        self.playlists = Loadable::NotRequested;
+        self.favorite_ids = Loadable::NotRequested;
+        self.favorite_ids_generation += 1;
+        self.history_recent = Loadable::NotRequested;
+        self.history_top = Loadable::NotRequested;
+        self.history_generation += 1;
+        self.activity_top = Loadable::NotRequested;
+        self.activity_generation += 1;
+        self.collection = Loadable::NotRequested;
+        self.collection_generation += 1;
     }
 
     pub(crate) fn load_album(&mut self, id: app_core::AlbumId, cx: &mut Context<Self>) {
@@ -408,12 +469,23 @@ impl AppShell {
     /// and ignores the response if a newer search started in the meantime (a
     /// `search_generation` counter bumped on every keystroke, captured here and
     /// checked both before firing the request and before applying its result).
+    ///
+    /// Unlike a page's plain `Loadable`, `search_results` is left alone while the new
+    /// query is in flight (D15): `search_loading` carries "a fresher query is
+    /// running" on its own, so the last results — and the "No results." / error state
+    /// — stay on screen with a small "Searching…" line, rather than the page blanking
+    /// to "Loading…" on every pause in typing.
     pub(crate) fn trigger_search(&mut self, cx: &mut Context<Self>) {
         self.search_generation += 1;
         let generation = self.search_generation;
         let query = self.inputs.search_query(cx);
         if query.is_empty() {
             self.search_results = Loadable::NotRequested;
+            self.search_loading = false;
+            // F10: this runs from an input subscription, which does not itself cause a
+            // redraw — without this, stale results from before the box was cleared
+            // stayed on screen until some unrelated notify happened to come along.
+            cx.notify();
             return;
         }
 
@@ -431,7 +503,7 @@ impl AppShell {
             }
             if this
                 .update(cx, |shell, cx| {
-                    shell.search_results = Loadable::Loading;
+                    shell.search_loading = true;
                     cx.notify();
                 })
                 .is_err()
@@ -444,6 +516,9 @@ impl AppShell {
             let _ = this.update(cx, |shell, cx| {
                 if shell.search_generation == generation {
                     shell.search_results = Loadable::from_result(result);
+                    shell.search_loading = false;
+                    // A fresh query's expansion has nothing to do with the last one's.
+                    shell.search_tracks_expanded = false;
                     cx.notify();
                 }
             });
@@ -489,6 +564,11 @@ impl AppShell {
                 })]
             }
             LoginAction::RetryLogin | LoginAction::CancelLogin | LoginAction::SignOut => {
+                // Only a real sign-out leaves an account's data behind to clear (D4):
+                // Retry/Cancel happen before any page could have cached anything.
+                if action == LoginAction::SignOut {
+                    self.reset_cached_pages();
+                }
                 let player_settings = self.services.player_settings.clone();
                 let player = self.services.player.clone();
                 vec![Box::pin(async move {
@@ -638,6 +718,17 @@ impl Render for AppShell {
             return self.render_login(&theme, cx).into_any_element();
         }
         self.ensure_favorites_loaded(cx);
+        // D15: `navigate` cannot focus the search box itself — it is never handed a
+        // `&mut Window` — so it leaves this flag for the next render, the one place
+        // that has one, to pick up.
+        if self.focus_search_pending {
+            self.focus_search_pending = false;
+            self.inputs
+                .search
+                .read(cx)
+                .focus_handle(cx)
+                .focus(window, cx);
+        }
         // The one place with a real `&mut Window`, so the one place a queued failure can
         // actually reach the kit's toast layer (`toast.rs`).
         self.flush_toasts(window, cx);
@@ -711,5 +802,119 @@ impl Render for AppShell {
             .children(palette)
             .children(dialog)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use std::sync::Arc;
+
+    use app_core::SearchResults;
+    use app_settings::{MemoryStore, SettingsHub};
+    use gpui::base::Root;
+    use gpui::{Entity, TestAppContext, WindowAppearance};
+
+    use super::*;
+
+    fn shell(cx: &mut TestAppContext) -> Entity<AppShell> {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::theme::set_theme(cx, crate::theme::Theme::dark());
+        });
+        let services = app_fakes::services();
+        let settings = Arc::new(SettingsHub::load(Box::new(MemoryStore::new())));
+        let mut built = None;
+        cx.add_window_view(|window, cx| {
+            let shell = cx.new(|cx| {
+                AppShell::new(
+                    services,
+                    settings,
+                    WindowAppearance::Dark,
+                    None,
+                    None,
+                    window,
+                    cx,
+                )
+            });
+            built = Some(shell.clone());
+            Root::new(shell, window, cx)
+        });
+        built.expect("the shell entity")
+    }
+
+    /// F10: the empty-query branch used to drop `search_results` to `NotRequested`
+    /// without a `cx.notify()` — it runs from an input-entity subscription, which does
+    /// not itself cause a redraw, so the stale results stayed on screen until some
+    /// unrelated notify happened to come along.
+    #[gpui::test]
+    async fn clearing_the_query_drops_stale_results_and_the_searching_banner(
+        cx: &mut TestAppContext,
+    ) {
+        let shell = shell(cx);
+        shell.update(cx, |shell, cx| {
+            shell.search_results = Loadable::Ready(SearchResults::default());
+            shell.search_loading = true;
+            // The box starts empty, so this takes `trigger_search`'s empty-query path.
+            shell.trigger_search(cx);
+        });
+
+        shell.read_with(cx, |shell, _| {
+            assert!(matches!(shell.search_results, Loadable::NotRequested));
+            assert!(!shell.search_loading, "the searching banner must drop too");
+        });
+    }
+
+    /// D4: without this, signing into a different TIDAL account on the same machine
+    /// would keep showing whatever the previous account's pages had already loaded.
+    /// Calls `reset_cached_pages` directly rather than going through the whole
+    /// `SignOut` dispatch: that also touches the (real, fake-backed) player, which is
+    /// an unrelated path this test has no business depending on.
+    #[gpui::test]
+    async fn signing_out_clears_every_cached_page(cx: &mut TestAppContext) {
+        let shell = shell(cx);
+        shell.update(cx, |shell, _cx| {
+            shell.home = Loadable::Ready(Vec::new());
+            shell.playlists = Loadable::Ready(Vec::new());
+            shell.favorite_ids =
+                Loadable::Ready(crate::components::favorites::FavoriteIds::default());
+            shell.history_recent = Loadable::Ready(Vec::new());
+            shell.history_top = Loadable::Ready(HistoryTop::default());
+            shell.activity_top = Loadable::Ready(HistoryTop::default());
+            shell.collection = Loadable::Ready(crate::pages::collection::CollectionData {
+                favorite_tracks: Vec::new(),
+                favorite_albums: Vec::new(),
+                favorite_artists: Vec::new(),
+                playlists: Vec::new(),
+            });
+            shell.reset_cached_pages();
+        });
+
+        shell.read_with(cx, |shell, _| {
+            assert!(matches!(shell.home, Loadable::NotRequested), "home");
+            assert!(
+                matches!(shell.playlists, Loadable::NotRequested),
+                "playlists"
+            );
+            assert!(
+                matches!(shell.favorite_ids, Loadable::NotRequested),
+                "favorite_ids"
+            );
+            assert!(
+                matches!(shell.history_recent, Loadable::NotRequested),
+                "history_recent"
+            );
+            assert!(
+                matches!(shell.history_top, Loadable::NotRequested),
+                "history_top"
+            );
+            assert!(
+                matches!(shell.activity_top, Loadable::NotRequested),
+                "activity_top"
+            );
+            assert!(
+                matches!(shell.collection, Loadable::NotRequested),
+                "collection"
+            );
+        });
     }
 }

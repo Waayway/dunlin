@@ -1,6 +1,6 @@
 use app_actions::{ActionArg, ActionId, Invocation};
 use app_core::volume::STEP;
-use gpui::{Context, Focusable, Window};
+use gpui::{Context, Window};
 
 use crate::app::AppShell;
 use crate::nav::NavAction;
@@ -82,16 +82,9 @@ impl AppShell {
             ActionId::StartRadio => self.start_radio(cx),
 
             ActionId::GoHome => self.navigate(NavAction::GoHome, cx),
-            // The one action with a second half: going to search also puts the cursor in
-            // the box, which is what Ctrl+F has always done.
-            ActionId::GoSearch => {
-                self.navigate(NavAction::GoSearch, cx);
-                self.inputs
-                    .search
-                    .read(cx)
-                    .focus_handle(cx)
-                    .focus(window, cx);
-            }
+            // `navigate` itself puts the cursor in the search box on `GoSearch` (D15) —
+            // the same path the sidebar's click and this shortcut both go through now.
+            ActionId::GoSearch => self.navigate(NavAction::GoSearch, cx),
             ActionId::GoCollection => self.navigate(NavAction::GoCollection, cx),
             ActionId::GoQueue => self.navigate(NavAction::GoQueue, cx),
             // Both of these toggle: the second press is a `Back`, which is why they go
