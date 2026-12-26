@@ -14,8 +14,6 @@ sealed interface MediaNode {
 
     data object Favorites : MediaNode
 
-    data object Search : MediaNode
-
     data class Playlist(val id: String) : MediaNode
 
     data class Album(val id: String) : MediaNode
@@ -36,7 +34,7 @@ sealed interface MediaNode {
  * node/playlists                    album/<albumId>/track/<trackId>
  * node/albums                       playlist/<playlistId>/track/<trackId>
  * node/favorites                    favorites/track/<trackId>
- * node/search                       track/<trackId>
+ *                                   track/<trackId>
  * ```
  */
 object MediaIds {
@@ -50,7 +48,6 @@ object MediaIds {
         MediaNode.Playlists -> "node/playlists"
         MediaNode.Albums -> "node/albums"
         MediaNode.Favorites -> "node/favorites"
-        MediaNode.Search -> "node/search"
         is MediaNode.Playlist -> "playlist/${esc(node.id)}"
         is MediaNode.Album -> "album/${esc(node.id)}"
         is MediaNode.Track -> when (val parent = node.parent) {
@@ -70,7 +67,6 @@ object MediaIds {
             mediaId == "node/playlists" -> MediaNode.Playlists
             mediaId == "node/albums" -> MediaNode.Albums
             mediaId == "node/favorites" -> MediaNode.Favorites
-            mediaId == "node/search" -> MediaNode.Search
             parts.size == 2 && parts[0] == "album" -> MediaNode.Album(unesc(parts[1]))
             parts.size == 2 && parts[0] == "playlist" -> MediaNode.Playlist(unesc(parts[1]))
             parts.size == 2 && parts[0] == "track" -> MediaNode.Track(unesc(parts[1]), null)
