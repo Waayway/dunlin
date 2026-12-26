@@ -1,8 +1,20 @@
-use app_core::{PlaylistId, Track, TrackId};
+use app_core::{CoreError, PlaylistId, Track, TrackId, error_chain, user_message};
 use gpui::{Context, Window};
 
 use crate::app::AppShell;
 use crate::loadable::{Loadable, run_through_background};
+
+/// The one place a playlist-write `CoreError` becomes the line `playlist_error` shows
+/// (D20): a plain line via `user_message`, with the real error and its cause chain
+/// kept in the log instead.
+fn playlist_failure(err: CoreError) -> String {
+    tracing::warn!(
+        target: "app_ui::playlist",
+        error = %error_chain(&err),
+        "a playlist edit failed"
+    );
+    user_message(&err)
+}
 
 /// The new-playlist dialog's state: the tracks to put in the playlist once it exists
 /// (empty when the dialog was opened from the sidebar rather than from a track's "Add to
@@ -76,7 +88,7 @@ impl AppShell {
             let _ = this.update(cx, |shell, cx| {
                 match result {
                     Ok(_) => shell.reload_playlists(cx),
-                    Err(err) => shell.playlist_error = Some(err.to_string()),
+                    Err(err) => shell.playlist_error = Some(playlist_failure(err)),
                 }
                 cx.notify();
             });
@@ -107,7 +119,7 @@ impl AppShell {
                     // The count in the sidebar (and a playlist page already open)
                     // changed, so re-list rather than guess.
                     Ok(()) => shell.reload_playlists(cx),
-                    Err(err) => shell.playlist_error = Some(err.to_string()),
+                    Err(err) => shell.playlist_error = Some(playlist_failure(err)),
                 }
                 cx.notify();
             });
@@ -138,7 +150,7 @@ impl AppShell {
                         shell.load_playlist(reload, cx);
                         shell.reload_playlists(cx);
                     }
-                    Err(err) => shell.playlist_error = Some(err.to_string()),
+                    Err(err) => shell.playlist_error = Some(playlist_failure(err)),
                 }
                 cx.notify();
             });
@@ -176,7 +188,7 @@ impl AppShell {
             let _ = this.update(cx, |shell, cx| {
                 match result {
                     Ok(()) => shell.reload_playlists(cx),
-                    Err(err) => shell.playlist_error = Some(err.to_string()),
+                    Err(err) => shell.playlist_error = Some(playlist_failure(err)),
                 }
                 cx.notify();
             });

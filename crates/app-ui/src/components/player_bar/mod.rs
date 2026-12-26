@@ -9,10 +9,10 @@ mod seek_row;
 mod transport;
 mod volume;
 
-use gpui::{Context, IntoElement, Styled, Window, div, prelude::*};
+use gpui::{Context, IntoElement, SharedString, Styled, Window, div, prelude::*};
 
 use crate::app::AppShell;
-use crate::player_bar_state;
+use crate::player_bar_state::{self, PlayerBarAction};
 use crate::theme::Theme;
 
 use secondary::SecondaryWidths;
@@ -83,16 +83,56 @@ impl AppShell {
             .child(format!("Error: {message}"))
             .child(
                 div()
-                    .id("player-error-dismiss")
-                    .cursor_pointer()
-                    .text_color(theme.text_muted)
-                    .hover(|row| row.text_color(theme.text))
-                    .on_click(cx.listener(|this, _event, _window, cx| {
-                        this.dismiss_player_error(cx);
-                    }))
-                    .child("Dismiss"),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme.gap)
+                    .child(player_error_action(
+                        theme,
+                        "player-error-retry",
+                        "Try again",
+                        cx.listener(|this, _event, _window, cx| {
+                            this.dispatch_player_action(PlayerBarAction::TogglePlayPause, cx);
+                        }),
+                    ))
+                    .child(player_error_action(
+                        theme,
+                        "player-error-skip",
+                        "Skip",
+                        cx.listener(|this, _event, _window, cx| {
+                            this.dispatch_player_action(PlayerBarAction::Next, cx);
+                        }),
+                    ))
+                    .child(player_error_action(
+                        theme,
+                        "player-error-dismiss",
+                        "Dismiss",
+                        cx.listener(|this, _event, _window, cx| {
+                            this.dismiss_player_error(cx);
+                        }),
+                    )),
             )
     }
+}
+
+/// One of the player error line's text actions ("Try again", "Skip", "Dismiss" — D20):
+/// muted, brightening on hover, same look the status line's own links use.
+fn player_error_action<F>(
+    theme: &Theme,
+    id: &'static str,
+    label: &'static str,
+    on_click: F,
+) -> impl IntoElement + use<F>
+where
+    F: Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+{
+    div()
+        .id(SharedString::from(id))
+        .cursor_pointer()
+        .text_color(theme.text_muted)
+        .hover(|row| row.text_color(theme.text))
+        .on_click(on_click)
+        .child(label)
 }
 
 /// The bar's three responsive tiers, applied in the order the brief gives things up as
