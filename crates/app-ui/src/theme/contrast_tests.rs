@@ -1,5 +1,6 @@
 use gpui::Rgba;
 
+use super::kit::kit_colors;
 use super::{Theme, contrast_ratio};
 
 const BODY_TEXT_MIN: f32 = 4.5;
@@ -72,6 +73,24 @@ fn the_readme_s_documented_contrast_floors_still_hold() {
             (ratio - documented).abs() <= TOLERANCE,
             "{label} is {ratio:.2}:1, but docs/design/README.md documents {documented:.2}:1 \
              (more than {TOLERANCE} off — update one or the other)"
+        );
+    }
+}
+
+/// D-33: a text box has to be findable before it is ever focused. The kit's own
+/// `Input` draws its resting outline from `ThemeColor::input`, not from our `border`
+/// token directly — the regression was `kit_colors` leaving that one mapping on
+/// `theme.surface` (the window's own background colour) while every other border in
+/// the app already used `theme.border`, so an input box measured well under 1.2:1 and
+/// read as empty space (`docs/screenshots/phase-37` has the before/after).
+#[test]
+fn the_kits_input_outline_meets_the_ui_border_bar() {
+    for (label, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let input: Rgba = kit_colors(&theme).input.into();
+        let ratio = contrast_ratio(input, theme.surface);
+        assert!(
+            ratio >= UI_BORDER_MIN,
+            "{label}: the kit's input outline on surface is only {ratio:.2}:1"
         );
     }
 }

@@ -88,6 +88,9 @@ gpui::assets::icon_assets!(
         AudioLines,
         // A track row's "now playing" marker, replacing the row number (D-11).
         AudioWaveform,
+        // The login screen's mark (D-38) — Dunlin is a shorebird; this is a generic
+        // Lucide bird rather than custom artwork.
+        Bird,
     ]
 );
 
@@ -181,6 +184,7 @@ mod tests {
             IconName::Clock,
             IconName::AudioLines,
             IconName::AudioWaveform,
+            IconName::Bird,
         ] {
             let path = name.path();
             let bytes = AppAssets

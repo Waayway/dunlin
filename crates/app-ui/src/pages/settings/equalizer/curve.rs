@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::theme::Theme;
+use crate::theme::type_scale::{CAPTION, TypeScaleExt};
 
 use super::axis;
 
@@ -41,9 +42,6 @@ pub(super) fn eq_gridlines(theme: &Theme) -> impl IntoElement + use<> {
                     .child(label),
             )
     });
-    // Left edge, not the right: a point near the top of the frequency range (16 kHz
-    // and up) sits close enough to the right edge that a label drawn there would
-    // overlap its handle — see the brief's own screenshot note.
     let horizontals = DB_GRIDLINES.iter().map(|&db| {
         let fraction = axis::db_to_fraction(db);
         let emphasize = db == 0.0;
@@ -58,21 +56,44 @@ pub(super) fn eq_gridlines(theme: &Theme) -> impl IntoElement + use<> {
             } else {
                 theme.border
             })
-            .child(
-                div()
-                    .absolute()
-                    .left(px(2.0))
-                    .top(px(-7.0))
-                    .whitespace_nowrap()
-                    .text_color(theme.text_muted)
-                    .child(format!("{db:+.0}")),
-            )
     });
+    // D-39: a label centred *exactly* on its own line, drawn in pixels rather than
+    // nested inside that line's `relative(fraction)` div (the old layout, which only
+    // ever offset the label by a fixed `-7px` — too little to clear the line's own
+    // stroke at every step, and nowhere near enough at the ±15 dB edges, where the
+    // label needs to move entirely inside the graph rather than follow its line off
+    // the edge). `half_label` insets the usable range so the topmost/bottommost labels
+    // still have room to sit beside their line instead of overflowing the graph.
+    let half_label = CAPTION.line_height / 2.0;
+    let floor = half_label;
+    let ceiling = theme.eq_graph_height - half_label;
+    let labels = DB_GRIDLINES.iter().map(|&db| {
+        let raw_center = theme.eq_graph_height * axis::db_to_fraction(db);
+        let center = if raw_center < floor {
+            floor
+        } else if raw_center > ceiling {
+            ceiling
+        } else {
+            raw_center
+        };
+        div()
+            .absolute()
+            .top(center - half_label)
+            .left(px(2.0))
+            .whitespace_nowrap()
+            .type_caption()
+            .text_color(theme.text_muted)
+            .child(format!("{db:+.0}"))
+    });
+    // Left edge, not the right: a point near the top of the frequency range (16 kHz
+    // and up) sits close enough to the right edge that a label drawn there would
+    // overlap its handle — see the brief's own screenshot note.
     div()
         .absolute()
         .size_full()
         .children(verticals)
         .children(horizontals)
+        .children(labels)
 }
 
 /// The faint shaded region around `point` showing its -3 dB bandwidth — only drawn for

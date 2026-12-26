@@ -57,6 +57,15 @@ impl AppShell {
                     .flex_row()
                     .items_center()
                     .px(theme.padding)
+                    // D-34: without a gap here, the two `flex_1` zones either side of
+                    // the centred transport group can shrink until they touch it
+                    // directly; doubled at the narrow tier, where both zones are
+                    // already down to their smallest content and need the most room.
+                    .gap(if widths.narrow_volume {
+                        theme.gap + theme.gap
+                    } else {
+                        theme.gap
+                    })
                     .child(now_playing)
                     .child(transport)
                     .child(secondary),

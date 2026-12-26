@@ -15,6 +15,10 @@ use crate::theme::Theme;
 pub(crate) struct SecondaryWidths {
     pub(crate) show_quality: bool,
     pub(crate) show_queue_count: bool,
+    /// Also doubles as D-34's own threshold for the controls row's zone gap (see
+    /// `mod.rs`): the same 900px floor where the transport zone's last button and the
+    /// secondary zone's first used to end up touching (the repeat button against the
+    /// speed tile, the heart against shuffle) with nothing between them.
     pub(crate) narrow_volume: bool,
 }
 

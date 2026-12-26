@@ -85,6 +85,10 @@ impl AppShell {
                         .mt(theme.palette_top_gap)
                         .w(theme.palette_width)
                         .rounded(theme.radius_lg)
+                        // D-40: the kit's own `Command` paints a square-cornered fill of
+                        // its own (the query box, the result list) that otherwise pokes
+                        // out past this wrapper's rounded corners at all four corners.
+                        .overflow_hidden()
                         .bg(theme.surface)
                         .border_1()
                         .border_color(theme.border)

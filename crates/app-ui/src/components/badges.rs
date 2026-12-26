@@ -75,9 +75,14 @@ pub fn buffering_label(theme: &Theme) -> impl IntoElement + use<> {
 
 /// A filled or outline heart icon; the click handling lives on `AppShell` in
 /// `components/favorites.rs`, this is just the visual.
+///
+/// D-43: filled is `theme.accent` (rust), not `theme.danger` — a leftover from before
+/// the rust accent existed, when red was the only warm colour in the palette to borrow
+/// for "liked". `danger` means something else now (refusals, destructive confirms), and
+/// using it here made a liked track read as if something had gone wrong with it.
 pub fn heart_icon(theme: &Theme, filled: bool) -> impl IntoElement + use<> {
     let (source, color): (Icon, Rgba) = if filled {
-        (Icon::default().path(HEART_FILLED_ICON_PATH), theme.danger)
+        (Icon::default().path(HEART_FILLED_ICON_PATH), theme.accent)
     } else {
         (IconName::Heart.into(), theme.text_muted)
     };
