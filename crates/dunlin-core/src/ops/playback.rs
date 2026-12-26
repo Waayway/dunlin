@@ -113,6 +113,23 @@ impl Core {
         Ok(())
     }
 
+    /// Starts playing the queue entry the snapshot named `entry_id`, in whichever of the
+    /// two queues it names, keeping the rest of both intact — unlike [`Core::play`] with
+    /// [`PlaySource::SingleTrack`], which loads a fresh one-track queue and drops
+    /// everything else.
+    pub async fn jump_to(&self, entry_id: String) -> Result<(), FacadeError> {
+        match QueueSlot::parse(&entry_id) {
+            Some(QueueSlot::User(index)) => {
+                self.services.player.jump_to_user_queue(index).await?;
+            }
+            Some(QueueSlot::Context(index)) => {
+                self.services.player.jump_to(index).await?;
+            }
+            None => return Err(FacadeError::NoQueueEntry { entry_id }),
+        }
+        Ok(())
+    }
+
     pub async fn set_shuffle(&self, mode: ShuffleMode) -> Result<(), FacadeError> {
         self.services.player.set_shuffle(mode.into()).await?;
         Ok(())

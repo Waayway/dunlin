@@ -278,6 +278,11 @@ class FakeBackend(
         BackendResult.Ok(Unit)
     }
 
+    override suspend fun jumpTo(entryId: String): BackendResult<Unit> = mutex.withLock {
+        player.jumpToEntry(entryId)
+        BackendResult.Ok(Unit)
+    }
+
     override suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit> = mutex.withLock {
         player.setShuffle(mode)
         BackendResult.Ok(Unit)

@@ -108,6 +108,36 @@ internal class FakePlayer(private val shuffleSeed: Long) {
         )
     }
 
+    /**
+     * Starts playing the entry named `entryId`, in whichever queue it is in, skipping
+     * (not removing) whatever came before it in that queue; the other queue is left
+     * alone. A tap on a queue row is a jump, not a fresh one-track [load].
+     */
+    fun jumpToEntry(entryId: String) {
+        val snapshot = current
+        val userIndex = snapshot.userQueue.indexOfFirst { it.entryId == entryId }
+        if (userIndex >= 0) {
+            val target = snapshot.userQueue[userIndex]
+            snapshot.current?.let { played += it }
+            published = snapshot.copy(
+                current = target.track,
+                positionMs = 0,
+                userQueue = snapshot.userQueue.drop(userIndex + 1),
+            )
+            return
+        }
+        val contextIndex = snapshot.contextQueue.indexOfFirst { it.entryId == entryId }
+        if (contextIndex >= 0) {
+            val target = snapshot.contextQueue[contextIndex]
+            snapshot.current?.let { played += it }
+            published = snapshot.copy(
+                current = target.track,
+                positionMs = 0,
+                contextQueue = snapshot.contextQueue.drop(contextIndex + 1),
+            )
+        }
+    }
+
     fun setShuffle(mode: ShuffleMode) {
         val reordered = if (mode == ShuffleMode.Off) {
             current.contextQueue

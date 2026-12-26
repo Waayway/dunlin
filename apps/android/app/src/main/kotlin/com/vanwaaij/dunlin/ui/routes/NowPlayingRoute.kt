@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vanwaaij.dunlin.di.AppContainer
-import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
@@ -63,7 +62,7 @@ fun NowPlayingRoute(
         lyrics = lyrics,
         widthClass = widthClass,
         onRetryLyrics = viewModel::retry,
-        onPlayQueueItem = { player.play(PlaySource.SingleTrack(it.track.id)) },
+        onPlayQueueItem = { player.jumpTo(it.entryId) },
         onRemoveQueueItem = { player.removeFromQueue(it.entryId) },
         actions = actions,
         // Drag the screen down to go back, continuously. The modifier is given here rather

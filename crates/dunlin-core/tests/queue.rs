@@ -121,6 +121,56 @@ fn removing_a_queue_entry_works_for_both_queues_and_refuses_anything_else() {
 }
 
 #[test]
+fn jumping_to_a_queue_entry_keeps_the_rest_of_both_queues() {
+    let core = playing_album();
+    run(core.enqueue(two_favorites(&core))).expect("enqueued");
+
+    let target = core.player_state().context_queue[2].clone();
+    run(core.jump_to(target.entry_id.clone())).expect("jumps to a context entry");
+    let snapshot = core.player_state();
+    assert_eq!(
+        snapshot.current.map(|track| track.id),
+        Some(target.track.id),
+        "the jumped-to track is now playing"
+    );
+    assert_eq!(
+        snapshot.context_queue.len(),
+        1,
+        "only what came after the jumped-to track is left in the context queue"
+    );
+    assert_eq!(
+        snapshot.user_queue.len(),
+        2,
+        "the user queue is untouched by a context jump"
+    );
+
+    assert!(matches!(
+        run(core.jump_to("not-an-entry".to_string())),
+        Err(FacadeError::NoQueueEntry { .. })
+    ));
+}
+
+#[test]
+fn jumping_to_a_user_queue_entry_keeps_the_context_queue() {
+    let core = playing_album();
+    run(core.enqueue(two_favorites(&core))).expect("enqueued");
+
+    let target = core.player_state().user_queue[1].entry_id.clone();
+    run(core.jump_to(target)).expect("jumps to a user-queue entry");
+    let snapshot = core.player_state();
+    assert_eq!(
+        snapshot.user_queue.len(),
+        0,
+        "jumping past the first user-queue entry drops it too, same as a normal skip"
+    );
+    assert_eq!(
+        snapshot.context_queue.len(),
+        4,
+        "the context queue is untouched by a user-queue jump"
+    );
+}
+
+#[test]
 fn every_shuffle_mode_is_reachable_and_off_restores_the_order() {
     let core = playing_album();
     let original: Vec<String> = core

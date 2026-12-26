@@ -127,6 +127,9 @@ async fn every_exported_transport_call_answers() {
     core.next().await.expect("next");
     core.previous().await.expect("previous");
 
+    let entry = core.player_state().context_queue[0].entry_id.clone();
+    core.jump_to(entry).await.expect("jump_to");
+
     core.enqueue(vec![album.tracks[4].id.clone()])
         .await
         .expect("enqueue");

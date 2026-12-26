@@ -258,6 +258,15 @@ impl DunlinCore {
             .await
     }
 
+    /// Starts playing the queue entry a shell named by its snapshot `entry_id`, keeping
+    /// the rest of both queues intact.
+    pub async fn jump_to(&self, entry_id: String) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.jump_to(entry_id).await })
+            .await
+    }
+
     pub async fn set_shuffle(&self, mode: ShuffleMode) -> Result<(), DunlinError> {
         let core = self.core.clone();
         self.runtime
