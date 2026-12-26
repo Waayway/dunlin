@@ -3,7 +3,8 @@ use app_core::{PlayContext, RecentPlays, RecordedPlay, TopArtist, TopTrack};
 use gpui::component::input::Input;
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
-    AnyElement, Context, IntoElement, SharedString, Styled, Window, div, prelude::*, px, size,
+    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, Window,
+    div, prelude::*, px, size,
 };
 
 use crate::app::AppShell;
@@ -11,6 +12,7 @@ use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::components::track_list;
 use crate::history_state::{self, HistoryTab, HistoryTop};
 use crate::loadable::Loadable;
+use crate::menu_state::MenuTarget;
 use crate::nav::NavAction;
 use crate::theme::Theme;
 use crate::theme::type_scale::TypeScaleExt;
@@ -117,11 +119,11 @@ impl AppShell {
                 }),
             )
             .into_any_element(),
-            Loadable::Ready(plays) if plays.is_empty() => empty_line(
-                theme,
-                "Nothing here yet. Tracks show up once you have listened to them.",
-            )
-            .into_any_element(),
+            Loadable::Ready(plays) if plays.is_empty() => {
+                let filter_text = self.inputs.history_filter_text(cx);
+                empty_line(theme, history_state::empty_history_message(&filter_text))
+                    .into_any_element()
+            }
             Loadable::Ready(plays) => {
                 // Sorts the page of plays the history query returned (newest first), not
                 // the whole history: paging and the text filter stay the query's job, so
@@ -161,10 +163,11 @@ impl AppShell {
             .into_any_element()
     }
 
-    /// One recently-played row: cover, what it was, when, and a delete button. Not the
-    /// shared `track_row`: a play is a different thing from a queue entry (it carries a
-    /// time and a listened duration, and its only action is "play it again"), so the two
-    /// have no columns in common past the cover.
+    /// One recently-played row: cover, what it was, when, a delete button, and now
+    /// (D17) the same heart/menu/right-click/links every other track row offers. Not
+    /// the shared `track_row` itself: a play carries a time and a listened duration
+    /// that no other row has to show, so it is built from the same pieces rather than
+    /// from that shell.
     fn history_row(
         &mut self,
         theme: &Theme,
@@ -173,23 +176,28 @@ impl AppShell {
     ) -> AnyElement {
         let play = recorded.play.clone();
         let id = recorded.id;
+        let key = format!("history-{id}");
         let cover = self.cover(
             theme,
             play.track.as_str(),
             play.cover.as_ref(),
-            theme.row_height,
+            theme.small_cover_size,
             cx,
         );
         let when = history_state::relative_time(self.now_unix(), play.played_at);
         let detail = format!(
-            "{} · {} · listened {}",
-            play.album_title,
-            when,
+            "{when} · listened {}",
             history_state::listened_label(play.listened_secs)
         );
-        let replay = play.clone();
+        let artist = self.artist_link(theme, &play.artist_id, play.artist_name.clone().into(), cx);
+        let album = self.album_link(theme, &play.album_id, play.album_title.clone().into(), cx);
+        let favorite = self.favorite_track_button(theme, &play.track, &play.title, &key, cx);
+        let track = play.to_track();
+        let menu_target = MenuTarget::Track(track.clone());
+        let right_click_target = menu_target.clone();
+        let menu = self.menu_button(theme, menu_target, &key, cx);
         div()
-            .id(SharedString::from(format!("history-{id}")))
+            .id(SharedString::from(key))
             .h(theme.row_height)
             .flex()
             .flex_row()
@@ -202,7 +210,7 @@ impl AppShell {
             // A replay starts a one-track queue with no context: it was not started from
             // an album or a playlist, it was started from a history row.
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.play_track_now(vec![replay.to_track()], 0, PlayContext::None, "", cx);
+                this.play_track_now(vec![track.clone()], 0, PlayContext::None, "", cx);
             }))
             .child(cover)
             .child(
@@ -220,10 +228,15 @@ impl AppShell {
                     )
                     .child(
                         div()
-                            .text_color(theme.text_muted)
-                            .type_caption()
-                            .truncate()
-                            .child(play.artist_name),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .gap(theme.gap_small)
+                            .child(artist)
+                            .child(div().text_color(theme.text_muted).type_caption().child("·"))
+                            .child(album),
                     ),
             )
             .child(
@@ -234,7 +247,30 @@ impl AppShell {
                     .numeric()
                     .child(detail),
             )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(favorite),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(menu),
+            )
             .child(self.history_delete_button(theme, id, cx))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_menu(right_click_target.clone(), event.position, window, cx);
+                }),
+            )
             .into_any_element()
     }
 
@@ -325,12 +361,24 @@ impl AppShell {
             theme,
             entry.track.as_str(),
             entry.cover.as_ref(),
-            theme.row_height,
+            theme.small_cover_size,
             cx,
         );
-        let album = entry.album_id.clone();
+        let key = format!("top-track-{}", entry.track);
+        let artist = self.artist_link(
+            theme,
+            &entry.artist_id,
+            entry.artist_name.clone().into(),
+            cx,
+        );
+        let album = self.album_link(theme, &entry.album_id, entry.album_title.clone().into(), cx);
+        let favorite = self.favorite_track_button(theme, &entry.track, &entry.title, &key, cx);
+        let track = entry.to_track();
+        let menu_target = MenuTarget::Track(track.clone());
+        let right_click_target = menu_target.clone();
+        let menu = self.menu_button(theme, menu_target, &key, cx);
         div()
-            .id(SharedString::from(format!("top-track-{}", entry.track)))
+            .id(SharedString::from(key))
             .flex()
             .flex_row()
             .items_center()
@@ -340,8 +388,11 @@ impl AppShell {
             .rounded(theme.radius_small)
             .cursor_pointer()
             .hover(|row| row.bg(theme.surface_hover))
+            // A click plays the track, the same as every other track row in the app —
+            // it used to open the album instead, which "Go to album" on the menu now
+            // covers (D17).
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.navigate(NavAction::OpenAlbum(album.clone()), cx);
+                this.play_track_now(vec![track.clone()], 0, PlayContext::None, "", cx);
             }))
             .child(
                 div()
@@ -367,11 +418,24 @@ impl AppShell {
                     )
                     .child(
                         div()
-                            .text_color(theme.text_muted)
-                            .type_caption()
-                            .truncate()
-                            .child(entry.artist_name.clone()),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .gap(theme.gap_small)
+                            .child(artist)
+                            .child(div().text_color(theme.text_muted).type_caption().child("·"))
+                            .child(album),
                     ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(favorite),
             )
             .child(
                 div()
@@ -380,6 +444,21 @@ impl AppShell {
                     .type_caption()
                     .numeric()
                     .child(history_state::plays_label(entry.plays)),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(menu),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_menu(right_click_target.clone(), event.position, window, cx);
+                }),
             )
             .into_any_element()
     }
