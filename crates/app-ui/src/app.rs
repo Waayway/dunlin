@@ -101,6 +101,8 @@ pub struct AppShell {
     pub(crate) history_top: Loadable<HistoryTop>,
     /// Whether the "clear the whole history" confirmation is open.
     pub(crate) pending_history_clear: bool,
+    /// Whether the sign-out confirmation (Settings > Account) is open.
+    pub(crate) pending_sign_out: bool,
     /// The My Activity page (`pages/activity.rs`): which month is shown (`None` until
     /// the user steps away from the current one, so the shell's constructor reads no
     /// clock) and that month's loaded top lists.
@@ -256,6 +258,7 @@ impl AppShell {
             history_recent: Loadable::NotRequested,
             history_top: Loadable::NotRequested,
             pending_history_clear: false,
+            pending_sign_out: false,
             activity_month: None,
             activity_top: Loadable::NotRequested,
             settings,
@@ -506,6 +509,24 @@ impl AppShell {
             }
         };
         self.run_background_steps(steps, cx);
+    }
+
+    /// Signing out is destructive on this computer (it clears the saved tracks and the
+    /// queue, D-5) even though the TIDAL account itself is untouched, so it asks first —
+    /// `pending_sign_out` is what the confirmation dialog renders from.
+    pub(crate) fn ask_sign_out(&mut self, cx: &mut Context<Self>) {
+        self.pending_sign_out = true;
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_sign_out(&mut self, cx: &mut Context<Self>) {
+        self.pending_sign_out = false;
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_sign_out(&mut self, cx: &mut Context<Self>) {
+        self.pending_sign_out = false;
+        self.dispatch_login_action(LoginAction::SignOut, cx);
     }
 
     /// The whole window-wide keyboard, resolved through the action registry

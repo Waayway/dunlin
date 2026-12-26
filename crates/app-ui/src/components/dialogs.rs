@@ -26,6 +26,9 @@ impl AppShell {
         if self.pending_history_clear {
             return Some(self.render_clear_history_dialog(theme, cx));
         }
+        if self.pending_sign_out {
+            return Some(self.render_sign_out_dialog(theme, cx));
+        }
         if self.keyboard.pending.is_some() {
             return Some(self.render_rebind_dialog(theme, cx));
         }
@@ -84,6 +87,29 @@ impl AppShell {
                 .into_any_element(),
         ];
         dialog_frame(theme, "Clear play history?", body, buttons)
+    }
+
+    /// Sign out (Settings > Account, D-5): the TIDAL account itself is untouched, but
+    /// this is still destructive on this computer, so it gets the same confirm every
+    /// other "clears something you cannot get back" action does.
+    fn render_sign_out_dialog(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let body = vec![
+            div()
+                .text_color(theme.text_muted)
+                .type_body()
+                .child(
+                    "This removes the tracks saved for offline listening on this computer \
+                     and clears the queue. Your TIDAL account is not affected.",
+                )
+                .into_any_element(),
+        ];
+        let buttons = vec![
+            self.dialog_button(theme, "sign-out-cancel", "Cancel", false, cx)
+                .into_any_element(),
+            self.dialog_button(theme, "sign-out-confirm", "Sign out", true, cx)
+                .into_any_element(),
+        ];
+        dialog_frame(theme, "Sign out?", body, buttons)
     }
 
     fn render_new_playlist_dialog(
@@ -194,6 +220,8 @@ impl AppShell {
                 "delete-confirm" => this.confirm_delete_playlist(cx),
                 "clear-history-confirm" => this.confirm_clear_history(cx),
                 "clear-history-cancel" => this.cancel_clear_history(cx),
+                "sign-out-confirm" => this.confirm_sign_out(cx),
+                "sign-out-cancel" => this.cancel_sign_out(cx),
                 "rebind-replace" => this.confirm_pending_rebind(cx),
                 "rebind-cancel" => this.dismiss_pending_rebind(cx),
                 _ => this.cancel_delete_playlist(cx),
