@@ -66,6 +66,7 @@ class PlaybackService : MediaLibraryService() {
     private var renewal: Job? = null
     private var outputs: ActiveOutputs? = null
     private var buttonPreferences: MediaButtonPreferencesPublisher? = null
+    private var audioFocusGate: AudioFocusGate? = null
     private lateinit var log: CarLog
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -117,6 +118,11 @@ class PlaybackService : MediaLibraryService() {
             onResume = { dunlinPlayer.play() },
             onDuck = { ducking -> duck(dunlinPlayer, ducking) },
         ).also { car.environment.current = it }
+
+        audioFocusGate = AudioFocusGate(
+            environment = environment!!,
+            pause = { dunlinPlayer.pause() },
+        )
 
         val callback = DunlinSessionCallback(
             browseTree = car.browseTree,
@@ -190,7 +196,9 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             container.backend.playerState.collect { state ->
                 watchForIdle(state)
-                watchWakeLocks(state)
+                val need = ServiceDecisions.needFor(state)
+                watchWakeLocks(state, need)
+                audioFocusGate?.onNeed(need)
             }
         }
         renewal = scope.launch {
@@ -209,9 +217,8 @@ class PlaybackService : MediaLibraryService() {
      * the house swaps Wi-Fi for mobile data mid-track, and a Wi-Fi lock held over mobile
      * data is a lock held for nothing.
      */
-    private fun watchWakeLocks(state: PlayerState) {
+    private fun watchWakeLocks(state: PlayerState, need: SessionNeed) {
         val locks = wakeLocks ?: return
-        val need = ServiceDecisions.needFor(state)
         if (ServiceDecisions.holdsWakeLocks(need)) {
             locks.onPlaying(onWifi = AndroidWakeLocks.onWifi(this))
         } else {
@@ -337,6 +344,7 @@ class PlaybackService : MediaLibraryService() {
         buttonPreferences?.stop()
         buttonPreferences = null
         environment?.abandonAudioFocus()
+        audioFocusGate = null
         session?.release()
         session = null
         player?.release()
