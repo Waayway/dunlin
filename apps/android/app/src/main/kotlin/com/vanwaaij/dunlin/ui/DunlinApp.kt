@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -44,6 +45,7 @@ import com.vanwaaij.dunlin.ui.components.DunlinSnackbarHost
 import com.vanwaaij.dunlin.ui.components.MiniPlayer
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerBar
+import com.vanwaaij.dunlin.ui.components.PressableIconButton
 import com.vanwaaij.dunlin.ui.components.QueueButton
 import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
 import com.vanwaaij.dunlin.ui.feedback.ActionFeedbackHost
@@ -197,6 +199,16 @@ private fun SignedInShell(
                         if (!fullscreen) {
                             TopAppBar(
                                 title = { Text(titleFor(route)) },
+                                navigationIcon = {
+                                    // Every page the bottom bar/rail does not switch
+                                    // between is a drill-down (D-24): queue, settings'
+                                    // own sub-pages, album, artist, playlist.
+                                    if (route != null && route !in Routes.topLevel) {
+                                        PressableIconButton(onClick = { navController.popBackStack() }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                        }
+                                    }
+                                },
                                 actions = {
                                     // The queue is collected *here*, inside the actions
                                     // slot, so the badge's count changing invalidates one
@@ -316,9 +328,11 @@ private fun androidx.navigation.NavHostController.navigateTopLevel(destination: 
     }
 }
 
-private fun titleFor(route: String?): String = when {
+internal fun titleFor(route: String?): String = when {
     route == null -> "Dunlin"
     route == Routes.QUEUE -> "Queue"
+    route == Routes.EQUALIZER -> "Equalizer"
+    route == Routes.CAR_SETTINGS -> "Android Auto and car"
     route.startsWith("album") -> "Album"
     route.startsWith("artist") -> "Artist"
     route.startsWith("playlist") -> "Playlist"
