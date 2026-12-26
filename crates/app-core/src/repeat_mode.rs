@@ -23,13 +23,14 @@ impl RepeatMode {
         }
     }
 
-    /// A short glyph-plus-label for the repeat button, so the mode is readable without
-    /// relying on an icon font.
+    /// The repeat button's tooltip text (D-35): plain words, matching
+    /// `ShuffleMode::label`'s own "Shuffle off" style rather than a glyph plus a
+    /// capitalized mode name.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Off => "↻ Off",
-            Self::All => "↻ All",
-            Self::One => "↻ One",
+            Self::Off => "Repeat off",
+            Self::All => "Repeat all",
+            Self::One => "Repeat one",
         }
     }
 }

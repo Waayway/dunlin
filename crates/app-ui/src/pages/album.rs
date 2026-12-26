@@ -60,6 +60,14 @@ impl AppShell {
         let list = TrackListKind::Album.list_id(detail.album.id.as_str());
         let tracks = self.sorted_rows(&list, detail.tracks.clone());
         tracing::debug!(target: "app_ui::render", page = "album", rows = tracks.len());
+        // D-11: fetched once for the whole list, not per row — every row's own position
+        // in `tracks` is then just a comparison against this one id.
+        let current_track_id = self
+            .services
+            .player
+            .state()
+            .current_track()
+            .map(|t| t.id.clone());
         // The disc-number prefix ("1-3") only earns its place once the album actually
         // has more than one disc; a single-disc album just shows the track number.
         let multi_disc = tracks.iter().map(|t| t.disc_number).max().unwrap_or(1) > 1;
@@ -95,6 +103,7 @@ impl AppShell {
                         TrackRowOptions {
                             position: RowPosition::Track { multi_disc },
                             number_chars,
+                            playing: current_track_id.as_ref() == Some(&track.id),
                             ..TrackRowOptions::play_from(
                                 track,
                                 tracks.clone(),
@@ -152,6 +161,37 @@ impl AppShell {
             TrackListKind::Album.list_id(detail.album.id.as_str()),
             cx,
         );
+        // D-10: hidden for the one case this header renders with nothing to play — an
+        // album TIDAL returned with an empty track list.
+        let actions = (!detail.tracks.is_empty()).then(|| {
+            (
+                self.header_play_button(
+                    theme,
+                    &format!("album-{}", detail.album.id),
+                    detail.tracks.clone(),
+                    app_core::PlayContext::Album(detail.album.id.clone()),
+                    detail.album.title.clone(),
+                    cx,
+                ),
+                self.header_shuffle_button(
+                    theme,
+                    &format!("album-{}", detail.album.id),
+                    detail.tracks.clone(),
+                    app_core::PlayContext::Album(detail.album.id.clone()),
+                    detail.album.title.clone(),
+                    cx,
+                ),
+            )
+        });
+        let meta = [
+            detail.album.release_year.map(|year| year.to_string()),
+            Some(crate::text::plural(detail.tracks.len(), "track")),
+            Some(crate::text::total_minutes_label(&detail.tracks)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
 
         div()
             .h(header_slot_height(theme))
@@ -201,11 +241,19 @@ impl AppShell {
                                     .text_color(theme.text_muted)
                                     .type_caption()
                                     .numeric()
-                                    .child(match detail.album.release_year {
-                                        Some(year) => year.to_string(),
-                                        None => String::new(),
-                                    }),
-                            ),
+                                    .child(meta),
+                            )
+                            .when_some(actions, |column, (play, shuffle)| {
+                                column.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(theme.gap_small)
+                                        .child(play)
+                                        .child(shuffle),
+                                )
+                            }),
                     ),
             )
             .into_any_element()

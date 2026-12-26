@@ -47,9 +47,11 @@ const CUSTOM_ICONS: [(&str, &[u8]); 6] = [
     ),
 ];
 
-// The player bar's icons that are not part of gpui-kit-assets' curated default
-// bundle (its full Lucide catalogue has every one of these, just not pre-embedded),
-// named exactly as the kit's own `IconName` enum spells them.
+// Icons that are not part of gpui-kit-assets' curated default bundle (its full
+// Lucide catalogue has every one of these, just not pre-embedded), named exactly as
+// the kit's own `IconName` enum spells them. Despite the name, not just the player
+// bar any more: the sidebar's `nav_row` icons (D-43) and a track row's "now playing"
+// marker (D-11) ride along on the same bundle rather than a second macro call.
 gpui::assets::icon_assets!(
     PlayerBarIcons,
     [
@@ -77,6 +79,18 @@ gpui::assets::icon_assets!(
         // The playback-speed control's gauge (`components/speed_menu.rs`), beside the
         // sleep timer's moon — which is curated-default already, unlike this one.
         Gauge,
+        // The sidebar's nav icons (D-43): home, library, history, activity. `Search` is
+        // curated-default already (the kit's own `Input` clear button draws it too), so
+        // it is not repeated here.
+        House,
+        Library,
+        Clock,
+        AudioLines,
+        // A track row's "now playing" marker, replacing the row number (D-11).
+        AudioWaveform,
+        // The login screen's mark (D-38) — Dunlin is a shorebird; this is a generic
+        // Lucide bird rather than custom artwork.
+        Bird,
     ]
 );
 
@@ -165,6 +179,12 @@ mod tests {
             IconName::Maximize2,
             IconName::Minimize2,
             IconName::Gauge,
+            IconName::House,
+            IconName::Library,
+            IconName::Clock,
+            IconName::AudioLines,
+            IconName::AudioWaveform,
+            IconName::Bird,
         ] {
             let path = name.path();
             let bytes = AppAssets

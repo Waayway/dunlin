@@ -87,6 +87,9 @@ class DesktopTokenParityTest {
                 "player_bar_breakpoint_medium",
                 "player_bar_breakpoint_narrow",
                 "now_playing_chrome_reserve",
+                // The desktop's mouse hit box around the thin seek and volume rails (20 px);
+                // a phone's touch targets are the 48 dp Material minimum already.
+                "rail_hit_height",
                 // The desktop's own two-tier page/card margin split; a phone screen has one
                 // outer-margin token ([DesktopSizes.padding]/[Dimens.gutter]).
                 "page_padding",

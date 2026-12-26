@@ -29,12 +29,13 @@ impl AppShell {
     /// The speed button, shared by the player bar's secondary zone and the Now Playing
     /// header: a gauge, tinted with the accent while the speed is anything but normal,
     /// that opens the preset menu. Its tooltip names the speed, so hovering it answers
-    /// "why does this sound off" without a page to go to.
+    /// "why does this sound off" without a page to go to. Bare at rest everywhere (D-36:
+    /// the player bar's copy used to carry a permanent grey tile, unlike every other
+    /// secondary control there that is not itself a toggled mode).
     pub(crate) fn speed_button(
         &mut self,
         theme: &Theme,
         id: &'static str,
-        filled: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let speed = self.playback_speed();
@@ -54,10 +55,6 @@ impl AppShell {
             .justify_center()
             .cursor_pointer()
             .when(changed, |button| button.bg(theme.accent))
-            // The player bar's own buttons sit on `surface_active`; the Now Playing
-            // header's are bare over the cover wash (`filled` picks which) — exactly as
-            // the sleep button does.
-            .when(!changed && filled, |button| button.bg(theme.surface_active))
             .when(!changed, |button| {
                 button.hover(|button| button.bg(theme.surface_hover))
             })

@@ -60,6 +60,12 @@ impl AppShell {
 
         let top_tracks = detail.top_tracks.clone();
         let context = PlayContext::Artist(detail.artist.id.clone());
+        let current_track_id = self
+            .services
+            .player
+            .state()
+            .current_track()
+            .map(|t| t.id.clone());
         let mut track_rows = Vec::new();
         for (index, track) in top_tracks.iter().enumerate() {
             track_rows.push(self.track_row(
@@ -69,6 +75,7 @@ impl AppShell {
                 index,
                 context.clone(),
                 detail.artist.name.clone(),
+                current_track_id.as_ref(),
                 cx,
             ));
         }
@@ -79,6 +86,28 @@ impl AppShell {
         }
         let favorite =
             self.favorite_artist_button(theme, &detail.artist.id, &detail.artist.name, cx);
+        // D-10: plays/shuffles the top tracks list — there is no "full discography" list
+        // on this page for the header to play instead.
+        let actions = (!top_tracks.is_empty()).then(|| {
+            (
+                self.header_play_button(
+                    theme,
+                    &format!("artist-{}", detail.artist.id),
+                    top_tracks.clone(),
+                    context.clone(),
+                    detail.artist.name.clone(),
+                    cx,
+                ),
+                self.header_shuffle_button(
+                    theme,
+                    &format!("artist-{}", detail.artist.id),
+                    top_tracks.clone(),
+                    context.clone(),
+                    detail.artist.name.clone(),
+                    cx,
+                ),
+            )
+        });
 
         div()
             .flex()
@@ -104,7 +133,18 @@ impl AppShell {
                                     .child(detail.artist.name.clone()),
                             )
                             .child(favorite),
-                    ),
+                    )
+                    .when_some(actions, |row, (play, shuffle)| {
+                        row.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme.gap_small)
+                                .child(play)
+                                .child(shuffle),
+                        )
+                    }),
             )
             .when(!track_rows.is_empty(), |column| {
                 column
@@ -112,7 +152,7 @@ impl AppShell {
                         div()
                             .text_color(theme.text)
                             .type_title2()
-                            .child("Top Tracks"),
+                            .child("Top tracks"),
                     )
                     .child(
                         div()

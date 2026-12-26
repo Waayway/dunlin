@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
+use crate::text::plural;
 use crate::theme::Theme;
 use crate::theme::type_scale::TypeScaleExt;
 
@@ -206,7 +207,7 @@ impl AppShell {
                 .child(if track_count == 0 {
                     "Empty to start with.".to_string()
                 } else {
-                    format!("{track_count} track(s) will be added.")
+                    format!("{} will be added.", plural(track_count, "track"))
                 })
                 .into_any_element(),
             Input::new(&self.inputs.new_playlist).into_any_element(),

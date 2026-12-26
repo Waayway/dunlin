@@ -1,4 +1,5 @@
-use app_core::{PlayContext, PlaylistId, Track};
+use app_core::{PlayContext, PlaylistId, Track, TrackId};
+use gpui::assets::IconName;
 use gpui::{
     AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
     prelude::*, px,
@@ -6,6 +7,7 @@ use gpui::{
 
 use crate::app::AppShell;
 use crate::components::badges::quality_badge;
+use crate::components::icon::icon;
 use crate::components::track_title::track_title_line;
 use crate::menu_state::MenuTarget;
 use crate::nav::Route;
@@ -62,6 +64,12 @@ pub(crate) struct TrackRowOptions {
     /// buttons); built by the caller so this component stays generic.
     pub(crate) trailing: Vec<AnyElement>,
     pub(crate) highlight: bool,
+    /// D-11: this row's track is the one currently loaded in the player — the title and
+    /// the number column both switch to `theme.accent`, the number replaced by a small
+    /// "now playing" icon. Set by the caller (never looked up here) so a track that
+    /// happens to repeat elsewhere in one list — the queue's own context/user-queue
+    /// sections, which already carry a dedicated "Now playing" row — is not also marked.
+    pub(crate) playing: bool,
     pub(crate) position: RowPosition,
     /// How many characters the longest number in this row's list has: sizes the number
     /// column (see [`number_chars`]). Every row of one list must pass the same value.
@@ -94,6 +102,7 @@ impl TrackRowOptions {
             },
             trailing: Vec::new(),
             highlight: false,
+            playing: false,
             position: RowPosition::Index(index + 1),
             number_chars: number_chars(tracks_len),
             remove_from_playlist: None,
@@ -121,6 +130,8 @@ impl AppShell {
     /// `index`, so Next/Previous move through the same list the row came from. `context`/
     /// `context_title` are what that queue is being started from (album/playlist/search/...)
     /// and its display name, passed straight through to `Player::load_queue`.
+    /// `current_track_id` marks this row as the one playing (D-11) when it matches `track`'s
+    /// own id — pass the player's current track id once per list, not re-fetched per row.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn track_row(
         &mut self,
@@ -130,12 +141,17 @@ impl AppShell {
         index: usize,
         context: PlayContext,
         context_title: String,
+        current_track_id: Option<&TrackId>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let playing = current_track_id == Some(&track.id);
         self.track_row_with(
             theme,
             track,
-            TrackRowOptions::play_from(track, tracks, index, context, context_title),
+            TrackRowOptions {
+                playing,
+                ..TrackRowOptions::play_from(track, tracks, index, context, context_title)
+            },
             cx,
         )
     }
@@ -155,6 +171,7 @@ impl AppShell {
             click,
             trailing,
             highlight,
+            playing,
             position,
             number_chars,
             remove_from_playlist,
@@ -226,11 +243,20 @@ impl AppShell {
                 div()
                     .w(number_column_width(theme, number_chars))
                     .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .text_right()
-                    .numeric()
-                    .text_color(theme.text_muted)
-                    .child(position_label),
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .when(playing, |column| {
+                        column.child(icon(IconName::AudioWaveform, theme.icon_size, theme.accent))
+                    })
+                    .when(!playing, |column| {
+                        column
+                            .whitespace_nowrap()
+                            .text_right()
+                            .numeric()
+                            .text_color(theme.text_muted)
+                            .child(position_label)
+                    }),
             )
             .child(cover)
             .child(
@@ -249,6 +275,7 @@ impl AppShell {
                         track.title.clone().into(),
                         track.explicit,
                         track.ai,
+                        playing,
                         &key,
                     ))
                     .child(

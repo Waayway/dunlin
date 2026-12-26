@@ -166,6 +166,12 @@ impl AppShell {
                 // so playing a row queues what that row shows.
                 let tracks = self.sorted_rows(&favorites_list(), data.favorite_tracks);
                 tracing::debug!(target: "app_ui::render", page = "collection-tracks", rows = tracks.len());
+                let current_track_id = self
+                    .services
+                    .player
+                    .state()
+                    .current_track()
+                    .map(|t| t.id.clone());
                 let theme = *theme;
                 let sizes = track_list::item_heights(tracks.len(), theme.row_height, None);
                 track_list::virtual_list(
@@ -182,6 +188,7 @@ impl AppShell {
                             index,
                             PlayContext::Favorites,
                             "Favorites".to_string(),
+                            current_track_id.as_ref(),
                             cx,
                         )
                         .into_any_element()

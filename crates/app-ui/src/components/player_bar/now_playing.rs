@@ -3,7 +3,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
-use crate::components::badges::ai_badge;
+use crate::components::badges::{ai_badge, buffering_label};
 use crate::components::tooltip::simple_tooltip;
 use crate::nav::NavAction;
 use crate::player_bar_state::PlayerBarViewModel;
@@ -74,6 +74,9 @@ impl AppShell {
                     .child(vm.title.clone()),
             )
             .when(vm.ai, |row| row.child(ai_badge(theme, "player-bar")))
+            // D-30: a stalled/slow-network load otherwise looked identical to nothing
+            // happening — Pause showing and a still elapsed time, with no sign of why.
+            .when(vm.buffering, |row| row.child(buffering_label(theme)))
             .tooltip(simple_tooltip(vm.title.clone()))
             .when_some(album_id, |title, album_id| {
                 title
@@ -123,10 +126,9 @@ impl AppShell {
             .children(favorite)
     }
 
-    /// "Artist - Album": the artist is a link (`artist_link`, reused verbatim); the
-    /// album is shown as plain muted text next to it — the brief only asks for the
-    /// title and artist to be click targets, so the album name here stays inert rather
-    /// than growing a third link style nobody asked for.
+    /// "Artist · Album" (D-35: the row separator everywhere else uses, not "-"): the
+    /// artist is a link (`artist_link`, reused verbatim) and so, since D-36, is the
+    /// album (`album_link`, same as a track row's own album column).
     fn player_bar_subtitle(
         &mut self,
         theme: &Theme,
@@ -139,10 +141,14 @@ impl AppShell {
             .artist_id
             .clone()
             .map(|id| self.artist_link(theme, &id, SharedString::from(vm.artist.clone()), cx));
+        let album = vm
+            .album_id
+            .clone()
+            .map(|id| self.album_link(theme, &id, SharedString::from(vm.album_title.clone()), cx));
         let full_text = if vm.album_title.is_empty() {
             vm.artist.clone()
         } else {
-            format!("{} - {}", vm.artist, vm.album_title)
+            format!("{} · {}", vm.artist, vm.album_title)
         };
         div()
             .id("player-bar-subtitle")
@@ -151,8 +157,8 @@ impl AppShell {
             .items_center()
             .min_w(px(0.0))
             // Not `.truncate()`: its `text_ellipsis()` only has an effect on a single
-            // text run, and this row has three children (the artist link, "-", the
-            // album) — confirmed empirically (no "…" appeared at a narrow window).
+            // text run, and this row has three children (the artist link, "·", the
+            // album link) — confirmed empirically (no "…" appeared at a narrow window).
             // `overflow_hidden` + `whitespace_nowrap` alone still deliver the part
             // that matters, a clipped line instead of a wrapped one; the full text is
             // still a tooltip away.
@@ -162,8 +168,8 @@ impl AppShell {
             .text_color(theme.text_muted)
             .type_caption()
             .children(artist)
-            .when(has_artist && has_album, |row| row.child("-"))
-            .when(has_album, |row| row.child(vm.album_title.clone()))
+            .when(has_artist && has_album, |row| row.child("·"))
+            .children(album)
             .tooltip(simple_tooltip(full_text))
     }
 }

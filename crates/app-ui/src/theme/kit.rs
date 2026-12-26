@@ -16,7 +16,10 @@ pub(super) fn kit_colors(theme: &Theme) -> ThemeColor {
     colors.background = theme.background.into();
     colors.foreground = theme.text.into();
     colors.border = theme.border.into();
-    colors.input = theme.surface.into();
+    // D-33: the kit's `Input` draws its resting outline from this token, not `border` —
+    // left on `surface` (the same colour as the window behind it) the box was all but
+    // invisible until focused.
+    colors.input = theme.border.into();
     colors.popover = theme.surface.into();
     colors.popover_foreground = theme.text.into();
     colors.muted = theme.surface.into();

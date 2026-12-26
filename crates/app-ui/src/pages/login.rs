@@ -1,10 +1,13 @@
 use app_core::LoginState;
+use gpui::assets::IconName;
 use gpui::component::input::Input;
 use gpui::{ClipboardItem, Context, IntoElement, SharedString, Styled, div, prelude::*};
 
 use crate::app::AppShell;
+use crate::components::icon::icon;
 use crate::login_action::LoginAction;
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 impl AppShell {
     pub(crate) fn render_login(
@@ -41,9 +44,26 @@ impl AppShell {
                 div()
                     .flex()
                     .flex_col()
+                    .items_center()
                     .gap(theme.gap)
                     .w(gpui::px(420.0))
-                    .child(div().text_color(theme.text).child(crate::brand::APP_NAME))
+                    // D-38: a mark (a generic bird — Dunlin is a shorebird, not custom
+                    // artwork) plus the wordmark at Display size, centred, where the
+                    // screen used to open on nothing bigger than body text.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.gap_small)
+                            .child(icon(IconName::Bird, theme.icon_size_large, theme.accent))
+                            .child(
+                                div()
+                                    .text_color(theme.text)
+                                    .type_display()
+                                    .child(crate::brand::APP_NAME),
+                            ),
+                    )
                     .child(body),
             )
     }
@@ -52,23 +72,57 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
-            .gap(theme.gap_small)
-            .child(self.login_button(
+            .w_full()
+            .gap(theme.gap)
+            .child(self.login_choice(
                 theme,
                 "sign-in-device",
                 "Sign in with TIDAL",
+                "Recommended",
                 true,
                 LoginAction::SignInDevice,
                 cx,
             ))
-            .child(self.login_button(
+            .child(self.login_choice(
                 theme,
                 "sign-in-browser",
-                "Hi-res sign-in (paste a link)",
+                "Sign in in the browser",
+                "For hi-res quality: sign in in the browser, then paste the address back.",
                 false,
                 LoginAction::SignInBrowser,
                 cx,
             ))
+    }
+
+    /// A login button with its own caption underneath, centred as one column — the
+    /// caption is what explains *why* you would pick this one over the other, so the
+    /// button label itself can stay a plain instruction (D-38: "Hi-res sign-in (paste a
+    /// link)" used to carry that explanation, in jargon, on the button itself).
+    #[allow(clippy::too_many_arguments)]
+    fn login_choice(
+        &mut self,
+        theme: &Theme,
+        id: &'static str,
+        label: &'static str,
+        caption: &'static str,
+        primary: bool,
+        action: LoginAction,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(theme.gap_small)
+            .child(self.login_button(theme, id, label, primary, action, cx))
+            .child(
+                div()
+                    .w_full()
+                    .text_center()
+                    .text_color(theme.text_muted)
+                    .type_caption()
+                    .child(caption),
+            )
     }
 
     fn login_awaiting_browser(
@@ -80,6 +134,7 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
+            .w_full()
             .gap(theme.gap_small)
             .child(
                 div()
@@ -135,6 +190,7 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
+            .w_full()
             .gap(theme.gap_small)
             .child(
                 div()
@@ -199,6 +255,7 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
+            .w_full()
             .gap(theme.gap_small)
             .child(
                 div()
@@ -226,6 +283,10 @@ impl AppShell {
     ) -> impl IntoElement + use<> {
         div()
             .id(SharedString::from(id))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_center()
             .px(theme.gap)
             .py(theme.gap_small)
             .rounded(theme.radius_small)

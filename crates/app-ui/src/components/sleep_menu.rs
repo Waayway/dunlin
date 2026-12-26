@@ -28,12 +28,12 @@ impl AppShell {
     /// The sleep button, shared by the player bar's secondary zone and the Now Playing
     /// header: a moon, tinted with the accent while a timer is armed, that opens the
     /// preset menu. Its tooltip is the countdown itself (`sleep_label`), so hovering it
-    /// answers "how long have I got" without a page to go to.
+    /// answers "how long have I got" without a page to go to. Bare at rest everywhere
+    /// (D-36: the player bar's copy used to carry a permanent grey tile).
     pub(crate) fn sleep_button(
         &mut self,
         theme: &Theme,
         id: &'static str,
-        filled: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let armed = self.sleep.is_armed();
@@ -49,9 +49,6 @@ impl AppShell {
             .justify_center()
             .cursor_pointer()
             .when(armed, |button| button.bg(theme.accent))
-            // The player bar's own buttons sit on `surface_active`; the Now Playing
-            // header's are bare over the cover wash (`filled` picks which).
-            .when(!armed && filled, |button| button.bg(theme.surface_active))
             .when(!armed, |button| {
                 button.hover(|button| button.bg(theme.surface_hover))
             })

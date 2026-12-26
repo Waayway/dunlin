@@ -1,4 +1,5 @@
 use app_core::LoginState;
+use gpui::assets::IconName;
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
     AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
@@ -6,6 +7,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
+use crate::components::icon::icon;
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::components::tooltip::simple_tooltip;
 use crate::loadable::Loadable;
@@ -137,6 +139,7 @@ impl AppShell {
                     )
                     .child(self.nav_row(
                         theme,
+                        IconName::House,
                         "Home",
                         matches!(self.route(), Route::Home),
                         NavAction::GoHome,
@@ -144,6 +147,7 @@ impl AppShell {
                     ))
                     .child(self.nav_row(
                         theme,
+                        IconName::Search,
                         "Search",
                         matches!(self.route(), Route::Search),
                         NavAction::GoSearch,
@@ -151,6 +155,7 @@ impl AppShell {
                     ))
                     .child(self.nav_row(
                         theme,
+                        IconName::Library,
                         "My Collection",
                         matches!(self.route(), Route::Collection),
                         NavAction::GoCollection,
@@ -158,6 +163,7 @@ impl AppShell {
                     ))
                     .child(self.nav_row(
                         theme,
+                        IconName::Clock,
                         "History",
                         matches!(self.route(), Route::History),
                         NavAction::GoHistory,
@@ -165,6 +171,7 @@ impl AppShell {
                     ))
                     .child(self.nav_row(
                         theme,
+                        IconName::AudioLines,
                         "My activity",
                         matches!(self.route(), Route::Activity),
                         NavAction::GoActivity,
@@ -263,27 +270,42 @@ impl AppShell {
             )
     }
 
+    /// D-43: a 20px Lucide icon ahead of the label, tinted `theme.accent` while this
+    /// row is the active route — it used to stay `theme.text` (a readable, but not
+    /// rust, grey) while active, the "active nav item is grey, not rust" leftover from
+    /// phase 20a.
     pub(crate) fn nav_row(
         &mut self,
         theme: &Theme,
+        name: IconName,
         label: &'static str,
         active: bool,
         action: NavAction,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let color = if active {
+            theme.accent
+        } else {
+            theme.text_muted
+        };
         div()
             .id(SharedString::from(label))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.gap_small)
             .px(theme.gap)
             .py(theme.gap_small)
             .rounded(theme.radius_small)
             .cursor_pointer()
-            .text_color(if active { theme.text } else { theme.text_muted })
+            .text_color(color)
             .when(active, |row| row.bg(theme.surface_active))
             .hover(|row| row.bg(theme.surface_hover))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.navigate(action.clone(), cx);
             }))
             .type_body()
+            .child(icon(name, theme.icon_size, color))
             .child(label)
     }
 }

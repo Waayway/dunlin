@@ -74,6 +74,13 @@ impl AppShell {
         let list = TrackListKind::Playlist.list_id(detail.playlist.id.as_str());
         let tracks = self.sorted_rows(&list, detail.tracks.clone());
         tracing::debug!(target: "app_ui::render", page = "playlist", rows = tracks.len());
+        // D-11: fetched once for the whole list, not per row.
+        let current_track_id = self
+            .services
+            .player
+            .state()
+            .current_track()
+            .map(|t| t.id.clone());
         let theme = *theme;
         let sizes = track_list::item_heights(
             tracks.len(),
@@ -108,6 +115,7 @@ impl AppShell {
                         track,
                         TrackRowOptions {
                             remove_from_playlist,
+                            playing: current_track_id.as_ref() == Some(&track.id),
                             ..TrackRowOptions::play_from(
                                 track,
                                 tracks.clone(),
@@ -153,6 +161,33 @@ impl AppShell {
             TrackListKind::Playlist,
             TrackListKind::Playlist.list_id(detail.playlist.id.as_str()),
             cx,
+        );
+        // D-10: the empty-playlist branch (D-16) also renders this header, where there
+        // is nothing to play yet.
+        let actions = (!detail.tracks.is_empty()).then(|| {
+            (
+                self.header_play_button(
+                    theme,
+                    &format!("playlist-{}", detail.playlist.id),
+                    detail.tracks.clone(),
+                    PlayContext::Playlist(detail.playlist.id.clone()),
+                    detail.playlist.name.clone(),
+                    cx,
+                ),
+                self.header_shuffle_button(
+                    theme,
+                    &format!("playlist-{}", detail.playlist.id),
+                    detail.tracks.clone(),
+                    PlayContext::Playlist(detail.playlist.id.clone()),
+                    detail.playlist.name.clone(),
+                    cx,
+                ),
+            )
+        });
+        let meta = format!(
+            "{} · {}",
+            crate::text::plural(detail.playlist.track_count as usize, "track"),
+            crate::text::total_minutes_label(&detail.tracks)
         );
 
         div()
@@ -201,7 +236,7 @@ impl AppShell {
                                     .text_color(theme.text_muted)
                                     .type_caption()
                                     .numeric()
-                                    .child(format!("{} tracks", detail.playlist.track_count)),
+                                    .child(meta),
                             )
                             .when_some(detail.playlist.description.clone(), |column, text| {
                                 column.child(
@@ -209,6 +244,17 @@ impl AppShell {
                                         .text_color(theme.text_muted)
                                         .type_caption()
                                         .child(text),
+                                )
+                            })
+                            .when_some(actions, |column, (play, shuffle)| {
+                                column.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(theme.gap_small)
+                                        .child(play)
+                                        .child(shuffle),
                                 )
                             }),
                     ),

@@ -6,6 +6,7 @@ use crate::components::badges::{ai_badge, explicit_badge};
 use crate::components::status::{empty_line, loading_line, retry_block};
 use crate::loadable::Loadable;
 use crate::nav::NavAction;
+use crate::text::plural;
 use crate::theme::Theme;
 use crate::theme::type_scale::TypeScaleExt;
 
@@ -208,7 +209,7 @@ impl AppShell {
                     .text_color(theme.text_muted)
                     .type_caption()
                     .numeric()
-                    .child(format!("{} tracks", playlist.track_count)),
+                    .child(plural(playlist.track_count as usize, "track")),
             )
     }
 

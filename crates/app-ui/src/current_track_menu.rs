@@ -14,8 +14,9 @@ use crate::menu_state::MenuTarget;
 /// Every row that menu grows for a track is right for the playing track as well:
 /// "Play next"/"Add to queue" queue it again (TIDAL's own clients allow that too, and
 /// the queue page already renders the same track twice happily), "Go to album"/"Go to
-/// artist" and "Copy share link" are pure navigation, and "Add favorite"/"Remove
-/// favorite" reads the same favorites cache the bar's own heart does. The one row that
+/// artist" and "Copy share link" are pure navigation, and "Add to My Collection"/
+/// "Remove from My Collection" reads the same favorites cache the bar's own heart does.
+/// The one row that
 /// would not apply, removing a track from the queue, is not a menu row anywhere in this
 /// app: the queue page does that with its own trailing buttons per row
 /// (`pages/queue.rs`), not through `MenuAction`, so nothing has to be filtered out here.
@@ -161,7 +162,7 @@ mod tests {
                 .map(|item| item.label)
                 .collect::<Vec<_>>()
         };
-        assert!(labels(false).contains(&"Add favorite".to_string()));
-        assert!(labels(true).contains(&"Remove favorite".to_string()));
+        assert!(labels(false).contains(&"Add to My Collection".to_string()));
+        assert!(labels(true).contains(&"Remove from My Collection".to_string()));
     }
 }
