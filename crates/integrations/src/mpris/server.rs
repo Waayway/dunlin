@@ -64,9 +64,6 @@ pub fn start(
     art: Arc<dyn ArtUrlSource>,
     config: MprisConfig,
 ) -> Result<MprisHandle, MprisError> {
-    if !session_bus_configured() {
-        return Err(MprisError::NoSessionBus);
-    }
     // Subscribe before the thread exists, so no state change slips between the first
     // snapshot and the subscription.
     let updates = player.subscribe();
@@ -95,12 +92,6 @@ pub fn start(
             ))
         }
     }
-}
-
-/// D-Bus finds the session bus through this variable; without it there is nothing to
-/// connect to and zbus would only produce a less specific error.
-fn session_bus_configured() -> bool {
-    std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
 }
 
 fn serve(
@@ -189,5 +180,41 @@ fn classify(err: zbus::Error) -> MprisError {
     match err {
         zbus::Error::Address(_) | zbus::Error::InputOutput(_) => MprisError::NoSessionBus,
         other => MprisError::Bus(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An invalid/missing address is exactly what a host with no
+    /// `DBUS_SESSION_BUS_ADDRESS` and no `$XDG_RUNTIME_DIR/bus` produces — `start` no
+    /// longer pre-checks the environment variable, so this mapping is what makes that
+    /// host still come back as `NoSessionBus` rather than a raw zbus error.
+    #[test]
+    fn an_invalid_address_means_no_session_bus() {
+        assert!(matches!(
+            classify(zbus::Error::Address("no address".to_string())),
+            MprisError::NoSessionBus
+        ));
+    }
+
+    #[test]
+    fn an_io_error_connecting_means_no_session_bus() {
+        let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "no socket there");
+        assert!(matches!(
+            classify(zbus::Error::InputOutput(Arc::new(io_err))),
+            MprisError::NoSessionBus
+        ));
+    }
+
+    /// A bus that exists but refused the request (e.g. the name is already taken) is a
+    /// different failure and must not be reported as "no bus".
+    #[test]
+    fn a_bus_level_refusal_is_not_treated_as_a_missing_bus() {
+        assert!(matches!(
+            classify(zbus::Error::NameTaken),
+            MprisError::Bus(_)
+        ));
     }
 }
