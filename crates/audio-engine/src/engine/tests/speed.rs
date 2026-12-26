@@ -80,7 +80,8 @@ fn play_at_speed(path: &std::path::Path, speed: f32) -> (Vec<f32>, Option<Durati
 /// A 2-second file at 2x is one second of output, at 0.5x four.
 #[test]
 fn the_rendered_output_length_scales_with_the_speed() {
-    let dir = std::env::temp_dir().join("audio-engine-speed-length");
+    let dir =
+        std::env::temp_dir().join(format!("audio-engine-speed-length-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.wav");
     write_sine_wav(&path, 2.0, 44_100, 440.0);
@@ -122,7 +123,10 @@ fn normal_speed_is_the_bypass_and_matches_the_fixture_sample_for_sample() {
 /// length and (above the engine) the scrobble thresholds speed-independent.
 #[test]
 fn position_events_stay_in_track_time_at_any_speed() {
-    let dir = std::env::temp_dir().join("audio-engine-speed-position");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-speed-position-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.wav");
     write_sine_wav(&path, 1.0, 44_100, 440.0);
@@ -169,7 +173,10 @@ fn position_events_stay_in_track_time_at_any_speed() {
 /// the position does not jump when it does.
 #[test]
 fn a_speed_change_mid_track_applies_immediately_without_moving_the_position() {
-    let dir = std::env::temp_dir().join("audio-engine-speed-midtrack");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-speed-midtrack-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.wav");
     write_sine_wav(&path, 2.0, 44_100, 440.0);
@@ -236,7 +243,10 @@ fn a_speed_change_mid_track_applies_immediately_without_moving_the_position() {
 /// 1 second of each track's own material.
 #[test]
 fn a_crossfade_keeps_its_length_in_output_time_at_double_speed() {
-    let dir = std::env::temp_dir().join("audio-engine-speed-crossfade");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-speed-crossfade-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path_a = dir.join("a.wav");
     let path_b = dir.join("b.wav");

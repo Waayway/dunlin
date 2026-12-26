@@ -294,6 +294,7 @@ mod tests {
             context_id: Some("al1".to_string()),
             context_title: Some("Album".to_string()),
             user_queue: Vec::new(),
+            extra: serde_json::Map::new(),
         };
         store.save_queue(&snapshot).unwrap();
         assert_eq!(store.load_queue(), Some(snapshot));

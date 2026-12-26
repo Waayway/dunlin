@@ -402,6 +402,10 @@ fn a_missing_segment_surfaces_as_a_read_error_after_the_good_bytes() {
         error.to_string().contains("404"),
         "the error should name the failure: {error}"
     );
+    assert!(
+        !error.to_string().contains("http"),
+        "the error must not leak the signed segment URL: {error}"
+    );
     assert_eq!(
         delivered,
         INIT.len() + SEG1.len(),

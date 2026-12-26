@@ -78,7 +78,10 @@ fn overlap_start(samples: &[f32], level: f32) -> usize {
 
 #[test]
 fn an_overlap_follows_the_equal_power_curve_and_never_clips() {
-    let dir = std::env::temp_dir().join("audio-engine-crossfade-curve");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-crossfade-curve-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path_a = dir.join("a.wav");
     let path_b = dir.join("b.wav");
@@ -146,7 +149,10 @@ fn an_overlap_follows_the_equal_power_curve_and_never_clips() {
 
 #[test]
 fn the_energy_envelope_of_two_sines_stays_flat_across_the_overlap() {
-    let dir = std::env::temp_dir().join("audio-engine-crossfade-energy");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-crossfade-energy-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path_a = dir.join("a.wav");
     let path_b = dir.join("b.wav");
@@ -186,7 +192,8 @@ fn the_energy_envelope_of_two_sines_stays_flat_across_the_overlap() {
 
 #[test]
 fn a_zero_crossfade_still_concatenates_the_two_tracks_sample_exactly() {
-    let dir = std::env::temp_dir().join("audio-engine-crossfade-off");
+    let dir =
+        std::env::temp_dir().join(format!("audio-engine-crossfade-off-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path_a = dir.join("a.wav");
     let path_b = dir.join("b.wav");
@@ -263,7 +270,10 @@ fn a_rate_change_at_the_boundary_falls_back_to_the_gapless_switch() {
 
 #[test]
 fn with_nothing_queued_a_track_ends_on_its_own_rather_than_fading_into_silence() {
-    let dir = std::env::temp_dir().join("audio-engine-crossfade-alone");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-crossfade-alone-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.wav");
     write_level_wav(&path, 0.5, 44_100, 0.4);

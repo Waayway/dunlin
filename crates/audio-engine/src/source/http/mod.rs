@@ -87,7 +87,7 @@ impl HttpSource {
             .get(&url)
             .header(reqwest::header::RANGE, "bytes=0-")
             .send()
-            .map_err(|e| AudioError::Http(e.to_string()))?;
+            .map_err(|e| AudioError::Http(e.without_url().to_string()))?;
 
         let seekable = response.status().as_u16() == 206;
         let len = if seekable {

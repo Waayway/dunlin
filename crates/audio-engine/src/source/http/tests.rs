@@ -458,6 +458,33 @@ fn server_ignoring_range_is_reported_non_seekable() {
 }
 
 #[test]
+fn a_failed_stream_never_leaks_the_signed_url_into_its_error() {
+    let file: &'static [u8] = Box::leak(pattern_bytes(2_000).into_boxed_slice());
+    let url = spawn_always_drops_server(file);
+    let config = HttpSourceConfig {
+        chunk_size: file.len() + 1,
+        retry: quick_retry(Duration::from_millis(20)),
+        ..HttpSourceConfig::default()
+    };
+
+    let mut source =
+        HttpSource::with_stalls(url.clone(), config, None).expect("the probe answers fine");
+    let mut out = Vec::new();
+    let err = source
+        .read_to_end(&mut out)
+        .expect_err("a connection that never recovers must fail the track");
+    let text = err.to_string();
+    assert!(
+        !text.contains("http"),
+        "error text must not leak the stream URL: {text}"
+    );
+    assert!(
+        !text.contains(&url),
+        "error text must not contain the exact URL: {text}"
+    );
+}
+
+#[test]
 fn a_slow_server_counts_a_stall_and_its_waited_time() {
     let file: &'static [u8] = Box::leak(pattern_bytes(20_000).into_boxed_slice());
     let url = spawn_slow_range_server(file, Duration::from_millis(150));

@@ -30,7 +30,10 @@ fn a_missing_file_is_a_core_error_not_a_panic() {
 }
 
 fn fixture_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("playback-source-factory-{name}"));
+    let dir = std::env::temp_dir().join(format!(
+        "playback-source-factory-{}-{name}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

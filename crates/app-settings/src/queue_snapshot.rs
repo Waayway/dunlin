@@ -2,6 +2,7 @@ use app_core::{
     AlbumId, ArtistId, ImageId, PlayContext, PlaylistId, Quality, Track, TrackDuration, TrackId,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// One queue entry, flattened to exactly what a row needs on screen plus the id a
 /// stream is resolved from later.
@@ -107,6 +108,11 @@ pub struct QueueSnapshot {
     /// reading of it, not a loss of data.
     #[serde(default)]
     pub user_queue: Vec<SnapshotTrack>,
+    /// Every field a newer build wrote that this one does not know, kept verbatim and
+    /// written back out on the next save — same reasoning and mechanism as
+    /// `app_settings::Settings::extra`.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl QueueSnapshot {
@@ -141,6 +147,7 @@ impl QueueSnapshot {
             context_id,
             context_title: context_title.map(str::to_string),
             user_queue: user_queue.iter().map(SnapshotTrack::from_track).collect(),
+            extra: Map::new(),
         })
     }
 
@@ -404,7 +411,34 @@ mod tests {
             context_id: None,
             context_title: None,
             user_queue: Vec::new(),
+            extra: Map::new(),
         };
         assert_eq!(snapshot.safe_index(), 0);
+    }
+
+    /// F-4: a field a newer build wrote (and this one does not know) must survive a
+    /// load — not just be tolerated (serde already does that with no
+    /// `deny_unknown_fields`), but actually carried on the struct, which is what makes
+    /// a later re-save of it possible without the field vanishing.
+    #[test]
+    fn an_unknown_field_is_kept_rather_than_discarded() {
+        let document = serde_json::json!({
+            "version": 99,
+            "tracks": [],
+            "index": 0,
+            "position_secs": 0,
+            "context": "none",
+            "future_field": 1,
+        });
+        let snapshot: QueueSnapshot = serde_json::from_value(document).unwrap();
+        assert_eq!(snapshot.extra.get("future_field"), Some(&Value::from(1)));
+
+        let text = serde_json::to_string(&snapshot).unwrap();
+        assert!(
+            text.contains("\"future_field\":1"),
+            "a re-save must write the unknown field back out: {text}"
+        );
+        let reloaded: QueueSnapshot = serde_json::from_str(&text).unwrap();
+        assert_eq!(reloaded, snapshot);
     }
 }
