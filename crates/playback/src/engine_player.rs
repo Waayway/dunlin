@@ -2048,6 +2048,10 @@ mod tests {
             move |_| Box::new(sink.clone()) as Box<dyn AudioSink>,
             resolver,
         );
+        // Autoplay off: under load the 2 s tracks can finish before `enqueue_next` below
+        // lands, and an autoplay fetch for the then-final track would append a
+        // recommended track to the very queue this test is observing.
+        player.set_autoplay(false);
 
         pollster::block_on(player.load_queue(
             vec![track("t1", 2), track("t2", 2)],
