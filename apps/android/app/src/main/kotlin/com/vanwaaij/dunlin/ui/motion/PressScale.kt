@@ -1,8 +1,10 @@
 package com.vanwaaij.dunlin.ui.motion
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -70,22 +72,38 @@ fun Modifier.pressScale(
  * Keeps `clickable`'s own ripple ([LocalIndication]) and its semantics, so this is a
  * drop-in replacement for `Modifier.clickable(onClick = …)` and nothing about
  * accessibility or the instrumented tests changes.
+ *
+ * [onLongClick] is the track row's overflow menu (D-21): null everywhere else, which
+ * keeps every other row on the plain `clickable` it always used rather than
+ * `combinedClickable`'s slightly different gesture detector.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.pressScaleClickable(
     onClick: () -> Unit,
     pressedScale: Float = Motion.Scale.PRESS,
     enabled: Boolean = true,
     onClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
-    return this
-        .pressScale(interaction, pressedScale)
-        .clickable(
+    val scaled = this.pressScale(interaction, pressedScale)
+    return if (onLongClick == null) {
+        scaled.clickable(
             interactionSource = interaction,
             indication = LocalIndication.current,
             enabled = enabled,
             onClickLabel = onClickLabel,
             onClick = onClick,
         )
+    } else {
+        scaled.combinedClickable(
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+    }
 }

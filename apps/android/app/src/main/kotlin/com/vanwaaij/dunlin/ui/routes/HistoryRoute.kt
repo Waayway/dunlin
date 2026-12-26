@@ -21,6 +21,7 @@ import com.vanwaaij.dunlin.ui.screens.HistoryScreen
 import com.vanwaaij.dunlin.ui.screens.HistoryViewModel
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 import com.vanwaaij.dunlin.ui.screens.TrackListEvents
+import com.vanwaaij.dunlin.ui.trackmenu.LocalTrackMenu
 
 @Composable
 fun HistoryRoute(
@@ -37,6 +38,7 @@ fun HistoryRoute(
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
     var sortOpen by remember { mutableStateOf(false) }
+    val trackMenu = LocalTrackMenu.current
 
     // Reloads every time History becomes the visible page, not just the first time the
     // ViewModel is created -- the nav graph keeps it alive across tab switches (D-8), so
@@ -70,6 +72,7 @@ fun HistoryRoute(
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
             onOpenSort = { sortOpen = true },
             onRetry = { viewModel.load() },
+            onOpenMenu = trackMenu::open,
         ),
     )
 

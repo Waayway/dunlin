@@ -61,6 +61,9 @@ interface Backend {
 
     suspend fun library(): BackendResult<Library>
 
+    /** The track menu's "Add to playlist". */
+    suspend fun addTracksToPlaylist(playlistId: PlaylistId, trackIds: List<TrackId>): BackendResult<Unit>
+
     suspend fun history(): BackendResult<List<HistoryEntry>>
 
     suspend fun lyrics(trackId: TrackId): BackendResult<Lyrics>
@@ -86,6 +89,9 @@ interface Backend {
 
     /** Appends to the user queue, which is played before the context continues. */
     suspend fun enqueue(trackIds: List<TrackId>): BackendResult<Unit>
+
+    /** "Play next" in the track menu: ahead of whatever [enqueue] already queued. */
+    suspend fun enqueueNext(trackIds: List<TrackId>): BackendResult<Unit>
 
     suspend fun removeFromQueue(entryId: String): BackendResult<Unit>
 

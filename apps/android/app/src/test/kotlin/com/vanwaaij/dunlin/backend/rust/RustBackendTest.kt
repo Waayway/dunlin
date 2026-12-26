@@ -3,6 +3,7 @@ package com.vanwaaij.dunlin.backend.rust
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.AlbumId
 import com.vanwaaij.dunlin.domain.PlaySource
+import com.vanwaaij.dunlin.domain.PlaylistId
 import com.vanwaaij.dunlin.domain.ShuffleMode
 import com.vanwaaij.dunlin.domain.SleepTimer
 import com.vanwaaij.dunlin.domain.TrackId
@@ -139,12 +140,22 @@ class RustBackendTest {
         ok(backend.setSleepTimer(SleepTimer.After(15)))
         ok(backend.setVolumePosition(2f))
         ok(backend.enqueue(listOf(TrackId("t1"), TrackId("t2"))))
+        ok(backend.enqueueNext(listOf(TrackId("t3"))))
         assertTrue(core.calls.contains("seek:4200"))
         assertTrue(core.calls.contains("seek:0"))
         assertTrue(core.calls.contains("setShuffle:ALBUM_RUNS"))
         assertTrue(core.calls.contains("setSleepTimer:After(minutes=15)"))
         assertTrue(core.calls.contains("setVolumePosition:1.0"))
         assertTrue(core.calls.contains("enqueue:t1,t2"))
+        assertTrue(core.calls.contains("enqueueNext:t3"))
+    }
+
+    @Test
+    fun `add to playlist reaches the core with the playlist and the tracks`() = runTest {
+        val core = FakeCore()
+        val backend = backend(core)
+        ok(backend.addTracksToPlaylist(PlaylistId("p1"), listOf(TrackId("t1"), TrackId("t2"))))
+        assertTrue(core.calls.contains("addTracksToPlaylist:p1:t1,t2"))
     }
 
     @Test

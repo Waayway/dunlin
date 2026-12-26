@@ -77,6 +77,9 @@ internal open class FakeCore(
 
     override suspend fun library(): LibraryPage = answer("library", FfiFixtures.library())
 
+    override suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) =
+        answer("addTracksToPlaylist:$playlistId:${trackIds.joinToString(",")}", Unit)
+
     override suspend fun history(): List<HistoryEntry> = answer("history", listOf(FfiFixtures.historyEntry()))
 
     override suspend fun lyrics(trackId: String): Lyrics = answer("lyrics:$trackId", FfiFixtures.lyrics())
@@ -110,6 +113,9 @@ internal open class FakeCore(
     override suspend fun previous() = answer("previous", Unit)
 
     override suspend fun enqueue(trackIds: List<String>) = answer("enqueue:${trackIds.joinToString(",")}", Unit)
+
+    override suspend fun enqueueNext(trackIds: List<String>) =
+        answer("enqueueNext:${trackIds.joinToString(",")}", Unit)
 
     override suspend fun removeFromQueue(entryId: String) = answer("removeFromQueue:$entryId", Unit)
 

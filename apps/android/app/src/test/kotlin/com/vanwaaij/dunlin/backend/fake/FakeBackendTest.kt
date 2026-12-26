@@ -8,6 +8,7 @@ import com.vanwaaij.dunlin.domain.HomeFeed
 import com.vanwaaij.dunlin.domain.HomeItem
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlaybackStatus
+import com.vanwaaij.dunlin.domain.PlaylistId
 import com.vanwaaij.dunlin.domain.SleepTimer
 import com.vanwaaij.dunlin.domain.TrackId
 import kotlinx.coroutines.flow.first
@@ -208,6 +209,55 @@ class FakeBackendTest {
             assertEquals(1, fake.playerState.first().userQueue.size)
             fake.setAllowAiTracks(false)
             assertEquals(0, fake.playerState.first().userQueue.size)
+        }
+    }
+
+    @Test
+    fun `enqueueNext lands ahead of whatever enqueue already queued`() {
+        runTest {
+            val catalogue = FixtureCatalogue(seed = FakeBackend.DEFAULT_SEED)
+            val fake = backend()
+            val first = catalogue.allTracks[0]
+            val second = catalogue.allTracks[1]
+            assertTrue(fake.enqueue(listOf(first.id)) is BackendResult.Ok)
+            assertTrue(fake.enqueueNext(listOf(second.id)) is BackendResult.Ok)
+            val queue = fake.playerState.first().userQueue
+            assertEquals(second.id, queue[0].track.id)
+            assertEquals(first.id, queue[1].track.id)
+        }
+    }
+
+    @Test
+    fun `enqueueNext refuses an AI track while the filter is on`() {
+        runTest {
+            val catalogue = FixtureCatalogue(seed = FakeBackend.DEFAULT_SEED)
+            val aiTrack = catalogue.allTracks.first { it.isAiGenerated }
+            val fake = backend(allowAi = false)
+            assertTrue(fake.enqueueNext(listOf(aiTrack.id)) is BackendResult.Failed)
+        }
+    }
+
+    @Test
+    fun `add to playlist grows the fixture playlists own track count`() {
+        runTest {
+            val catalogue = FixtureCatalogue(seed = FakeBackend.DEFAULT_SEED)
+            val fake = backend()
+            val before = ok(fake.library()).playlists.first()
+            assertTrue(
+                fake.addTracksToPlaylist(before.id, listOf(catalogue.allTracks.first().id)) is BackendResult.Ok,
+            )
+            val after = ok(fake.library()).playlists.first { it.id == before.id }
+            assertEquals(before.trackCount + 1, after.trackCount)
+        }
+    }
+
+    @Test
+    fun `add to playlist fails for an unknown playlist id`() {
+        runTest {
+            val fake = backend()
+            assertTrue(
+                fake.addTracksToPlaylist(PlaylistId("nope"), listOf(TrackId("t1"))) is BackendResult.Failed,
+            )
         }
     }
 

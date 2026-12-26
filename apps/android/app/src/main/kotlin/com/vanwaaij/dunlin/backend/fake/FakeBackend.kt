@@ -30,6 +30,7 @@ import com.vanwaaij.dunlin.domain.OutputInfo
 import com.vanwaaij.dunlin.domain.OutputProfile
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.domain.Playlist
 import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.PlaylistId
 import com.vanwaaij.dunlin.domain.Quality
@@ -71,6 +72,9 @@ class FakeBackend(
     private val player = FakePlayer(shuffleSeed = seed)
     private val mutex = Mutex()
     private val favorites = mutableMapOf<String, Boolean>()
+
+    /** How many tracks "Add to playlist" has added to each fixture playlist this session. */
+    private val playlistAdditions = mutableMapOf<String, Int>()
 
     private var allowAi: Boolean = allowAiTracks
 
@@ -185,7 +189,7 @@ class FakeBackend(
         val index = catalogue.playlists.indexOfFirst { it.id == id }
         if (index < 0) return BackendResult.Failed("No playlist with id ${id.value}")
         PlaylistDetail(
-            playlist = catalogue.playlists[index],
+            playlist = catalogue.playlists[index].withPlaylistAdditions(),
             tracks = catalogue.playlistTracks(index).map { it.withFavoriteOverride() },
         )
     }
@@ -195,8 +199,20 @@ class FakeBackend(
             favoriteTracks = catalogue.allTracks.map { it.withFavoriteOverride() }.filter { it.isFavorite },
             albums = catalogue.albums.take(LIBRARY_ALBUMS),
             artists = catalogue.artists,
-            playlists = catalogue.playlists,
+            playlists = catalogue.playlists.map { it.withPlaylistAdditions() },
         )
+    }
+
+    /** The track menu's "Add to playlist": grows the fixture playlist's own track count. */
+    override suspend fun addTracksToPlaylist(
+        playlistId: PlaylistId,
+        trackIds: List<TrackId>,
+    ): BackendResult<Unit> = mutex.withLock {
+        if (catalogue.playlists.none { it.id == playlistId }) {
+            return BackendResult.Failed("No playlist with id ${playlistId.value}")
+        }
+        playlistAdditions[playlistId.value] = (playlistAdditions[playlistId.value] ?: 0) + trackIds.size
+        BackendResult.Ok(Unit)
     }
 
     override suspend fun history(): BackendResult<List<HistoryEntry>> = guard(Call.History) {
@@ -270,6 +286,14 @@ class FakeBackend(
         val playable = AiFilter.playable(tracks, allowAi).map { it.withFavoriteOverride() }
         if (playable.isEmpty()) return BackendResult.Failed(AiFilter.BLOCKED_MESSAGE)
         player.enqueue(playable)
+        BackendResult.Ok(Unit)
+    }
+
+    override suspend fun enqueueNext(trackIds: List<TrackId>): BackendResult<Unit> = mutex.withLock {
+        val tracks = trackIds.mapNotNull { id -> catalogue.allTracks.firstOrNull { it.id == id } }
+        val playable = AiFilter.playable(tracks, allowAi).map { it.withFavoriteOverride() }
+        if (playable.isEmpty()) return BackendResult.Failed(AiFilter.BLOCKED_MESSAGE)
+        player.enqueueNext(playable)
         BackendResult.Ok(Unit)
     }
 
@@ -483,6 +507,9 @@ class FakeBackend(
 
     private fun Track.withFavoriteOverride(): Track =
         favorites[id.value]?.let { copy(isFavorite = it) } ?: this
+
+    private fun Playlist.withPlaylistAdditions(): Playlist =
+        playlistAdditions[id.value]?.let { copy(trackCount = trackCount + it) } ?: this
 
     private fun List<Album>.asHomeItems(): List<HomeItem> =
         map { HomeItem.AlbumItem(it) }

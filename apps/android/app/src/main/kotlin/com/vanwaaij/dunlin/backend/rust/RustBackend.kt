@@ -153,6 +153,12 @@ class RustBackend(
             library.copy(favoriteTracks = favorites.mark(library.favoriteTracks))
         }
 
+    override suspend fun addTracksToPlaylist(
+        playlistId: PlaylistId,
+        trackIds: List<TrackId>,
+    ): BackendResult<Unit> =
+        onCore { core -> core.addTracksToPlaylist(playlistId.value, trackIds.map { it.value }) }
+
     override suspend fun history(): BackendResult<List<HistoryEntry>> =
         onCore { core ->
             core.history().map { entry ->
@@ -191,6 +197,9 @@ class RustBackend(
 
     override suspend fun enqueue(trackIds: List<TrackId>): BackendResult<Unit> =
         onCore { core -> core.enqueue(trackIds.map { it.value }) }
+
+    override suspend fun enqueueNext(trackIds: List<TrackId>): BackendResult<Unit> =
+        onCore { core -> core.enqueueNext(trackIds.map { it.value }) }
 
     override suspend fun removeFromQueue(entryId: String): BackendResult<Unit> =
         onCore { it.removeFromQueue(entryId) }

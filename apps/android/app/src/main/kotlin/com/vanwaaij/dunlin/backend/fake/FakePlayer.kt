@@ -101,6 +101,11 @@ internal class FakePlayer(private val shuffleSeed: Long) {
         published = current.copy(userQueue = current.userQueue + tracks.toQueueItems("user"))
     }
 
+    /** "Play next": ahead of whatever [enqueue] already put in the user queue. */
+    fun enqueueNext(tracks: List<Track>) {
+        published = current.copy(userQueue = tracks.toQueueItems("user") + current.userQueue)
+    }
+
     fun clearUserQueue() {
         published = current.copy(userQueue = emptyList())
     }

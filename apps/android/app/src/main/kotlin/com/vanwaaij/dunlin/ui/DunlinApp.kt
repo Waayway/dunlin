@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,9 @@ import com.vanwaaij.dunlin.ui.nav.TopLevelDestination
 import com.vanwaaij.dunlin.ui.nav.WidthClass
 import com.vanwaaij.dunlin.ui.routes.LoginRoute
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
+import com.vanwaaij.dunlin.ui.trackmenu.LocalTrackMenu
+import com.vanwaaij.dunlin.ui.trackmenu.TrackMenuController
+import com.vanwaaij.dunlin.ui.trackmenu.TrackMenuSheet
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -128,6 +132,8 @@ private fun SignedInShell(
     val isPlaying = player.isPlaying.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var sleepOpen by remember { mutableStateOf(false) }
+    val menuScope = rememberCoroutineScope()
+    val trackMenu = remember(container) { TrackMenuController(container.backend, menuScope) }
 
     // Only the frame-stats switch, narrowed: a theme or quality change must not drag the
     // whole shell through a recomposition, and neither must the twice-a-second jank line
@@ -177,6 +183,7 @@ private fun SignedInShell(
         CompositionLocalProvider(
             LocalSnackbar provides snackbar,
             LocalFavorites provides container.favorites,
+            LocalTrackMenu provides trackMenu,
             // A State, not a Boolean: the equalizer bars on the playing row read it in
             // their own leaf, so starting playback recomposes three bars and not the shell.
             LocalIsPlaying provides isPlaying,
@@ -259,7 +266,6 @@ private fun SignedInShell(
                         container = container,
                         player = player,
                         login = login,
-                        widthClass = widthClass,
                         contentPadding = PaddingValues(),
                         modifier = Modifier.fillMaxSize().padding(padding),
                     )
@@ -278,6 +284,38 @@ private fun SignedInShell(
                 sleepOpen = false
             },
             onDismiss = { sleepOpen = false },
+        )
+    }
+
+    // D-21: the one track-overflow sheet, rendered here because this is where both the
+    // nav controller (for "Go to album"/"Go to artist") and the player (for "Play
+    // next"/"Add to queue") are in scope — a route only has to call `trackMenu.open`.
+    trackMenu.target?.let { track ->
+        TrackMenuSheet(
+            track = track,
+            playlists = trackMenu.playlists,
+            onDismiss = trackMenu::dismiss,
+            onPlayNext = {
+                player.playNext(listOf(track.id))
+                trackMenu.dismiss()
+            },
+            onAddToQueue = {
+                player.enqueue(listOf(track.id))
+                trackMenu.dismiss()
+            },
+            onOpenPlaylistPicker = trackMenu::loadPlaylists,
+            onAddToPlaylist = { playlistId ->
+                player.addToPlaylist(playlistId, track.id)
+                trackMenu.dismiss()
+            },
+            onGoToAlbum = {
+                navController.navigate(Routes.album(track.albumId.value))
+                trackMenu.dismiss()
+            },
+            onGoToArtist = {
+                navController.navigate(Routes.artist(track.artistId.value))
+                trackMenu.dismiss()
+            },
         )
     }
 }

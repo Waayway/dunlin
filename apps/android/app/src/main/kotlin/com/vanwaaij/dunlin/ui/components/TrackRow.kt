@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +40,11 @@ import com.vanwaaij.dunlin.ui.theme.numeric
  * [blocked] is the AI filter's "shown but not playable" state (decision D4): the row dims
  * and tapping it reports [com.vanwaaij.dunlin.domain.AiFilter.BLOCKED_MESSAGE] instead of
  * playing.
+ *
+ * [onOpenMenu], when given, is D-21's track-overflow sheet: a long-press on the whole row,
+ * plus a trailing "more" button so the same action is reachable without one. Left out of
+ * [trailing] (which already replaces the whole trailing column for the queue's up/down/✕
+ * buttons) so a caller with its own trailing content can still offer the menu.
  */
 @Composable
 fun TrackRow(
@@ -47,6 +55,7 @@ fun TrackRow(
     blocked: Boolean = false,
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
+    onOpenMenu: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val titleColor = when {
@@ -58,7 +67,7 @@ fun TrackRow(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.rowHeight)
-            .pressScaleClickable(onClick)
+            .pressScaleClickable(onClick, onLongClick = onOpenMenu)
             .padding(horizontal = Dimens.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -133,5 +142,10 @@ fun TrackRow(
             textAlign = TextAlign.End,
             modifier = Modifier.width(Dimens.durationColumn),
         )
+        if (onOpenMenu != null) {
+            PressableIconButton(onClick = onOpenMenu, modifier = Modifier.width(Dimens.moreColumn)) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "More")
+            }
+        }
     }
 }
