@@ -1,8 +1,14 @@
+use std::rc::Rc;
+
 use gpui::component::WindowExt as _;
+use gpui::component::button::Button;
 use gpui::component::notification::Notification;
 use gpui::{Context, Window};
 
 use crate::app::AppShell;
+
+/// What an undo toast's action button runs (see `AppShell::show_undo_toast`).
+type UndoAction = Rc<dyn Fn(&mut AppShell, &mut Context<AppShell>)>;
 
 /// A result the user should be told about once, queued for the kit's notification layer
 /// (the same toast "Added to queue" uses, see `components/context_menu.rs`).
@@ -45,6 +51,36 @@ impl AppShell {
             kind: ToastKind::Success,
         });
         cx.notify();
+    }
+
+    /// A toast with an Undo action that reverses whatever just happened (D-28, D-31):
+    /// unlike every plain toast above, a notification with an action does not autohide
+    /// on its own, so the row/curve staying changed is not the only way back from a
+    /// slip of the finger. Needs a real `&mut Window` to push (see [`Toast`]'s doc), so
+    /// — unlike the queued ones above — this only works where the caller already has
+    /// one, which every call site so far does.
+    pub(crate) fn show_undo_toast(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        message: impl Into<String>,
+        undo: impl Fn(&mut AppShell, &mut Context<AppShell>) + 'static,
+    ) {
+        let shell = cx.entity();
+        let undo: UndoAction = Rc::new(undo);
+        window.push_notification(
+            Notification::success(message.into()).action(move |_notification, _window, _cx| {
+                let shell = shell.clone();
+                let undo = undo.clone();
+                Button::new("undo-toast-action").label("Undo").on_click(
+                    move |_event, _window, cx| {
+                        let undo = undo.clone();
+                        shell.update(cx, move |shell, cx| undo(shell, cx));
+                    },
+                )
+            }),
+            cx,
+        );
     }
 
     /// Hands every queued toast to the kit and empties the queue. Called from `render`.

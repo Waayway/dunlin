@@ -1,8 +1,5 @@
-use std::rc::Rc;
-
 use app_core::Playlist;
 use gpui::component::WindowExt as _;
-use gpui::component::button::Button;
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::component::notification::Notification;
 use gpui::{
@@ -22,9 +19,6 @@ use crate::theme::type_scale::TypeScaleExt;
 
 /// Width of the popup, wide enough for "Remove favorite" and a playlist name.
 const MENU_WIDTH: Pixels = px(240.0);
-
-/// What a Block toast's Undo action runs (see `AppShell::show_block_confirmation`).
-type UndoBlock = Rc<dyn Fn(&mut AppShell, &mut Context<AppShell>)>;
 
 /// An open context menu: the kit's own `PopupMenu` (built once, by `open_menu`, so its
 /// submenu stays open across a re-render) and where it was clicked open.
@@ -150,33 +144,6 @@ impl AppShell {
         window.push_notification(Notification::success("Added to queue"), cx);
     }
 
-    /// A Block toast with an Undo action that reverses it (D-28): unlike every other
-    /// toast here, a notification with an action does not autohide on its own, so the
-    /// row staying hidden is not the only way back from a slip of the finger.
-    fn show_block_confirmation(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        message: String,
-        undo: impl Fn(&mut AppShell, &mut Context<AppShell>) + 'static,
-    ) {
-        let shell = cx.entity();
-        let undo: UndoBlock = Rc::new(undo);
-        window.push_notification(
-            Notification::success(message).action(move |_notification, _window, _cx| {
-                let shell = shell.clone();
-                let undo = undo.clone();
-                Button::new("undo-block")
-                    .label("Undo")
-                    .on_click(move |_event, _window, cx| {
-                        let undo = undo.clone();
-                        shell.update(cx, move |shell, cx| undo(shell, cx));
-                    })
-            }),
-            cx,
-        );
-    }
-
     fn is_favorite_target(&self, target: &MenuTarget) -> bool {
         match target {
             MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
@@ -258,20 +225,15 @@ impl AppShell {
                 let name = entry.name.clone();
                 let id = entry.id.clone();
                 self.block_artist(entry, cx);
-                self.show_block_confirmation(
-                    window,
-                    cx,
-                    format!("Blocked {name}"),
-                    move |shell, cx| {
-                        shell.unblock_artist(id.clone(), cx);
-                    },
-                );
+                self.show_undo_toast(window, cx, format!("Blocked {name}"), move |shell, cx| {
+                    shell.unblock_artist(id.clone(), cx);
+                });
             }
             MenuAction::BlockTrack(entry) => {
                 let title = entry.title.clone();
                 let id = entry.id.clone();
                 self.block_track(entry, cx);
-                self.show_block_confirmation(
+                self.show_undo_toast(
                     window,
                     cx,
                     format!("Blocked \"{title}\""),
@@ -423,11 +385,11 @@ mod tests {
     }
 
     /// D-28: blocking used to make the row vanish with no acknowledgement. Exercises
-    /// `show_block_confirmation` directly rather than through `block_track`/
-    /// `block_artist` themselves (which also touch `SettingsHub`'s own background
-    /// persistence thread — a real OS thread the deterministic test scheduler refuses
-    /// to share, unrelated to this fix); `BlockList`'s own block/unblock behaviour is
-    /// already covered where it lives, `app-core`.
+    /// `show_undo_toast` directly rather than through `block_track`/`block_artist`
+    /// themselves (which also touch `SettingsHub`'s own background persistence thread —
+    /// a real OS thread the deterministic test scheduler refuses to share, unrelated to
+    /// this fix); `BlockList`'s own block/unblock behaviour is already covered where it
+    /// lives, `app-core`.
     #[gpui::test]
     async fn blocking_shows_a_toast_with_an_undo_action(cx: &mut TestAppContext) {
         let shell = shell(cx);
@@ -435,7 +397,7 @@ mod tests {
 
         cx.update_window(window, |_, window, cx| {
             shell.update(cx, |shell, cx| {
-                shell.show_block_confirmation(
+                shell.show_undo_toast(
                     window,
                     cx,
                     "Blocked \"Amber Static\"".to_string(),
