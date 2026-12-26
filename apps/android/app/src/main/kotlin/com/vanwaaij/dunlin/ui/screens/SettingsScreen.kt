@@ -54,6 +54,8 @@ fun SettingsScreen(
     onAudioCacheEnabledChange: (Boolean) -> Unit,
     onAudioCacheLimitChange: (AudioCacheLimit) -> Unit,
     onClearAudioCache: () -> Unit,
+    onCrossfadeSecsChange: (Int) -> Unit,
+    onSpeedChange: (Float) -> Unit,
     onThemeChange: (ThemeChoice) -> Unit,
     onOpenCarSettings: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -154,6 +156,25 @@ fun SettingsScreen(
             label = { it.label },
             onSelect = onBufferAheadChange,
         )
+
+        HorizontalDivider()
+
+        Text("Crossfade", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Overlaps the next track with the one ending, instead of a hard cut.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ChipRow(
+            options = CROSSFADE_CHOICES_SECS,
+            selected = settings.crossfadeSecs,
+            label = ::crossfadeLabel,
+            onSelect = onCrossfadeSecsChange,
+        )
+
+        HorizontalDivider()
+
+        PlaybackSpeedSection(onSpeedChange = onSpeedChange)
 
         HorizontalDivider()
 
@@ -410,6 +431,50 @@ private fun AudioCacheSection(
             },
         )
     }
+}
+
+/** `CrossfadeSecs::label` (F-24): "Off" or "N s". */
+private fun crossfadeLabel(secs: Int): String = if (secs <= 0) "Off" else "$secs s"
+
+/** A handful of the 0..12 the shared core's `CrossfadeSecs` allows — a stepper has no
+ * Compose Material 3 counterpart as plain as [ChipRow], and these are the round numbers
+ * worth a tap. */
+private val CROSSFADE_CHOICES_SECS = listOf(0, 3, 6, 9, 12)
+
+/**
+ * Settings > Playback speed (F-24). Live state, not persisted — unlike every other row
+ * on this screen there is no [com.vanwaaij.dunlin.di.Settings] field behind it, so the
+ * selected chip is this composable's own memory: every fresh launch (and every other
+ * screen) goes back to normal speed, same as the shared core's own
+ * `PlayerState::speed`.
+ */
+@Composable
+private fun PlaybackSpeedSection(onSpeedChange: (Float) -> Unit) {
+    var speed by remember { mutableStateOf(1.0f) }
+    Text("Playback speed", style = MaterialTheme.typography.titleMedium)
+    Text(
+        text = "Changes immediately, and only for this session.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    ChipRow(
+        options = SPEED_CHOICES,
+        selected = speed,
+        label = ::speedLabel,
+        onSelect = {
+            speed = it
+            onSpeedChange(it)
+        },
+    )
+}
+
+/** `app_core::PlaybackSpeed::PRESETS`. */
+private val SPEED_CHOICES = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+/** `PlaybackSpeed::label` (F-24): trims the trailing zero a whole multiplier would have. */
+private fun speedLabel(speed: Float): String {
+    val text = "%.2f".format(speed).trimEnd('0').trimEnd('.')
+    return "${text}x"
 }
 
 @Composable

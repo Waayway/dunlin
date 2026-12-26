@@ -231,4 +231,21 @@ class RustBackendTest {
         // the point, same reasoning as the autoplay case above.
         assertEquals(com.vanwaaij.dunlin.domain.Quality.HiRes, backend.quality())
     }
+
+    @Test
+    fun `the crossfade setting reaches the core, as whole seconds (F-24)`() = runTest {
+        val core = FakeCore()
+        val backend = backend(core)
+        ok(backend.setCrossfadeSecs(6))
+        assertTrue(core.calls.any { it == "setCrossfadeSecs:6" })
+        assertEquals(6, backend.crossfadeSecs())
+    }
+
+    @Test
+    fun `playback speed reaches the core (F-24)`() = runTest {
+        val core = FakeCore()
+        val backend = backend(core)
+        ok(backend.setSpeed(1.25f))
+        assertTrue(core.calls.any { it == "setSpeed:1.25" })
+    }
 }

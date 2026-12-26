@@ -255,6 +255,22 @@ interface Backend {
     /** Empties the local track cache. Tracks are cached again the next time they play through. */
     suspend fun clearAudioCache(): BackendResult<Unit>
 
+    /**
+     * F-24: how long the next track overlaps the one playing, in seconds (0 is
+     * gapless). Applies from the next track boundary on.
+     */
+    suspend fun setCrossfadeSecs(secs: Int): BackendResult<Unit>
+
+    /** The backend's own answer, so the Settings row cannot disagree with it. */
+    fun crossfadeSecs(): Int
+
+    /**
+     * F-24: changes playback speed immediately, audibly, with the pitch following it.
+     * Transport rather than a setting: not persisted, same reasoning as the desktop's
+     * speed menu — every fresh launch starts at normal speed.
+     */
+    suspend fun setSpeed(speed: Float): BackendResult<Unit>
+
     // ---- diagnostics ----
 
     /**

@@ -9,6 +9,7 @@ import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.PlaylistId
 import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.domain.QueueOrigin
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
 import com.vanwaaij.dunlin.domain.SleepTimer
@@ -45,8 +46,8 @@ class MappingTest {
         assertEquals(Quality.High, EnumMapping.quality(FfiQuality.HIGH))
         assertEquals(Quality.Lossless, EnumMapping.quality(FfiQuality.LOSSLESS))
         assertEquals(Quality.HiRes, EnumMapping.quality(FfiQuality.HI_RES))
-        // The pill's text is unchanged by the rename.
-        assertEquals("LOW", Quality.Normal.label)
+        // F-12: the codec-truthful word the desktop pill shows, not a separate Android one.
+        assertEquals("AAC", Quality.Normal.label)
     }
 
     @Test
@@ -204,8 +205,11 @@ class MappingTest {
         assertEquals(90L, state.sleepRemainingSecs)
         assertEquals("the stream stalled", state.error)
         assertEquals("Low Water", state.contextLabel)
+        assertEquals(1.25f, state.speed)
         assertEquals(listOf("u:0"), state.userQueue.map { it.entryId })
         assertEquals(listOf("c:3"), state.contextQueue.map { it.entryId })
+        assertEquals(QueueOrigin.User, state.userQueue[0].origin)
+        assertEquals(QueueOrigin.Autoplay, state.contextQueue[0].origin)
     }
 
     @Test

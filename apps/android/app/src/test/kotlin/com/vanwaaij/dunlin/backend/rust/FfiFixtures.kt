@@ -19,6 +19,7 @@ import uniffi.dunlin_ffi.PlayerSnapshot
 import uniffi.dunlin_ffi.Playlist
 import uniffi.dunlin_ffi.Quality
 import uniffi.dunlin_ffi.QueueItem
+import uniffi.dunlin_ffi.QueueOrigin
 import uniffi.dunlin_ffi.RepeatMode
 import uniffi.dunlin_ffi.SearchResults
 import uniffi.dunlin_ffi.Shelf
@@ -133,11 +134,16 @@ internal object FfiFixtures {
         durationMs = 199_000uL,
         shuffle = ShuffleMode.ALBUM_RUNS,
         repeat = RepeatMode.ALL,
+        speed = 1.25f,
         volumePosition = 0.4f,
         sleepTimer = SleepTimer.After(30u),
         sleepRemainingSecs = 90uL,
-        userQueue = listOf(QueueItem(entryId = "u:0", track = track(id = "t2"))),
-        contextQueue = listOf(QueueItem(entryId = "c:3", track = track(id = "t3"))),
+        userQueue = listOf(
+            QueueItem(entryId = "u:0", track = track(id = "t2"), origin = QueueOrigin.USER),
+        ),
+        contextQueue = listOf(
+            QueueItem(entryId = "c:3", track = track(id = "t3"), origin = QueueOrigin.AUTOPLAY),
+        ),
         contextLabel = "Low Water",
         error = error,
     )

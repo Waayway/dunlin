@@ -4,6 +4,7 @@ import com.vanwaaij.dunlin.domain.AudioCacheLimit
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.PlaybackStatus
 import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.domain.QueueOrigin
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
 import com.vanwaaij.dunlin.domain.SleepTimer
@@ -11,6 +12,7 @@ import uniffi.dunlin_ffi.AudioCacheLimit as FfiAudioCacheLimit
 import uniffi.dunlin_ffi.BufferAhead as FfiBufferAhead
 import uniffi.dunlin_ffi.PlaybackStatus as FfiPlaybackStatus
 import uniffi.dunlin_ffi.Quality as FfiQuality
+import uniffi.dunlin_ffi.QueueOrigin as FfiQueueOrigin
 import uniffi.dunlin_ffi.RepeatMode as FfiRepeatMode
 import uniffi.dunlin_ffi.ShuffleMode as FfiShuffleMode
 import uniffi.dunlin_ffi.SleepTimer as FfiSleepTimer
@@ -105,5 +107,12 @@ internal object EnumMapping {
         AudioCacheLimit.FiveGb -> FfiAudioCacheLimit.FIVE_GB
         AudioCacheLimit.TenGb -> FfiAudioCacheLimit.TEN_GB
         AudioCacheLimit.TwentyGb -> FfiAudioCacheLimit.TWENTY_GB
+    }
+
+    /** F-17. Only read off a snapshot, never written, so there is no reverse direction. */
+    fun queueOrigin(origin: FfiQueueOrigin): QueueOrigin = when (origin) {
+        FfiQueueOrigin.CONTEXT -> QueueOrigin.Context
+        FfiQueueOrigin.USER -> QueueOrigin.User
+        FfiQueueOrigin.AUTOPLAY -> QueueOrigin.Autoplay
     }
 }

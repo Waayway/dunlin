@@ -77,6 +77,12 @@ enum class UserAction(
     /** Settings > "Clear audio cache" (D17/phase 22b). */
     ClearAudioCache(phrase = "clear the local track cache"),
 
+    /** Settings > "Crossfade" (F-24): a write that reaches the core. */
+    SetCrossfade(phrase = "apply the crossfade setting"),
+
+    /** Settings > "Playback speed" (F-24): a write that reaches the core. */
+    SetSpeed(phrase = "change the playback speed"),
+
     /**
      * Settings > Equalizer: a curve, a preset, the pre-amp or the headroom switch. One
      * action for all of them — a drag sends many writes and a per-control sentence would

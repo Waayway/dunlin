@@ -168,6 +168,18 @@ class AppContainer private constructor(
         }
     }
 
+    /**
+     * Settings > Playback speed (F-24). Live state, not persisted, so — unlike every
+     * other Settings row above — there is nothing for [settings]/[SettingsStore] to hold
+     * and nothing for the `init` block's collectors to watch: this calls the backend
+     * directly, the same reasoning [clearAudioCache] uses for a one-shot write.
+     */
+    fun setSpeed(speed: Float) {
+        scope.launch {
+            backend.setSpeed(speed).reportFailure(feedback, UserAction.SetSpeed)
+        }
+    }
+
     private suspend fun describeLibrary(): String {
         backend.restoreSession()
         if (!backend.loginStatus().isSignedIn) return "not attempted: signed out"
@@ -242,6 +254,13 @@ class AppContainer private constructor(
             settings.state.map { it.quality }.distinctUntilChanged().collect { quality ->
                 backend.setQuality(quality)
                     .reportFailure(feedback, UserAction.SetQuality)
+            }
+        }
+        // Settings > Crossfade (F-24), the same one-writer reasoning as read-ahead above.
+        scope.launch {
+            settings.state.map { it.crossfadeSecs }.distinctUntilChanged().collect { crossfadeSecs ->
+                backend.setCrossfadeSecs(crossfadeSecs)
+                    .reportFailure(feedback, UserAction.SetCrossfade)
             }
         }
         // Settings > Developer > Pretend output, the fake's stand-in for an AudioManager

@@ -402,6 +402,17 @@ class RustBackend(
 
     override suspend fun clearAudioCache(): BackendResult<Unit> = onCore { it.clearAudioCache() }
 
+    override suspend fun setCrossfadeSecs(secs: Int): BackendResult<Unit> =
+        onCore { it.setCrossfadeSecs(secs.coerceIn(0, 255).toUByte()) }
+
+    override fun crossfadeSecs(): Int {
+        val core = ready ?: return 0
+        return RustCalls.readOr(0) { core.crossfadeSecs().toInt() }
+    }
+
+    override suspend fun setSpeed(speed: Float): BackendResult<Unit> =
+        onCore { it.setSpeed(speed) }
+
     // ---- diagnostics ----
 
     override fun networkStats(): NetworkStats {

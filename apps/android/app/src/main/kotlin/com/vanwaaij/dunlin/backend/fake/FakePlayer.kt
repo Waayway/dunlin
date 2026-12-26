@@ -165,6 +165,11 @@ internal class FakePlayer(private val shuffleSeed: Long) {
         published = current.copy(volumePosition = position.coerceIn(0f, 1f))
     }
 
+    /** F-24: live state, not persisted — same as the real player's. */
+    fun setSpeed(speed: Float) {
+        published = current.copy(speed = speed.coerceIn(0.5f, 2f))
+    }
+
     fun setSleepTimer(timer: SleepTimer) {
         sleepArmedAtMs = elapsedMs
         published = current.copy(sleepTimer = timer)

@@ -22,6 +22,11 @@ data class PlayerState(
     val durationMs: Long = 0,
     val shuffle: ShuffleMode = ShuffleMode.Off,
     val repeat: RepeatMode = RepeatMode.Off,
+    /**
+     * F-24. `1.0` is the recording's own tempo. Live state, not a persisted setting —
+     * every fresh launch starts here, same as the desktop's speed menu.
+     */
+    val speed: Float = 1.0f,
     /** 0..1; the desktop calls this the volume position because the curve is not linear. */
     val volumePosition: Float = 0.7f,
     val sleepTimer: SleepTimer = SleepTimer.Off,

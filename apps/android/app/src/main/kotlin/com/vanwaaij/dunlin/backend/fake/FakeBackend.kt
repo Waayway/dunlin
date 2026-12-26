@@ -93,6 +93,9 @@ class FakeBackend(
     /** D17/phase 22b. Nothing here ever writes a file, so there is nothing to cache. */
     private var audioCacheSettings: AudioCacheSettings = AudioCacheSettings()
 
+    /** F-24. Nothing here crossfades, so there is nothing to apply it to. */
+    private var crossfadeSecsSetting: Int = 0
+
     /**
      * A fixed fixture once the setting is on, so the owner's walkthrough and a
      * screenshot see a plausible Storage row and Diagnostics line rather than a cache
@@ -440,6 +443,18 @@ class FakeBackend(
 
     override suspend fun clearAudioCache(): BackendResult<Unit> = mutex.withLock {
         audioCacheUsage = AudioCacheUsage()
+        BackendResult.Ok(Unit)
+    }
+
+    override suspend fun setCrossfadeSecs(secs: Int): BackendResult<Unit> = mutex.withLock {
+        crossfadeSecsSetting = secs.coerceIn(0, 12)
+        BackendResult.Ok(Unit)
+    }
+
+    override fun crossfadeSecs(): Int = crossfadeSecsSetting
+
+    override suspend fun setSpeed(speed: Float): BackendResult<Unit> = mutex.withLock {
+        player.setSpeed(speed)
         BackendResult.Ok(Unit)
     }
 

@@ -46,6 +46,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
     fun setAudioCacheLimit(limit: AudioCacheLimit) =
         write(current.copy(audioCache = current.audioCache.copy(limit = limit)))
 
+    /** [AppContainer] collects it and pushes it into the backend (F-24). */
+    fun setCrossfadeSecs(secs: Int) = write(current.copy(crossfadeSecs = secs.coerceIn(0, 12)))
+
     fun setTheme(theme: ThemeChoice) = write(current.copy(theme = theme))
 
     fun setShowFrameStats(show: Boolean) = write(current.copy(showFrameStats = show))
@@ -85,6 +88,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putBoolean(KEY_AUTOPLAY, settings.autoplay)
             .putBoolean(KEY_AUDIO_CACHE_ENABLED, settings.audioCache.enabled)
             .putString(KEY_AUDIO_CACHE_LIMIT, settings.audioCache.limit.name)
+            .putInt(KEY_CROSSFADE_SECS, settings.crossfadeSecs)
             .putString(KEY_THEME, settings.theme.name)
             .putBoolean(KEY_FRAME_STATS, settings.showFrameStats)
             .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
@@ -121,6 +125,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
                     ?.let { name -> AudioCacheLimit.entries.firstOrNull { it.name == name } }
                     ?: defaults.audioCache.limit,
             ),
+            crossfadeSecs = prefs.getInt(KEY_CROSSFADE_SECS, defaults.crossfadeSecs),
             theme = prefs.getString(KEY_THEME, null)
                 ?.let { name -> ThemeChoice.entries.firstOrNull { it.name == name } }
                 ?: defaults.theme,
@@ -150,6 +155,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_AUTOPLAY = "autoplay"
         const val KEY_AUDIO_CACHE_ENABLED = "audio_cache_enabled"
         const val KEY_AUDIO_CACHE_LIMIT = "audio_cache_limit"
+        const val KEY_CROSSFADE_SECS = "crossfade_secs"
         const val KEY_THEME = "theme"
         const val KEY_FRAME_STATS = "show_frame_stats"
         const val KEY_REDUCE_MOTION = "reduce_motion"

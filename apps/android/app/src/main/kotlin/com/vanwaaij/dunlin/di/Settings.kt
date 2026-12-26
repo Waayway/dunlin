@@ -40,6 +40,11 @@ data class Settings(
      * network at all.
      */
     val audioCache: AudioCacheSettings = AudioCacheSettings(),
+    /**
+     * F-24. How long the next track overlaps the one playing, in seconds; `0` is
+     * gapless, same as the shared core's own default.
+     */
+    val crossfadeSecs: Int = 0,
     val theme: ThemeChoice = ThemeChoice.System,
     /**
      * Frame-stats measuring and its small overlay. Default OFF, and the switch only
