@@ -5,6 +5,7 @@ package com.vanwaaij.dunlin.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -13,6 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -33,12 +38,14 @@ import com.vanwaaij.dunlin.domain.Lyrics
 import com.vanwaaij.dunlin.domain.QueueItem
 import com.vanwaaij.dunlin.images.CoverSize
 import com.vanwaaij.dunlin.ui.components.CoverArt
+import com.vanwaaij.dunlin.ui.components.FavoriteHeart
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.PlayerControls
+import com.vanwaaij.dunlin.ui.components.PressableIconButton
 import com.vanwaaij.dunlin.ui.components.Timeline
+import com.vanwaaij.dunlin.ui.components.clickableRow
 import com.vanwaaij.dunlin.ui.motion.LocalReduceMotion
 import com.vanwaaij.dunlin.ui.motion.Motion
-import com.vanwaaij.dunlin.ui.nav.WidthClass
 import com.vanwaaij.dunlin.ui.player.PlaybackPosition
 import com.vanwaaij.dunlin.ui.player.QueueState
 import com.vanwaaij.dunlin.ui.player.TransportState
@@ -53,6 +60,10 @@ private enum class NowPlayingTab(val label: String) { Lyrics("Lyrics"), Queue("Q
  * It takes three narrow slices instead of the player snapshot. The position is only handed
  * on as a lambda — to the seek bar and to the lyrics pane — so a tick does not recompose
  * the cover, the titles or the queue list.
+ *
+ * [onClose] is the chevron-down button top left (D-23): leaving used to rely on the
+ * system back gesture or the drag-down the route also wires up, with no on-screen way to
+ * tell either was there.
  */
 @Composable
 fun NowPlayingScreen(
@@ -60,22 +71,27 @@ fun NowPlayingScreen(
     position: () -> PlaybackPosition,
     queue: QueueState,
     lyrics: BackendResult<Lyrics>,
-    widthClass: WidthClass,
     actions: PlayerActions,
     onRetryLyrics: () -> Unit,
     onPlayQueueItem: (QueueItem) -> Unit,
     onRemoveQueueItem: (QueueItem) -> Unit,
     onClearUserQueue: () -> Unit,
+    onClose: () -> Unit,
+    onOpenAlbum: () -> Unit,
+    onOpenArtist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = transport.current
     if (track == null) {
-        Column(
-            modifier = modifier.fillMaxSize().padding(Dimens.gapLarge),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text("Nothing is playing", style = MaterialTheme.typography.titleMedium)
+        Column(modifier.fillMaxSize()) {
+            CloseButtonRow(onClose)
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(Dimens.gapLarge),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Nothing is playing", style = MaterialTheme.typography.titleMedium)
+            }
         }
         return
     }
@@ -113,32 +129,44 @@ fun NowPlayingScreen(
                 shape = MaterialTheme.shapes.large,
                 size = CoverSize.Full,
             )
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            // D-22: the heart is beside the title rather than under it, the way the mini
+            // player's own row puts it next to the track line -- the title is centred, so
+            // the heart sits in a same-width spacer on the title's left to keep it centred.
+            Row(
                 modifier = Modifier.padding(top = Dimens.gap),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(Dimens.heartColumn))
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                FavoriteHeart(track)
+            }
             Text(
                 text = track.artistName,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.clickableRow(onOpenArtist),
             )
             Text(
                 text = track.albumTitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.clickableRow(onOpenAlbum),
             )
             Timeline(
                 position = position,
                 onSeek = actions.onSeek,
                 modifier = Modifier.padding(top = Dimens.gap),
             )
-            PlayerControls(transport = transport, actions = actions)
+            PlayerControls(transport = transport, actions = actions, secondaryRow = true)
         }
     }
 
@@ -158,6 +186,7 @@ fun NowPlayingScreen(
                     lyrics = lyrics,
                     positionMs = { position().positionMs },
                     onRetry = onRetryLyrics,
+                    onSeek = actions.onSeek,
                     modifier = Modifier.weight(1f),
                 )
 
@@ -172,15 +201,35 @@ fun NowPlayingScreen(
         }
     }
 
-    if (widthClass.usesTwoPanes) {
-        Row(modifier.fillMaxSize()) {
-            player(Modifier.weight(1f).fillMaxHeight())
-            Box(Modifier.weight(1f).fillMaxHeight()) { panes(Modifier.fillMaxSize()) }
+    Column(modifier.fillMaxSize()) {
+        CloseButtonRow(onClose)
+        // D-23: side by side whenever there is more width than height, not only at the
+        // shell's Expanded breakpoint (`widthClass.usesTwoPanes`) -- an ordinary phone
+        // turned on its side is narrower than that breakpoint but still wider than it is
+        // tall, and a single column there is what let the cover push the transport
+        // controls off the bottom of the screen.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (maxWidth > maxHeight) {
+                Row(Modifier.fillMaxSize()) {
+                    player(Modifier.weight(1f).fillMaxHeight())
+                    Box(Modifier.weight(1f).fillMaxHeight()) { panes(Modifier.fillMaxSize()) }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    player(Modifier.fillMaxWidth())
+                    panes(Modifier.fillMaxWidth().weight(1f))
+                }
+            }
         }
-    } else {
-        Column(modifier.fillMaxSize()) {
-            player(Modifier.fillMaxWidth())
-            panes(Modifier.fillMaxWidth().weight(1f))
+    }
+}
+
+/** The chevron-down "close Now Playing" button, top left (D-23). */
+@Composable
+private fun CloseButtonRow(onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(Dimens.gapSmall)) {
+        PressableIconButton(onClick = onClose) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Close")
         }
     }
 }

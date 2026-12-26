@@ -9,11 +9,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import com.vanwaaij.dunlin.di.AppContainer
 import com.vanwaaij.dunlin.ui.ContainerViewModelFactory
 import com.vanwaaij.dunlin.ui.components.PlayerActions
 import com.vanwaaij.dunlin.ui.components.SleepTimerSheet
-import com.vanwaaij.dunlin.ui.nav.WidthClass
+import com.vanwaaij.dunlin.ui.nav.Routes
 import com.vanwaaij.dunlin.ui.player.dragDownToDismiss
 import com.vanwaaij.dunlin.ui.screens.NowPlayingScreen
 import com.vanwaaij.dunlin.ui.screens.NowPlayingViewModel
@@ -23,7 +24,7 @@ import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 fun NowPlayingRoute(
     container: AppContainer,
     player: PlayerViewModel,
-    widthClass: WidthClass,
+    navController: NavHostController,
     onBack: () -> Unit,
     onOpenEqualizer: () -> Unit,
 ) {
@@ -55,16 +56,23 @@ fun NowPlayingRoute(
         )
     }
 
+    val currentTrack = transport.current
     NowPlayingScreen(
         transport = transport,
         position = { position.value },
         queue = queue,
         lyrics = lyrics,
-        widthClass = widthClass,
         onRetryLyrics = viewModel::retry,
         onPlayQueueItem = { player.jumpTo(it.entryId) },
         onRemoveQueueItem = { player.removeFromQueue(it.entryId) },
         onClearUserQueue = player::clearUserQueue,
+        onClose = onBack,
+        onOpenAlbum = {
+            currentTrack?.let { navController.navigate(Routes.album(it.albumId.value)) }
+        },
+        onOpenArtist = {
+            currentTrack?.let { navController.navigate(Routes.artist(it.artistId.value)) }
+        },
         actions = actions,
         // Drag the screen down to go back, continuously. The modifier is given here rather
         // than inside the screen because only the route knows what "back" means.

@@ -82,6 +82,7 @@ fun MiniPlayer(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                FavoriteHeart(track)
                 PressableIconButton(onClick = onPlayPause) {
                     PlayPauseIcon(transport.isPlaying)
                 }
