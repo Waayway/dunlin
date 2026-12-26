@@ -10,6 +10,7 @@ use crate::favorite_action::tolerate;
 use crate::favorite_message::favorite_load_failure_toast;
 use crate::loadable::{Loadable, run_through_background};
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// The signed-in user's favorites across every kind, loaded together so the page has
 /// one `Loadable` (the active tab picks which part of it to render).
@@ -56,48 +57,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         if matches!(self.collection, Loadable::NotRequested) {
-            self.collection = Loadable::Loading;
-            let library = self.services.library.clone();
-            let runtime = self.services.background.clone();
-            // Tracks are the one list this page cannot do without (an empty page is
-            // more honest than a page that silently hid every tab); albums, artists
-            // and playlists are best effort, same split as `favorite_action::tolerate`
-            // uses for the heart cache — one of those three being refused must not
-            // blank the other tabs that did load.
-            cx.spawn(async move |this, cx| {
-                let result = run_through_background(runtime, async move {
-                    let favorite_tracks = library.favorite_tracks().await?;
-                    let mut skipped = Vec::new();
-                    let favorite_albums =
-                        tolerate("albums", library.favorite_albums().await, &mut skipped);
-                    let favorite_artists =
-                        tolerate("artists", library.favorite_artists().await, &mut skipped);
-                    let playlists = tolerate("playlists", library.playlists().await, &mut skipped);
-                    Ok((
-                        CollectionData {
-                            favorite_tracks,
-                            favorite_albums,
-                            favorite_artists,
-                            playlists,
-                        },
-                        skipped,
-                    ))
-                })
-                .await;
-                let _ = this.update(cx, |shell, cx| {
-                    if let Ok((_, skipped)) = &result
-                        && let Some(first) = skipped.first()
-                    {
-                        shell.show_error_toast(favorite_load_failure_toast(first), cx);
-                    }
-                    shell.collection = Loadable::from_result(result.map(|(data, _)| data));
-                    cx.notify();
-                });
-            })
-            .detach();
+            self.load_collection(cx);
         }
 
-        let tabs = self.collection_tabs(theme, cx);
+        let header = self.collection_header(theme, cx);
         let body: AnyElement = match self.collection.clone() {
             Loadable::NotRequested | Loadable::Loading => loading_line(theme).into_any_element(),
             Loadable::Failed { message } => retry_block(
@@ -128,11 +91,14 @@ impl AppShell {
             .min_h(px(0.0))
             .p(theme.page_padding)
             .gap(theme.gap)
-            .child(tabs)
+            .child(header)
             .child(div().flex_1().min_h(px(0.0)).child(body))
     }
 
-    fn collection_tabs(
+    /// A title to match every other page (D37 — this was the one page in the sidebar
+    /// without one), the tabs next to it, and the sort pill right-aligned rather than
+    /// sitting right after "Playlists" where it read as a fifth, grey-filled tab.
+    fn collection_header(
         &mut self,
         theme: &Theme,
         cx: &mut Context<Self>,
@@ -141,26 +107,17 @@ impl AppShell {
         let mut tabs = Vec::new();
         for tab in CollectionTab::ALL {
             let is_active = tab == active;
-            tabs.push(
-                div()
-                    .id(SharedString::from(tab.label()))
-                    .px(theme.gap)
-                    .py(theme.gap_small)
-                    .rounded(theme.radius_small)
-                    .cursor_pointer()
-                    .text_color(if is_active {
-                        theme.text
-                    } else {
-                        theme.text_muted
-                    })
-                    .when(is_active, |row| row.bg(theme.surface_active))
-                    .hover(|row| row.bg(theme.surface_hover))
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        this.collection_tab = tab;
-                        cx.notify();
-                    }))
-                    .child(tab.label()),
-            );
+            tabs.push(self.segmented_tab(
+                theme,
+                tab.label(),
+                tab.label(),
+                is_active,
+                cx,
+                move |this, cx| {
+                    this.collection_tab = tab;
+                    cx.notify();
+                },
+            ));
         }
         // The sort control belongs to the track list, so it is only offered on that tab;
         // sorting album/artist/playlist cards is not part of this item.
@@ -173,8 +130,22 @@ impl AppShell {
             .flex()
             .flex_row()
             .items_center()
-            .gap(theme.gap_small)
-            .children(tabs)
+            .justify_between()
+            .gap(theme.gap)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme.gap_small)
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .type_title1()
+                            .child("My Collection"),
+                    )
+                    .children(tabs),
+            )
             .children(sort)
     }
 
@@ -281,6 +252,60 @@ impl AppShell {
                     .into_any_element()
             }
         }
+    }
+
+    /// Asks for every favorite list again. Unlike the plain `NotRequested` gate this
+    /// used to sit behind, this now also runs on re-entering the page and on a favorite
+    /// change elsewhere (D4) — both of which can find the page already `Ready`, so a
+    /// reload over a one that already loaded keeps showing the old rows rather than
+    /// blanking the page for the length of a round trip.
+    pub(crate) fn load_collection(&mut self, cx: &mut Context<Self>) {
+        self.collection_generation += 1;
+        let generation = self.collection_generation;
+        if !matches!(self.collection, Loadable::Ready(_)) {
+            self.collection = Loadable::Loading;
+        }
+        let library = self.services.library.clone();
+        let runtime = self.services.background.clone();
+        // Tracks are the one list this page cannot do without (an empty page is
+        // more honest than a page that silently hid every tab); albums, artists
+        // and playlists are best effort, same split as `favorite_action::tolerate`
+        // uses for the heart cache — one of those three being refused must not
+        // blank the other tabs that did load.
+        cx.spawn(async move |this, cx| {
+            let result = run_through_background(runtime, async move {
+                let favorite_tracks = library.favorite_tracks().await?;
+                let mut skipped = Vec::new();
+                let favorite_albums =
+                    tolerate("albums", library.favorite_albums().await, &mut skipped);
+                let favorite_artists =
+                    tolerate("artists", library.favorite_artists().await, &mut skipped);
+                let playlists = tolerate("playlists", library.playlists().await, &mut skipped);
+                Ok((
+                    CollectionData {
+                        favorite_tracks,
+                        favorite_albums,
+                        favorite_artists,
+                        playlists,
+                    },
+                    skipped,
+                ))
+            })
+            .await;
+            let _ = this.update(cx, |shell, cx| {
+                if shell.collection_generation != generation {
+                    return;
+                }
+                if let Ok((_, skipped)) = &result
+                    && let Some(first) = skipped.first()
+                {
+                    shell.show_error_toast(favorite_load_failure_toast(first), cx);
+                }
+                shell.collection = Loadable::from_result(result.map(|(data, _)| data));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
