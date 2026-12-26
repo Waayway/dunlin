@@ -36,7 +36,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let settings = self.settings.current();
-        let current_output = self.services.player.state().current_output;
+        let current_output = self.latest_player_state.current_output.clone();
         let has_profile = current_output
             .as_ref()
             .is_some_and(|info| settings.output_equalizers.contains_key(&info.key));

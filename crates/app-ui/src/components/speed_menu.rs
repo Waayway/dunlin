@@ -89,7 +89,7 @@ impl AppShell {
     /// The speed the player is running at. Read from the player rather than kept in the
     /// shell: it is playback state, so an MPRIS client's `Rate` set shows up here too.
     pub(crate) fn playback_speed(&self) -> PlaybackSpeed {
-        self.services.player.state().speed
+        self.latest_player_state.speed
     }
 
     /// Builds the preset menu: `PlaybackSpeed::PRESETS` with a check mark on the one in

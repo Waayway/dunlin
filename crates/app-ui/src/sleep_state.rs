@@ -58,10 +58,10 @@ impl AppShell {
     /// current track is left, and where the volume slider sits (the player's own linear
     /// gain, converted on the one curve the whole app shares).
     fn sleep_tick(&self) -> SleepTick {
-        let state = self.services.player.state();
+        let state = &self.latest_player_state;
         SleepTick {
             now: Instant::now(),
-            track_remaining: track_remaining(&state),
+            track_remaining: track_remaining(state),
             volume_position: gain_to_position(state.volume),
         }
     }

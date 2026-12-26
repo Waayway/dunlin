@@ -9,8 +9,8 @@ use std::time::Duration;
 use app_actions::{ActionId, Invocation};
 use app_core::{
     AlbumDetail, ArtistDetail, BoxFuture, CoreError, HomeSection, ImageId, IntegrationKind,
-    IntegrationReport, LoginState, Lyrics, PlayContext, Playlist, PlaylistDetail, PlaylistId,
-    RecordedPlay, SearchResults, Services, TrackId,
+    IntegrationReport, LoginState, Lyrics, PlayContext, PlayerState, Playlist, PlaylistDetail,
+    PlaylistId, RecordedPlay, SearchResults, Services, TrackId,
 };
 use app_queue::SleepTimer;
 use app_settings::{SettingsHub, ThemeChoice};
@@ -56,6 +56,14 @@ pub struct AppShell {
     pub(crate) dialog_focus: FocusHandle,
     pub(crate) nav: NavHistory,
     pub(crate) services: Services,
+    /// The most recent snapshot `player_watch::spawn` received on `Player::subscribe()`
+    /// — an `Arc` so that reading it (every render that needs player state) is a
+    /// pointer copy, not a deep clone of the queue (F-9: `Player::state()` clones
+    /// `queue`/`queue_origins`/`user_queue`, and renders used to call it up to twice
+    /// each, several times a second while something plays). `services.player.state()`
+    /// remains correct to call — this is just a cache of its own last broadcast, never
+    /// out of date by more than one tick.
+    pub(crate) latest_player_state: Arc<PlayerState>,
     pub(crate) home: Loadable<Vec<HomeSection>>,
     pub(crate) playlists: Loadable<Vec<Playlist>>,
     /// The shell's four text boxes, all the same `TextInput` component.
@@ -254,9 +262,15 @@ impl AppShell {
         integration_watch::spawn_initial_load(&services, cx);
         settings_watch::spawn(&settings, cx);
         queue_persist::spawn(&services, &settings, cx);
-        // The Equalizer section opens on whichever profile is actually in force for the
-        // output in use right now, so the knobs shown match what is playing.
-        let current_output_key = services.player.state().current_output.map(|info| info.key);
+        // One read of the player's state for the shell's whole construction: seeds the
+        // cache `player_watch::spawn` updates from here on (see `latest_player_state`),
+        // and the Equalizer section's opening profile below, so the knobs shown match
+        // what is playing without a second call.
+        let initial_player_state = services.player.state();
+        let current_output_key = initial_player_state
+            .current_output
+            .clone()
+            .map(|info| info.key);
         let has_profile = current_output_key
             .as_ref()
             .is_some_and(|key| settings.current().output_equalizers.contains_key(key));
@@ -268,6 +282,7 @@ impl AppShell {
             dialog_focus: cx.focus_handle(),
             nav: NavHistory::default(),
             services,
+            latest_player_state: Arc::new(initial_player_state),
             home: Loadable::NotRequested,
             playlists: Loadable::NotRequested,
             inputs: ShellInputs::new(window, cx),
@@ -351,7 +366,7 @@ impl AppShell {
     /// so this only makes it when the title actually needs to change — not on every one
     /// of `render`'s many unrelated repaints (hover, scroll, a timer tick).
     fn sync_window_title(&mut self, window: &mut Window) {
-        let title = crate::window_title::window_title(self.services.player.state().current_track());
+        let title = crate::window_title::window_title(self.latest_player_state.current_track());
         if title != self.window_title_shown {
             window.set_window_title(&title);
             self.window_title_shown = title;

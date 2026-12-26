@@ -75,7 +75,7 @@ impl AppShell {
     /// Where the slider sits right now, from the player's own linear gain — the player is
     /// the single source of truth (MPRIS can move it too), so nothing here caches it.
     pub(crate) fn volume_position(&self) -> f32 {
-        gain_to_position(self.services.player.state().volume)
+        gain_to_position(self.latest_player_state.volume)
     }
 
     /// Saves `position` as the volume setting `COMMIT_DEBOUNCE` after the last change,

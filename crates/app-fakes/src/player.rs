@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use app_core::{
@@ -20,6 +21,10 @@ struct Inner {
 /// audio output. Good enough to drive the player bar in the UI and in screenshots.
 pub struct FakePlayer {
     inner: Mutex<Inner>,
+    /// How many times `state()` has deep-cloned the snapshot — a counter rather than an
+    /// assertion in `state()` itself, so a test can prove a render path reads a cached
+    /// snapshot instead of asking the player again on every repaint (F-9).
+    state_calls: AtomicUsize,
 }
 
 /// Seeds a `FakePlayer`'s initial state for screenshotting the player bar's playing/
@@ -91,10 +96,18 @@ impl FakePlayer {
                 unshuffled: None,
                 subscribers: Vec::new(),
             }),
+            state_calls: AtomicUsize::new(0),
         }
     }
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// How many times `state()` has been called, for a test to assert a render path
+    /// stopped asking the player again on every repaint (F-9) rather than reading the
+    /// snapshot a caller already cached.
+    pub fn state_calls(&self) -> usize {
+        self.state_calls.load(Ordering::Relaxed)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -335,6 +348,7 @@ impl Player for FakePlayer {
     }
 
     fn state(&self) -> PlayerState {
+        self.state_calls.fetch_add(1, Ordering::Relaxed);
         self.lock().state.clone()
     }
 

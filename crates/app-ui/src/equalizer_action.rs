@@ -70,7 +70,7 @@ impl AppShell {
     /// whatever is effective for it right now) and switches the edit target to it.
     /// Does nothing if the current output is not known.
     pub(crate) fn use_separate_eq_for_current_output(&mut self, cx: &mut Context<Self>) {
-        let Some(info) = self.services.player.state().current_output else {
+        let Some(info) = self.latest_player_state.current_output.clone() else {
             return;
         };
         let key = info.key.clone();

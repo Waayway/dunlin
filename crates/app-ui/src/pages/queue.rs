@@ -99,11 +99,10 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let state = self.services.player.state();
-        let count = state.remaining_count();
+        let count = self.latest_player_state.remaining_count();
         // Only with something in the queue to seed from: a radio built from nothing
         // would be TIDAL's charts, not this queue's station.
-        let radio = state.current_track().is_some().then(|| {
+        let radio = self.latest_player_state.current_track().is_some().then(|| {
             self.queue_button(
                 theme,
                 "queue-start-radio",
@@ -167,15 +166,18 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let state = self.services.player.state();
-        if state.current_track().is_none() {
+        if self.latest_player_state.current_track().is_none() {
             return empty_line(
                 theme,
                 "Nothing queued. Play an album or playlist to fill this.",
             )
             .into_any_element();
         }
-
+        // Cloned once here rather than read through `self` inside the closure below:
+        // `virtual_list`'s per-row callback is `'static` (gpui stores and calls it
+        // later), so it needs to own what it captures. Cloning the `Arc` is a pointer
+        // copy, not the deep clone `self.services.player.state()` used to be.
+        let state = self.latest_player_state.clone();
         let plan = queue_plan(&state);
         let theme = *theme;
         let sizes = plan
@@ -690,5 +692,105 @@ mod tests {
             theme.list_heading_height
         );
         assert_eq!(QueueSlot::NowPlayingRow.height(&theme), theme.row_height);
+    }
+}
+
+/// F-9: `render_queue` and `queue_contents` used to call `Player::state()` — a deep
+/// clone of the whole queue — once each, on every repaint. These prove that with a
+/// queue too large to afford that more than once, re-rendering the page does not call
+/// it again.
+#[cfg(test)]
+mod shell_tests {
+    use std::sync::Arc;
+
+    use app_core::{
+        AlbumId, ArtistId, PlayContext, Player, Quality, Track, TrackDuration, TrackId,
+    };
+    use app_fakes::FakePlayer;
+    use app_settings::{MemoryStore, SettingsHub};
+    use gpui::base::Root;
+    use gpui::{AppContext as _, Entity, TestAppContext, WindowAppearance};
+
+    use crate::app::AppShell;
+    use crate::nav::NavAction;
+
+    const QUEUE_LEN: usize = 10_000;
+
+    fn many_tracks(count: usize) -> Vec<Track> {
+        (0..count)
+            .map(|index| Track {
+                meta: Default::default(),
+                id: TrackId::new(format!("perf-track-{index}")),
+                title: format!("Track {index}"),
+                artist_id: ArtistId::new("perf-artist"),
+                artist_name: "Perf Artist".to_string(),
+                album_id: AlbumId::new("perf-album"),
+                album_title: "Perf Album".to_string(),
+                track_number: 1,
+                disc_number: 1,
+                duration: TrackDuration::from_secs(200),
+                quality: Quality::Lossless,
+                explicit: false,
+                ai: false,
+                cover: None,
+            })
+            .collect()
+    }
+
+    fn shell(cx: &mut TestAppContext, player: Arc<FakePlayer>) -> Entity<AppShell> {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::theme::set_theme(cx, crate::theme::Theme::dark());
+        });
+        let mut services = app_fakes::services();
+        services.player = player;
+        let settings = Arc::new(SettingsHub::load(Box::new(MemoryStore::new())));
+        let mut built = None;
+        cx.add_window_view(|window, cx| {
+            let shell = cx.new(|cx| {
+                AppShell::new(
+                    services,
+                    settings,
+                    WindowAppearance::Dark,
+                    None,
+                    None,
+                    window,
+                    cx,
+                )
+            });
+            built = Some(shell.clone());
+            Root::new(shell, window, cx)
+        });
+        built.expect("the shell entity")
+    }
+
+    #[gpui::test]
+    async fn rendering_a_ten_thousand_track_queue_repeatedly_does_not_call_state_again(
+        cx: &mut TestAppContext,
+    ) {
+        let player = Arc::new(FakePlayer::new());
+        pollster::block_on(player.load_queue(
+            many_tracks(QUEUE_LEN),
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+
+        let shell = shell(cx, player.clone());
+        shell.update(cx, |shell, cx| shell.navigate(NavAction::GoQueue, cx));
+        cx.run_until_parked();
+        let after_first_render = player.state_calls();
+
+        for _ in 0..5 {
+            shell.update(cx, |_shell, cx| cx.notify());
+            cx.run_until_parked();
+        }
+
+        assert_eq!(
+            player.state_calls(),
+            after_first_render,
+            "re-rendering the 10 000-track queue page must not deep-clone it again"
+        );
     }
 }

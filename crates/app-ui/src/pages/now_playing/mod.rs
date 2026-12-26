@@ -30,8 +30,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let state = self.services.player.state();
-        let vm = player_bar_state::view_model(&state);
+        let vm = player_bar_state::view_model(&self.latest_player_state);
         let viewport = window.viewport_size();
         let panel_layout = layout::panel_layout(viewport.width, theme);
         let cover_size = layout::cover_size_for(viewport.height, theme);

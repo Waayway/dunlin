@@ -38,7 +38,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(target) = current_track_target(&self.services.player.state()) else {
+        let Some(target) = current_track_target(&self.latest_player_state) else {
             return;
         };
         self.open_menu(target, position, window, cx);

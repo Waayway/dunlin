@@ -21,7 +21,7 @@ impl AppShell {
         action: PlayerBarAction,
         cx: &mut Context<Self>,
     ) {
-        let intent = player_bar_state::reduce(&self.services.player.state(), action);
+        let intent = player_bar_state::reduce(&self.latest_player_state, action);
         // A play the user asked for themselves rescues a sleep timer that is already
         // fading out (`sleep_state.rs`). Checked on the *intent*, so the fade's own
         // `SetVolume` dispatches below cannot cancel the fade that produced them.
@@ -50,7 +50,7 @@ impl AppShell {
     /// `queue_action::reduce` decides whether the action can go anywhere at all (edges,
     /// stale indices), so nothing here has to re-check the queue.
     pub(crate) fn dispatch_queue_action(&mut self, action: QueueAction, cx: &mut Context<Self>) {
-        let state = self.services.player.state();
+        let state = &self.latest_player_state;
         let Some(intent) = queue_action::reduce(action, state.queue_index, state.queue.len())
         else {
             return;
@@ -74,7 +74,7 @@ impl AppShell {
         action: UserQueueAction,
         cx: &mut Context<Self>,
     ) {
-        let len = self.services.player.state().user_queue.len();
+        let len = self.latest_player_state.user_queue.len();
         let Some(intent) = queue_action::reduce_user_queue(action, len) else {
             return;
         };
@@ -125,8 +125,7 @@ impl AppShell {
     /// position against the *current* track's duration here (the pure
     /// `player_bar_state::reduce` has no notion of a track to seek within).
     pub(crate) fn dispatch_seek(&mut self, fraction: f32, cx: &mut Context<Self>) {
-        let state = self.services.player.state();
-        let Some(track) = state.current_track() else {
+        let Some(track) = self.latest_player_state.current_track() else {
             return;
         };
         let position = TrackDuration::from_secs(
@@ -176,7 +175,7 @@ impl AppShell {
     /// Hides the player bar's current error line until a different error (or none)
     /// replaces it.
     pub(crate) fn dismiss_player_error(&mut self, cx: &mut Context<Self>) {
-        self.player_error_dismissed = self.services.player.state().error;
+        self.player_error_dismissed = self.latest_player_state.error.clone();
         cx.notify();
     }
 

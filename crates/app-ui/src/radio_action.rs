@@ -15,7 +15,7 @@ impl AppShell {
     /// *inside* the step, so a block or an AI-filter change made while TIDAL was
     /// answering still applies to what gets queued.
     pub(crate) fn start_radio(&mut self, cx: &mut Context<Self>) {
-        let seed_tracks = radio_seed_tracks(&self.services.player.state());
+        let seed_tracks = radio_seed_tracks(&self.latest_player_state);
         if seed_tracks.is_empty() {
             return;
         }

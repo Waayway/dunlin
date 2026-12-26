@@ -15,7 +15,7 @@ impl AppShell {
     /// player is the single source of truth for what is playing — MPRIS can change it —
     /// and the settings hub for the rest.
     pub(crate) fn action_context(&self) -> ActionContext {
-        let player = self.services.player.state();
+        let player = &self.latest_player_state;
         let settings = self.settings.current();
         ActionContext {
             logged_in: matches!(self.services.session.state(), LoginState::LoggedIn { .. }),

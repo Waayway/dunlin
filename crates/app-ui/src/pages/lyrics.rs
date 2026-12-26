@@ -26,8 +26,7 @@ impl AppShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let state = self.services.player.state();
-        let Some(track) = state.current_track().cloned() else {
+        let Some(track) = self.latest_player_state.current_track().cloned() else {
             // Nothing to look lyrics up for; don't request any, and don't keep a stale
             // previous track's lyrics on screen.
             self.lyrics_for = None;
@@ -60,7 +59,8 @@ impl AppShell {
                 empty_line(theme, "No lyrics for this track").into_any_element()
             }
             Loadable::Ready(Some(lyrics)) => {
-                self.lyrics_lines(theme, &lyrics, state.position, window, cx)
+                let position = self.latest_player_state.position;
+                self.lyrics_lines(theme, &lyrics, position, window, cx)
             }
         };
         let provider = match &self.lyrics {

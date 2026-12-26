@@ -24,8 +24,7 @@ impl AppShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let state = self.services.player.state();
-        let vm = player_bar_state::view_model(&state);
+        let vm = player_bar_state::view_model(&self.latest_player_state);
         let visible_error = vm
             .error
             .as_ref()
