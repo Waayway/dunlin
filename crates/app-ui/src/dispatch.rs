@@ -4,6 +4,7 @@ use gpui::Context;
 use crate::app::AppShell;
 use crate::player_bar_state::{self, PlayerBarAction, PlayerIntent};
 use crate::queue_action::{self, QueueAction, QueueIntent, UserQueueAction, UserQueueIntent};
+use crate::seek_drag_state::{self, SeekDragAction, SeekDragIntent};
 
 /// Every user action that ends in a `Player` call. They all share one shape: reduce the
 /// action against the player's current state (the pure reducers in `player_bar_state` and
@@ -147,6 +148,29 @@ impl AppShell {
             let _ = player.seek(position).await;
         });
         self.run_background_steps(vec![step], cx);
+    }
+
+    /// D-13: a mouse-down or a mouse-move on (or dragged off) the seek bar — either way
+    /// this only moves the local preview `seek_row.rs` renders instead of the player's
+    /// own position; see `seek_drag_state`'s doc for why a real seek must wait for
+    /// `release_seek_drag`.
+    pub(crate) fn move_seek_drag(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        let (drag, _) = seek_drag_state::reduce(self.seek_drag, SeekDragAction::Move(fraction));
+        self.seek_drag = drag;
+        cx.notify();
+    }
+
+    /// Mouse-up, fired by the window-wide listener in `app.rs` (the pointer routinely
+    /// ends up off the bar's own thin rail mid-drag): the one point a real seek happens,
+    /// to wherever the drag last previewed. A mouse-up with no drag in progress is a
+    /// no-op (`seek_drag_state::reduce` already guards this).
+    pub(crate) fn release_seek_drag(&mut self, cx: &mut Context<Self>) {
+        let (drag, intent) = seek_drag_state::reduce(self.seek_drag, SeekDragAction::Release);
+        self.seek_drag = drag;
+        match intent {
+            Some(SeekDragIntent::Seek(fraction)) => self.dispatch_seek(fraction, cx),
+            None => cx.notify(),
+        }
     }
 
     /// Hides the player bar's current error line until a different error (or none)

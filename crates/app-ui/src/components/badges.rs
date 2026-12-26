@@ -60,6 +60,19 @@ pub fn ai_badge(theme: &Theme, key: impl std::fmt::Display) -> impl IntoElement 
         .tooltip(simple_tooltip("AI-generated (labelled by TIDAL)"))
 }
 
+/// D-30: a quiet, textual buffering indicator — not a pill like `explicit_badge`/
+/// `ai_badge`, since "Buffering…" changes width with the word itself and a pill would
+/// resize oddly; just muted caption text, shown beside the track title wherever the
+/// brief asks for it (the player bar, Now Playing) while `PlayerState::buffering` is
+/// true — a stall or a slow network used to look identical to nothing happening at all.
+pub fn buffering_label(theme: &Theme) -> impl IntoElement + use<> {
+    div()
+        .flex_shrink_0()
+        .text_color(theme.text_muted)
+        .type_caption()
+        .child("Buffering…")
+}
+
 /// A filled or outline heart icon; the click handling lives on `AppShell` in
 /// `components/favorites.rs`, this is just the visual.
 pub fn heart_icon(theme: &Theme, filled: bool) -> impl IntoElement + use<> {

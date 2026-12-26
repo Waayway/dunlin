@@ -9,6 +9,7 @@ use crate::components::track_list;
 use crate::components::track_row::{RowPosition, TrackRowClick, TrackRowOptions, number_chars};
 use crate::player_bar_state::PlayerBarAction;
 use crate::queue_action::{QueueAction, UserQueueAction};
+use crate::text::plural;
 use crate::theme::Theme;
 use crate::theme::type_scale::TypeScaleExt;
 
@@ -140,7 +141,7 @@ impl AppShell {
                                     .text_color(theme.text_muted)
                                     .type_caption()
                                     .numeric()
-                                    .child(format!("{count} tracks")),
+                                    .child(plural(count, "track")),
                             )
                             .children(radio),
                     ),
@@ -273,23 +274,27 @@ impl AppShell {
         track: &Track,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut trailing = Vec::new();
         // Removing only makes sense for a context entry: a user-queue track that is
         // actually playing is not an entry left in any list any more.
-        if state.current_user_track.is_none()
-            && let Some(index) = state.queue_index
-        {
-            trailing.push(
-                self.queue_row_button(
+        let remove = state
+            .current_user_track
+            .is_none()
+            .then_some(state.queue_index)
+            .flatten()
+            .map(|index| {
+                self.queue_button(
                     theme,
                     "queue-remove-current",
                     "✕",
                     QueueButtonAction::Context(QueueAction::Remove(index)),
                     cx,
                 )
-                .into_any_element(),
-            );
-        }
+                .into_any_element()
+            });
+        // D-12: always three fixed-width slots (empty where a button does not apply),
+        // so heart/quality/duration never shift depending on how many buttons a given
+        // row happens to have — see `trailing_slots`'s doc.
+        let trailing = trailing_slots(theme, [None, None, remove]);
         self.track_row_with(
             theme,
             track,
@@ -298,6 +303,7 @@ impl AppShell {
                 click: TrackRowClick::JumpInQueue(state.queue_index.unwrap_or(0)),
                 trailing,
                 highlight: true,
+                playing: true,
                 position: RowPosition::Index(1),
                 number_chars: number_chars(state.queue.len()),
                 remove_from_playlist: None,
@@ -316,41 +322,36 @@ impl AppShell {
     ) -> AnyElement {
         let track = &state.user_queue[index];
         let last = state.user_queue.len() - 1;
-        let mut trailing = Vec::new();
-        if index > 0 {
-            trailing.push(
-                self.queue_row_button(
-                    theme,
-                    &format!("user-queue-up-{index}"),
-                    "↑",
-                    QueueButtonAction::User(UserQueueAction::MoveUp(index)),
-                    cx,
-                )
-                .into_any_element(),
-            );
-        }
-        if index < last {
-            trailing.push(
-                self.queue_row_button(
-                    theme,
-                    &format!("user-queue-down-{index}"),
-                    "↓",
-                    QueueButtonAction::User(UserQueueAction::MoveDown(index)),
-                    cx,
-                )
-                .into_any_element(),
-            );
-        }
-        trailing.push(
-            self.queue_row_button(
+        let up = (index > 0).then(|| {
+            self.queue_button(
+                theme,
+                &format!("user-queue-up-{index}"),
+                "↑",
+                QueueButtonAction::User(UserQueueAction::MoveUp(index)),
+                cx,
+            )
+            .into_any_element()
+        });
+        let down = (index < last).then(|| {
+            self.queue_button(
+                theme,
+                &format!("user-queue-down-{index}"),
+                "↓",
+                QueueButtonAction::User(UserQueueAction::MoveDown(index)),
+                cx,
+            )
+            .into_any_element()
+        });
+        let remove = self
+            .queue_button(
                 theme,
                 &format!("user-queue-remove-{index}"),
                 "✕",
                 QueueButtonAction::User(UserQueueAction::Remove(index)),
                 cx,
             )
-            .into_any_element(),
-        );
+            .into_any_element();
+        let trailing = trailing_slots(theme, [up, down, Some(remove)]);
         self.track_row_with(
             theme,
             track,
@@ -359,6 +360,7 @@ impl AppShell {
                 click: TrackRowClick::JumpInUserQueue(index),
                 trailing,
                 highlight: false,
+                playing: false,
                 position: RowPosition::Index(index + 1),
                 number_chars: number_chars(state.user_queue.len()),
                 remove_from_playlist: None,
@@ -379,41 +381,36 @@ impl AppShell {
         let split = state.queue_index.map_or(0, |i| i + 1);
         let position = index - split;
         let last = state.queue.len() - 1 - split;
-        let mut trailing = Vec::new();
-        if position > 0 {
-            trailing.push(
-                self.queue_row_button(
-                    theme,
-                    &format!("queue-up-{index}"),
-                    "↑",
-                    QueueButtonAction::Context(QueueAction::MoveUp(index)),
-                    cx,
-                )
-                .into_any_element(),
-            );
-        }
-        if position < last {
-            trailing.push(
-                self.queue_row_button(
-                    theme,
-                    &format!("queue-down-{index}"),
-                    "↓",
-                    QueueButtonAction::Context(QueueAction::MoveDown(index)),
-                    cx,
-                )
-                .into_any_element(),
-            );
-        }
-        trailing.push(
-            self.queue_row_button(
+        let up = (position > 0).then(|| {
+            self.queue_button(
+                theme,
+                &format!("queue-up-{index}"),
+                "↑",
+                QueueButtonAction::Context(QueueAction::MoveUp(index)),
+                cx,
+            )
+            .into_any_element()
+        });
+        let down = (position < last).then(|| {
+            self.queue_button(
+                theme,
+                &format!("queue-down-{index}"),
+                "↓",
+                QueueButtonAction::Context(QueueAction::MoveDown(index)),
+                cx,
+            )
+            .into_any_element()
+        });
+        let remove = self
+            .queue_button(
                 theme,
                 &format!("queue-remove-{index}"),
                 "✕",
                 QueueButtonAction::Context(QueueAction::Remove(index)),
                 cx,
             )
-            .into_any_element(),
-        );
+            .into_any_element();
+        let trailing = trailing_slots(theme, [up, down, Some(remove)]);
         self.track_row_with(
             theme,
             track,
@@ -424,6 +421,7 @@ impl AppShell {
                 click: TrackRowClick::JumpInQueue(index),
                 trailing,
                 highlight: false,
+                playing: false,
                 position: RowPosition::Index(position + 1),
                 number_chars: number_chars(state.queue.len()),
                 remove_from_playlist: None,
@@ -463,28 +461,33 @@ impl AppShell {
             }))
             .child(label)
     }
+}
 
-    /// `queue_button` in a fixed `row_icon_button_width` slot, centred — every
-    /// move/remove control used as a track row's trailing element (never "Clear",
-    /// which stays its own auto-width section-header button), so a row with one
-    /// trailing button and a row with three never put the row's own menu button at a
-    /// different x than its neighbours.
-    fn queue_row_button(
-        &mut self,
-        theme: &Theme,
-        id: &str,
-        label: &'static str,
-        action: QueueButtonAction,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        div()
-            .w(theme.row_icon_button_width)
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(self.queue_button(theme, id, label, action, cx))
-    }
+/// D-12: always exactly `N` fixed-`row_icon_button_width` slots, empty wherever a row's
+/// own up/down/remove does not apply — before this every row's `trailing` was just
+/// however many buttons applied (0 to 3), which changed the *total* width `track_row`'s
+/// flexible title column was computed against, so a row's favorite/quality/duration
+/// columns (fixed width, placed right after that flexible title) landed at a different
+/// x depending on how many trailing buttons its neighbour above or below happened to
+/// have. Fixing the slot count, not just each slot's own width, is what keeps those
+/// columns aligned down the whole list.
+fn trailing_slots<const N: usize>(
+    theme: &Theme,
+    buttons: [Option<AnyElement>; N],
+) -> Vec<AnyElement> {
+    buttons
+        .into_iter()
+        .map(|button| {
+            div()
+                .w(theme.row_icon_button_width)
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .children(button)
+                .into_any_element()
+        })
+        .collect()
 }
 
 /// A section heading item: a muted label, filling `theme.list_heading_height`, with an

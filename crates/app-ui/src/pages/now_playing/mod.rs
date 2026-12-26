@@ -115,9 +115,9 @@ impl AppShell {
             // spelled out beside them (there is room here, and this is the view a
             // listener who has changed either of them is looking at).
             .children(self.speed_readout(theme))
-            .child(self.speed_button(theme, "now-playing-speed", false, cx))
+            .child(self.speed_button(theme, "now-playing-speed", cx))
             .children(self.sleep_readout(theme))
-            .child(self.sleep_button(theme, "now-playing-sleep", false, cx))
+            .child(self.sleep_button(theme, "now-playing-sleep", cx))
             .child(self.now_playing_header_button(
                 theme,
                 "now-playing-toggle-panel",

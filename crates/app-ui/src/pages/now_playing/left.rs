@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::app::AppShell;
-use crate::components::badges::{ai_badge, quality_badge};
+use crate::components::badges::{ai_badge, buffering_label, quality_badge};
 use crate::nav::NavAction;
 use crate::player_bar_state::PlayerBarViewModel;
 use crate::theme::Theme;
@@ -90,6 +90,7 @@ impl AppShell {
                 .gap(theme.gap)
                 .when(vm.ai, |row| row.child(ai_badge(theme, "now-playing")))
                 .child(quality_badge(theme, vm.quality_label.clone()))
+                .when(vm.buffering, |row| row.child(buffering_label(theme)))
                 .children(favorite)
         });
         let hint = (!vm.has_track).then(|| {

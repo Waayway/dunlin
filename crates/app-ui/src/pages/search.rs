@@ -99,6 +99,12 @@ impl AppShell {
                     } else {
                         &results.tracks[..]
                     };
+                    let current_track_id = self
+                        .services
+                        .player
+                        .state()
+                        .current_track()
+                        .map(|t| t.id.clone());
                     let mut track_rows = Vec::new();
                     for (index, track) in shown.iter().enumerate() {
                         track_rows.push(self.track_row(
@@ -108,6 +114,7 @@ impl AppShell {
                             index,
                             PlayContext::Search,
                             "Search results".to_string(),
+                            current_track_id.as_ref(),
                             cx,
                         ));
                     }

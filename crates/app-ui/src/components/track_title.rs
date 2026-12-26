@@ -28,6 +28,7 @@ pub(crate) fn track_title_line(
     title: SharedString,
     explicit: bool,
     ai: bool,
+    playing: bool,
     key: &str,
 ) -> impl IntoElement + use<> {
     div()
@@ -40,7 +41,7 @@ pub(crate) fn track_title_line(
             div()
                 .flex_initial()
                 .min_w(px(0.0))
-                .text_color(theme.text)
+                .text_color(if playing { theme.accent } else { theme.text })
                 .type_body_strong()
                 .truncate()
                 // Compiled out of release builds; this module's layout tests read the
@@ -94,6 +95,7 @@ mod tests {
                     "Short".into(),
                     true,
                     true,
+                    false,
                     "short",
                 )))
                 .child(
@@ -104,6 +106,7 @@ mod tests {
                             .into(),
                         true,
                         true,
+                        false,
                         "long",
                     )),
                 )

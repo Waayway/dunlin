@@ -1,9 +1,5 @@
-use std::cell::Cell;
-use std::rc::Rc;
-
 use gpui::{
-    Bounds, Context, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Styled,
-    canvas, div, prelude::*, relative,
+    Context, IntoElement, MouseButton, MouseDownEvent, Styled, canvas, div, prelude::*, relative,
 };
 
 use crate::app::AppShell;
@@ -51,80 +47,86 @@ impl AppShell {
             )
     }
 
+    /// D-13: the painted rail stays thin, but the click/drag target around it is the
+    /// full `rail_hit_height` (20px) — and, once a drag starts, `app.rs`'s own
+    /// window-wide mouse-move/up pair (not this element's) is what actually keeps
+    /// tracking it, since the pointer routinely ends up off this thin a rail mid-drag.
+    /// While dragging, the knob and fill follow `self.seek_drag`'s own live preview
+    /// instead of the player's real (unmoving) position; only the eventual mouse-up
+    /// commits a real seek, rather than one firing on every pixel of movement.
     fn seek_bar(
         &mut self,
         theme: &Theme,
         fraction: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let bounds_cell: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
-        let track_bounds = bounds_cell.clone();
-        let click_bounds = bounds_cell.clone();
-        let drag_bounds = bounds_cell;
+        let bounds_cell = self.seek_bar_bounds.clone();
+        let paint_bounds = bounds_cell.clone();
+        let click_bounds = bounds_cell;
 
-        let knob_fraction = fraction.clamp(0.0, 1.0);
+        let knob_fraction = self.seek_drag.unwrap_or(fraction).clamp(0.0, 1.0);
         div()
             .id("seek-bar")
-            .group("seek-bar")
             .relative()
             .flex_1()
-            .h(theme.rail_height_hover)
-            .justify_center()
+            .h(theme.rail_hit_height)
+            .flex()
+            .items_center()
             .cursor_pointer()
             .child(
                 div()
-                    .id("seek-bar-rail")
+                    .id("seek-bar-visual")
+                    .group("seek-bar")
                     .relative()
                     .w_full()
-                    .h(theme.rail_height)
-                    .rounded(theme.radius_small)
-                    .bg(theme.border)
-                    .hover(|rail| rail.h(theme.rail_height_hover))
-                    .child(
-                        canvas(
-                            move |bounds, _window, _cx| track_bounds.set(bounds),
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
+                    .h(theme.rail_height_hover)
+                    .justify_center()
                     .child(
                         div()
-                            .h_full()
+                            .id("seek-bar-rail")
+                            .relative()
+                            .w_full()
+                            .h(theme.rail_height)
                             .rounded(theme.radius_small)
+                            .bg(theme.border)
+                            .hover(|rail| rail.h(theme.rail_height_hover))
+                            .child(
+                                canvas(
+                                    move |bounds, _window, _cx| paint_bounds.set(bounds),
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
+                            )
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded(theme.radius_small)
+                                    .bg(theme.accent)
+                                    .w(relative(knob_fraction)),
+                            ),
+                    )
+                    .child(
+                        // The hover-only knob: a small circle at the fill's leading
+                        // edge, invisible until `seek-bar` as a whole is hovered
+                        // (`group`/`group_hover` rather than this element's own
+                        // `.hover()`, since the pointer is usually over the rail
+                        // beneath it, not this 8px dot).
+                        div()
+                            .absolute()
+                            .left(relative(knob_fraction))
+                            .ml(-theme.gap_small)
+                            .size(theme.gap)
+                            .rounded_full()
                             .bg(theme.accent)
-                            .w(relative(knob_fraction)),
+                            .opacity(0.0)
+                            .group_hover("seek-bar", |style| style.opacity(1.0)),
                     ),
-            )
-            .child(
-                // The hover-only knob: a small circle at the fill's leading edge,
-                // invisible until `seek-bar` as a whole is hovered (`group`/
-                // `group_hover` rather than this element's own `.hover()`, since the
-                // pointer is usually over the rail beneath it, not this 8px dot).
-                div()
-                    .absolute()
-                    .left(relative(knob_fraction))
-                    .ml(-theme.gap_small)
-                    .size(theme.gap)
-                    .rounded_full()
-                    .bg(theme.accent)
-                    .opacity(0.0)
-                    .group_hover("seek-bar", |style| style.opacity(1.0)),
             )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
-                    this.dispatch_seek(fraction_from_x(click_bounds.get(), event.position.x), cx);
-                }),
-            )
-            .on_mouse_move(
-                cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {
-                    if event.dragging() {
-                        this.dispatch_seek(
-                            fraction_from_x(drag_bounds.get(), event.position.x),
-                            cx,
-                        );
-                    }
+                    this.move_seek_drag(fraction_from_x(click_bounds.get(), event.position.x), cx);
                 }),
             )
     }

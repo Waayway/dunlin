@@ -61,6 +61,7 @@ pub(super) fn base() -> Theme {
         row_icon_button_width: px(28.0),
         rail_height: px(4.0),
         rail_height_hover: px(6.0),
+        rail_hit_height: px(20.0),
         volume_slider_width: px(80.0),
         volume_slider_width_narrow: px(40.0),
         volume_readout_width: px(58.0),

@@ -154,8 +154,9 @@ fn shuffle_label(mode: ShuffleMode) -> &'static str {
     }
 }
 
-/// Same story as `shuffle_label`: `RepeatMode::label` carries a `↻` glyph for the
-/// transport button, which a row headed "Repeat" does not need.
+/// Same story as `shuffle_label`: `RepeatMode::label` is worded for the transport
+/// button's own tooltip ("Repeat all"), which a row already headed "Repeat" does not
+/// need repeated.
 fn repeat_label(mode: RepeatMode) -> &'static str {
     match mode {
         RepeatMode::Off => "Off",

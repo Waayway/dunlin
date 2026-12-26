@@ -123,6 +123,9 @@ pub struct Theme {
     /// The seek/volume rail's resting thickness; `*_hover` on pointer-over.
     pub rail_height: Pixels,
     pub rail_height_hover: Pixels,
+    /// D-13: the invisible click/drag target around a rail, well past its painted
+    /// thickness — a target this thin otherwise needs pixel-perfect aim just to grab.
+    pub rail_hit_height: Pixels,
     pub volume_slider_width: Pixels,
     /// Narrowed at the bar's lowest responsive tier (see `player_bar`'s width checks).
     pub volume_slider_width_narrow: Pixels,

@@ -122,9 +122,9 @@ pub fn items(target: &MenuTarget, is_favorite: bool) -> Vec<MenuItem> {
     }
     items.push(item(
         if is_favorite {
-            "Remove favorite"
+            "Remove from My Collection"
         } else {
-            "Add favorite"
+            "Add to My Collection"
         },
         MenuAction::ToggleFavorite,
     ));
@@ -398,8 +398,8 @@ mod tests {
                 .map(|item| item.label)
                 .collect::<Vec<_>>()
         };
-        assert!(labels(false).contains(&"Add favorite".to_string()));
-        assert!(labels(true).contains(&"Remove favorite".to_string()));
+        assert!(labels(false).contains(&"Add to My Collection".to_string()));
+        assert!(labels(true).contains(&"Remove from My Collection".to_string()));
     }
 
     #[test]

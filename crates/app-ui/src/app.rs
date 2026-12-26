@@ -1,6 +1,8 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,9 +16,9 @@ use app_queue::SleepTimer;
 use app_settings::{SettingsHub, ThemeChoice};
 use gpui::component::scroll::ScrollableElement;
 use gpui::{
-    AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    NavigationDirection, Render, Rgba, ScrollHandle, Styled, Window, WindowAppearance, div,
-    prelude::*,
+    AnyElement, App, Bounds, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent,
+    MouseButton, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Render, Rgba,
+    ScrollHandle, Styled, Window, WindowAppearance, div, prelude::*,
 };
 
 use crate::components::context_menu::OpenMenu;
@@ -222,6 +224,15 @@ pub struct AppShell {
     pub(crate) eq_frequency_focus: FocusHandle,
     pub(crate) eq_gain_focus: FocusHandle,
     pub(crate) eq_q_focus: FocusHandle,
+    /// The seek bar's in-flight local preview fraction (D-13), `None` outside a drag —
+    /// see `seek_drag_state`'s doc for why a real seek waits for the release.
+    pub(crate) seek_drag: Option<f32>,
+    /// The seek rail's own screen bounds, written by `seek_row.rs`'s canvas child on
+    /// every layout and read back by this shell's window-wide mouse-move/up handlers
+    /// (below) to turn a drag that has long since left that thin rail into a fraction —
+    /// a plain `on_mouse_move` on the rail itself stops firing the moment the pointer
+    /// does (gpui only dispatches one to a hitbox the pointer is still over).
+    pub(crate) seek_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
 impl AppShell {
@@ -327,6 +338,8 @@ impl AppShell {
             eq_frequency_focus: cx.focus_handle(),
             eq_gain_focus: cx.focus_handle(),
             eq_q_focus: cx.focus_handle(),
+            seek_drag: None,
+            seek_bar_bounds: Rc::new(Cell::new(Bounds::default())),
         };
         if let Some(action) = initial_nav {
             shell.navigate(action, cx);
@@ -816,6 +829,26 @@ impl Render for AppShell {
                 MouseButton::Navigate(NavigationDirection::Forward),
                 cx.listener(|this, _event, _window, cx| {
                     this.navigate(NavAction::Forward, cx);
+                }),
+            )
+            // D-13: a seek drag is tracked window-wide, not just over the bar's own
+            // thin rail — see `seek_bar_bounds`'s doc on why this is the one place that
+            // can still see the drag once the pointer has left it.
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+                if this.seek_drag.is_some() && event.dragging() {
+                    let fraction = crate::components::slider::fraction_from_x(
+                        this.seek_bar_bounds.get(),
+                        event.position.x,
+                    );
+                    this.move_seek_drag(fraction, cx);
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                    if this.seek_drag.is_some() {
+                        this.release_seek_drag(cx);
+                    }
                 }),
             )
             .size_full()

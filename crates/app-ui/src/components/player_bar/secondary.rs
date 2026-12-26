@@ -46,14 +46,14 @@ impl AppShell {
             // would be permanent noise, while "1.5x" is worth the width at any tier
             // (it explains why everything sounds wrong).
             .children(self.speed_readout(theme))
-            .child(self.speed_button(theme, "player-bar-speed", true, cx))
+            .child(self.speed_button(theme, "player-bar-speed", cx))
             // The countdown in words only at the widest tier (where the quality pill
             // also fits); the moon button itself stays at every width, with the same
             // countdown in its tooltip.
             .when(widths.show_quality, |row| {
                 row.children(self.sleep_readout(theme))
             })
-            .child(self.sleep_button(theme, "player-bar-sleep", true, cx))
+            .child(self.sleep_button(theme, "player-bar-sleep", cx))
             .child(self.secondary_icon_button(
                 theme,
                 "lyrics-page",
@@ -111,11 +111,10 @@ impl AppShell {
             .items_center()
             .gap(theme.gap_small)
             .cursor_pointer()
-            .bg(if active {
-                theme.accent
-            } else {
-                theme.surface_active
-            })
+            // D-36: bare except while the queue page itself is open — it used to carry
+            // a permanent grey tile (`surface_active`) even at rest, the one secondary
+            // button besides lyrics/expand that did.
+            .when(active, |row| row.bg(theme.accent))
             .text_color(if active {
                 theme.accent_text
             } else {
@@ -139,9 +138,10 @@ impl AppShell {
     }
 
     /// Lyrics (and, via `queue_button`, a near-identical shape for the queue): filled
-    /// with `theme.accent` while that page is open, the ordinary button surface
-    /// otherwise — distinct from `transport.rs`'s shuffle/repeat, which only tint the
-    /// icon, because these two represent "this page is open", not "this mode is on".
+    /// with `theme.accent` while that page is open, bare otherwise (D-36: it used to
+    /// carry a permanent grey tile, `surface_active`, even at rest) — distinct from
+    /// `transport.rs`'s shuffle/repeat, which only tint the icon, because these two
+    /// represent "this page is open", not "this mode is on".
     fn secondary_icon_button(
         &mut self,
         theme: &Theme,
@@ -160,11 +160,7 @@ impl AppShell {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .bg(if active {
-                theme.accent
-            } else {
-                theme.surface_active
-            })
+            .when(active, |row| row.bg(theme.accent))
             .when(!active, |row| row.hover(|row| row.bg(theme.surface_hover)))
             .on_click(on_click)
             .child(icon(

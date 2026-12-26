@@ -75,7 +75,10 @@ impl AppShell {
                     .text_center()
                     .numeric()
                     .text_color(theme.text)
-                    .child(format!("{preamp_db:+.0} dB")),
+                    // One decimal (D-35: matches the eq graph's own gain fields,
+                    // `point_panel.rs`'s `{gain_db:+.1}`) — `auto_eq_preamp` can land on
+                    // a fractional value, which `{:+.0}` used to silently round away.
+                    .child(format!("{preamp_db:+.1} dB")),
             )
             .child(radio_row(
                 theme,
@@ -90,7 +93,7 @@ impl AppShell {
             control.child(button(
                 theme,
                 "eq-preamp-auto",
-                "Auto preamp",
+                "Auto pre-amp",
                 cx.listener(|shell, _event, _window, cx| {
                     shell.auto_eq_preamp(cx);
                 }),
@@ -111,7 +114,7 @@ impl AppShell {
             .items_start()
             .gap(theme.gap_small)
             .py(theme.gap_small)
-            .child(div().text_color(theme.text).child("Preamp"))
+            .child(div().text_color(theme.text).child("Pre-amp"))
             .child(div().text_color(hint_color).child(format!(
                 "{hint} Range {PREAMP_MIN_DB:.0} to {PREAMP_MAX_DB:+.0} dB."
             )))
