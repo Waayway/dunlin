@@ -4,7 +4,7 @@ use dunlin_core::Core;
 use dunlin_core::dto::{
     AlbumDetail, ArtistDetail, AudioCacheSettings, AudioCacheUsage, BufferAhead, EqEditTarget,
     EqPoint, EqualizerSettings, HistoryEntry, HomeFeed, LibraryPage, LoginStatus, Lyrics,
-    NetworkStats, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot, PlaylistDetail,
+    NetworkStats, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot, PlaylistDetail, Quality,
     RepeatMode, SearchResults, ShuffleMode, SleepTimer,
 };
 
@@ -468,6 +468,19 @@ impl DunlinCore {
         let core = self.core.clone();
         self.runtime
             .run(async move { core.set_buffer_ahead(ahead).await })
+            .await
+    }
+
+    /// F-2. `Max` out of the box.
+    pub fn quality(&self) -> Quality {
+        self.core.quality()
+    }
+
+    /// Applies from the next stream resolve on.
+    pub async fn set_quality(&self, quality: Quality) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.set_quality(quality).await })
             .await
     }
 

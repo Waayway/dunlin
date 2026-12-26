@@ -1,5 +1,5 @@
 use crate::Core;
-use crate::dto::{AudioCacheSettings, BufferAhead};
+use crate::dto::{AudioCacheSettings, BufferAhead, Quality};
 use crate::error::FacadeError;
 
 /// The settings that change what the backend returns. Deliberately a short list: the
@@ -55,6 +55,25 @@ impl Core {
             settings.autoplay = enabled;
         });
         self.services.player_settings.set_autoplay(enabled);
+        self.persist_settings()
+    }
+
+    /// F-2. `Max` out of the box, same as every platform.
+    pub fn quality(&self) -> Quality {
+        self.settings.current().quality.into()
+    }
+
+    /// Applies from the next stream resolve on — the track already playing keeps the
+    /// quality it was resolved at, same as the desktop's `set_quality_preference` on
+    /// `app_core::PlayerSettings`, which this just reaches.
+    pub async fn set_quality(&self, quality: Quality) -> Result<(), FacadeError> {
+        let preference: app_core::QualityPreference = quality.into();
+        self.settings.update(|settings| {
+            settings.quality = preference;
+        });
+        self.services
+            .player_settings
+            .set_quality_preference(preference);
         self.persist_settings()
     }
 
