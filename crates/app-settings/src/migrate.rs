@@ -121,8 +121,11 @@ pub const CURRENT_VERSION: u32 = 18;
 ///
 /// Returns `None` only when the document is not an object at all (`"null"`, `"[]"`, a
 /// bare number) or when a field holds a type no version of this file ever used — i.e.
-/// when the file is corrupt rather than merely old. A field this build does not know is
-/// kept and ignored, so downgrading does not lose it.
+/// when the file is corrupt rather than merely old. A field this build does not know —
+/// typically a newer build's, since the owner runs several branches — lands in
+/// [`Settings::extra`] rather than being discarded, and rides back out unchanged on the
+/// next save; only `version` itself is always stamped to [`CURRENT_VERSION`], since that
+/// is this build's honest claim about the shape it just wrote.
 pub fn migrate(document: Value) -> Option<Settings> {
     let mut object = match document {
         Value::Object(object) => object,
@@ -1007,6 +1010,32 @@ mod tests {
     fn a_v18_file_keeps_the_autoplay_choice_it_stored() {
         let settings = parse(r#"{"version": 18, "autoplay": false}"#).unwrap();
         assert!(!settings.autoplay);
+    }
+
+    /// F-4: a field a newer build wrote must survive running an older build. Before
+    /// `Settings::extra`, `migrate`'s own doc comment claimed this already — it did
+    /// not: `serde_json::from_value` silently dropped `future_field` and the next save
+    /// from this build would have written a file without it.
+    #[test]
+    fn an_unknown_fields_future_field_round_trips_through_a_save() {
+        let settings = parse(r#"{"version": 99, "future_field": 1}"#)
+            .expect("a newer file is not corrupt, just ahead");
+        assert_eq!(settings.version, CURRENT_VERSION);
+        assert_eq!(settings.extra.get("future_field"), Some(&Value::from(1)));
+
+        // The next save (e.g. the user changes the volume on the older build) must not
+        // drop it — this is the downgrade-then-save scenario F-4 is about.
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(
+            saved.contains("\"future_field\":1"),
+            "a save from the older build must keep the newer field: {saved}"
+        );
+        let reloaded = migrate(serde_json::from_str(&saved).unwrap()).unwrap();
+        assert_eq!(
+            reloaded.extra.get("future_field"),
+            Some(&Value::from(1)),
+            "and a later load by the newer build must still see it"
+        );
     }
 
     #[test]
