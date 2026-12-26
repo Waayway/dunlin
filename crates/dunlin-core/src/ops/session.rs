@@ -50,6 +50,10 @@ impl Core {
             .player
             .load_queue(Vec::new(), 0, PlayContext::default(), String::new())
             .await;
+        // `load_queue` itself now keeps the user queue across a new context (owner
+        // decision, phase 34); sign-out is one of the two things that still empty it
+        // outright.
+        let _ = self.services.player.clear_user_queue().await;
         Ok(())
     }
 
