@@ -31,6 +31,8 @@ fun HomeScreen(
     onPlaylistClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onRetry: () -> Unit,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -42,6 +44,8 @@ fun HomeScreen(
         emptyTitle = "Nothing to show yet",
         loadingShape = LoadingShape.Cards,
         contentPadding = contentPadding,
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
         emptyBody = "Dunlin builds Home from what you play. With AI tracks off, shelves made only of " +
             "AI-tagged releases are left out.",
     ) { feed ->

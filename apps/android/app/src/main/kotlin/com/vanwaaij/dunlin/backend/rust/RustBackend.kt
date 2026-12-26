@@ -195,6 +195,11 @@ class RustBackend(
     override suspend fun removeFromQueue(entryId: String): BackendResult<Unit> =
         onCore { it.removeFromQueue(entryId) }
 
+    override suspend fun jumpTo(entryId: String): BackendResult<Unit> =
+        onCore { it.jumpTo(entryId) }
+
+    override suspend fun clearUserQueue(): BackendResult<Unit> = onCore { it.clearUserQueue() }
+
     override suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit> =
         onCore { it.setShuffle(EnumMapping.shuffle(mode)) }
 

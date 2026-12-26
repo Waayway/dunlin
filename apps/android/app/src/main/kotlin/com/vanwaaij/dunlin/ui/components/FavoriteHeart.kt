@@ -102,9 +102,9 @@ fun FavoriteHeart(track: Track, modifier: Modifier = Modifier) {
         Icon(
             imageVector = if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             contentDescription = when (state) {
-                HeartState.Liked -> "Remove from favorites"
-                HeartState.NotLiked -> "Add to favorites"
-                HeartState.Unknown -> "Add to favorites, favourites not loaded yet"
+                HeartState.Liked -> "Remove from favourites"
+                HeartState.NotLiked -> "Add to favourites"
+                HeartState.Unknown -> "Add to favourites, favourites not loaded yet"
             },
             tint = when (state) {
                 HeartState.Liked -> scheme.primary

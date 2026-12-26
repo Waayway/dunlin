@@ -89,6 +89,16 @@ interface Backend {
 
     suspend fun removeFromQueue(entryId: String): BackendResult<Unit>
 
+    /**
+     * Starts playing the queue entry the snapshot named `entryId`, keeping the rest of
+     * both queues intact — unlike [play] with [PlaySource.SingleTrack], which loads a
+     * fresh one-track queue and drops everything else.
+     */
+    suspend fun jumpTo(entryId: String): BackendResult<Unit>
+
+    /** The "Clear" on the "Next in queue" header: empties the user queue only. */
+    suspend fun clearUserQueue(): BackendResult<Unit>
+
     suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit>
 
     suspend fun setRepeat(mode: RepeatMode): BackendResult<Unit>

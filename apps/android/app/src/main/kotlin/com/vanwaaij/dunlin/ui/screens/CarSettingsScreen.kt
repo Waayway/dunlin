@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -16,7 +17,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.domain.Playlist
 import com.vanwaaij.dunlin.resume.ResumeChoice
@@ -47,6 +51,8 @@ fun CarSettingsScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
+    var confirmingClear by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -84,7 +90,7 @@ fun CarSettingsScreen(
         Text(summary, style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall)) {
             OutlinedButton(onClick = onTestResume) { Text("Test resume now") }
-            TextButton(onClick = onClearStored) { Text("Clear listening state") }
+            TextButton(onClick = { confirmingClear = true }) { Text("Clear listening state") }
         }
 
         HorizontalDivider()
@@ -142,6 +148,23 @@ fun CarSettingsScreen(
         HorizontalDivider()
 
         ResumeLogSection(entries = state.log)
+    }
+
+    if (confirmingClear) {
+        AlertDialog(
+            onDismissRequest = { confirmingClear = false },
+            title = { Text("Clear the listening state?") },
+            text = { Text("The car will have nothing to resume until you play something again.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingClear = false
+                    onClearStored()
+                }) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingClear = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

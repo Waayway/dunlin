@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -17,6 +18,7 @@ import com.vanwaaij.dunlin.domain.AiFilter
 import com.vanwaaij.dunlin.domain.SearchResults
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.domain.trackListKey
 import com.vanwaaij.dunlin.ui.components.AlbumCard
 import com.vanwaaij.dunlin.ui.components.ArtistRow
 import com.vanwaaij.dunlin.ui.components.PlaylistRow
@@ -92,7 +94,11 @@ fun SearchScreen(
                             )
                         }
                     }
-                    items(items = results.tracks, key = { "t-${it.id.value}" }, contentType = { "track" }) { track ->
+                    itemsIndexed(
+                        items = results.tracks,
+                        key = ::trackListKey,
+                        contentType = { _, _ -> "track" },
+                    ) { _, track ->
                         val blocked = AiFilter.isBlocked(track, allowAi)
                         TrackRow(
                             track = track,

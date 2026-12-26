@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.ui.routes
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,23 +33,32 @@ fun HistoryRoute(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
     var sortOpen by remember { mutableStateOf(false) }
 
+    // Reloads every time History becomes the visible page, not just the first time the
+    // ViewModel is created -- the nav graph keeps it alive across tab switches (D-8), so
+    // without this a track played just now would never show up here until a restart.
+    LaunchedEffect(Unit) { viewModel.load(silently = true) }
+
     // Remembered: the sort walks the whole list, and this ran on every recomposition of
     // the route -- which, while the route still collected the player state, meant twice a second.
-    val tracks = remember(state, sort) {
-        (state as? BackendResult.Ok)?.value?.let { viewModel.sortedTracks(it) }.orEmpty()
+    val entries = remember(state, sort) {
+        (state as? BackendResult.Ok)?.value?.let { viewModel.sortedEntries(it) }.orEmpty()
     }
-    val ids = remember(tracks) { tracks.map { it.id } }
+    val ids = remember(entries) { entries.map { it.track.id } }
 
     HistoryScreen(
         state = state,
-        tracks = tracks,
+        entries = entries,
         sort = sort,
         allowAi = settings.allowAiTracks,
         currentTrackId = currentTrackId,
+        playedAgo = viewModel::playedAgo,
+        isRefreshing = refreshing,
+        onRefresh = { viewModel.load(silently = true) },
         contentPadding = contentPadding,
         events = TrackListEvents(
             onPlayAll = { player.play(PlaySource.Tracks(ids, "History")) },
@@ -59,14 +69,14 @@ fun HistoryRoute(
             onPlayTrack = { player.play(PlaySource.Tracks(ids, "History", startAt = it.id)) },
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
             onOpenSort = { sortOpen = true },
-            onRetry = viewModel::load,
+            onRetry = { viewModel.load() },
         ),
     )
 
     if (sortOpen) {
         SortSheet(
             current = sort,
-            keys = TrackSorting.keysFor(hasManualOrder = false),
+            keys = TrackSorting.keysFor(hasManualOrder = false, hasPlayHistory = true),
             onSelect = {
                 viewModel.setSort(it)
                 sortOpen = false

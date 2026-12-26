@@ -2,6 +2,7 @@ package com.vanwaaij.dunlin.ui.routes
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,9 +36,16 @@ fun CollectionRoute(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val tab by viewModel.tab.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
     var sortOpen by remember { mutableStateOf(false) }
+
+    // Reloads every time Collection becomes the visible page, not just the first time the
+    // ViewModel is created -- the nav graph keeps it alive across tab switches (D-8), so
+    // without this a like or a new album added elsewhere would never show up here.
+    LaunchedEffect(Unit) { viewModel.load(silently = true) }
 
     // Remembered: see AlbumRoute -- sorting and the id list both ran on every recomposition.
     val favorites = remember(state, sort) {
@@ -51,6 +59,10 @@ fun CollectionRoute(
         sort = sort,
         allowAi = settings.allowAiTracks,
         currentTrackId = currentTrackId,
+        tab = tab,
+        onTabChange = viewModel::setTab,
+        isRefreshing = refreshing,
+        onRefresh = { viewModel.load(silently = true) },
         contentPadding = contentPadding,
         onAlbumClick = { navController.navigate(Routes.album(it)) },
         onArtistClick = { navController.navigate(Routes.artist(it)) },
@@ -64,7 +76,7 @@ fun CollectionRoute(
             onPlayTrack = { player.play(PlaySource.Tracks(favoriteIds, "Favorites", startAt = it.id)) },
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
             onOpenSort = { sortOpen = true },
-            onRetry = viewModel::load,
+            onRetry = { viewModel.load() },
         ),
     )
 

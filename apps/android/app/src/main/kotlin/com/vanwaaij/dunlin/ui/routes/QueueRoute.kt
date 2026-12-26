@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 import com.vanwaaij.dunlin.ui.screens.QueueScreen
 
@@ -15,7 +14,8 @@ fun QueueRoute(player: PlayerViewModel, contentPadding: PaddingValues) {
     QueueScreen(
         queue = queue,
         contentPadding = contentPadding,
-        onPlayNow = { player.play(PlaySource.SingleTrack(it.track.id)) },
+        onPlayNow = { player.jumpTo(it.entryId) },
         onRemove = { player.removeFromQueue(it.entryId) },
+        onClearUserQueue = player::clearUserQueue,
     )
 }

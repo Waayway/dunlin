@@ -103,6 +103,12 @@ class PlayerViewModel(
     fun removeFromQueue(entryId: String) =
         run(UserAction.RemoveFromQueue) { backend.removeFromQueue(entryId) }
 
+    /** Tapping a queue row: starts playing that entry, keeping the rest of both queues. */
+    fun jumpTo(entryId: String) = run(UserAction.JumpInQueue) { backend.jumpTo(entryId) }
+
+    /** The "Clear" on "Next in queue": empties the user queue, leaving the rest playing. */
+    fun clearUserQueue() = run(UserAction.ClearUserQueue) { backend.clearUserQueue() }
+
     fun setSleepTimer(timer: SleepTimer) =
         run(UserAction.SetSleepTimer) { backend.setSleepTimer(timer) }
 

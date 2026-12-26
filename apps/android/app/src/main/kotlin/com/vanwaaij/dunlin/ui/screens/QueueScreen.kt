@@ -3,7 +3,9 @@ package com.vanwaaij.dunlin.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -13,6 +15,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +38,7 @@ fun QueueScreen(
     queue: QueueState,
     onPlayNow: (QueueItem) -> Unit,
     onRemove: (QueueItem) -> Unit,
+    onClearUserQueue: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -69,7 +73,7 @@ fun QueueScreen(
             }
         }
         if (queue.userQueue.isNotEmpty()) {
-            header("Next in queue")
+            header("Next in queue", onClear = onClearUserQueue)
             queueItems(queue.userQueue, onPlayNow, onRemove)
         }
         if (queue.contextQueue.isNotEmpty()) {
@@ -81,13 +85,22 @@ fun QueueScreen(
     }
 }
 
-private fun LazyListScope.header(title: String) {
+/** [onClear], when given, puts a "Clear" button at the end of the row (the user queue's
+ * own header, as the desktop's "Next in queue" does). */
+private fun LazyListScope.header(title: String, onClear: (() -> Unit)? = null) {
     item(key = "header-$title") {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge)
+            if (onClear != null) {
+                TextButton(onClick = onClear) { Text("Clear") }
+            }
+        }
     }
 }
 

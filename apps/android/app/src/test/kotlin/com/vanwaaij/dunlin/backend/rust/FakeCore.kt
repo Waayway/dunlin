@@ -113,6 +113,10 @@ internal open class FakeCore(
 
     override suspend fun removeFromQueue(entryId: String) = answer("removeFromQueue:$entryId", Unit)
 
+    override suspend fun jumpTo(entryId: String) = answer("jumpTo:$entryId", Unit)
+
+    override suspend fun clearUserQueue() = answer("clearUserQueue", Unit)
+
     override suspend fun setShuffle(mode: ShuffleMode) = answer("setShuffle:$mode", Unit)
 
     override suspend fun setRepeat(mode: RepeatMode) = answer("setRepeat:$mode", Unit)

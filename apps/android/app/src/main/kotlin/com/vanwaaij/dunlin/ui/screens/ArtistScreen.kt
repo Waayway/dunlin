@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import com.vanwaaij.dunlin.domain.AiFilter
 import com.vanwaaij.dunlin.domain.ArtistDetail
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.domain.trackListKey
 import com.vanwaaij.dunlin.ui.components.AlbumCard
 import com.vanwaaij.dunlin.ui.components.DetailHeader
 import com.vanwaaij.dunlin.ui.components.ResultContent
@@ -51,7 +53,11 @@ fun ArtistScreen(
             }
             if (detail.topTracks.isNotEmpty()) {
                 item(key = "top-tracks-title") { SectionTitle("Top tracks") }
-                items(items = detail.topTracks, key = { it.id.value }, contentType = { "track" }) { track: Track ->
+                itemsIndexed(
+                    items = detail.topTracks,
+                    key = ::trackListKey,
+                    contentType = { _, _ -> "track" },
+                ) { _, track: Track ->
                     val blocked = AiFilter.isBlocked(track, allowAi)
                     TrackRow(
                         track = track,

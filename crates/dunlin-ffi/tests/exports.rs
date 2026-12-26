@@ -127,6 +127,9 @@ async fn every_exported_transport_call_answers() {
     core.next().await.expect("next");
     core.previous().await.expect("previous");
 
+    let entry = core.player_state().context_queue[0].entry_id.clone();
+    core.jump_to(entry).await.expect("jump_to");
+
     core.enqueue(vec![album.tracks[4].id.clone()])
         .await
         .expect("enqueue");
@@ -134,6 +137,11 @@ async fn every_exported_transport_call_answers() {
     core.remove_from_queue(entry)
         .await
         .expect("remove_from_queue");
+
+    core.enqueue(vec![album.tracks[3].id.clone()])
+        .await
+        .expect("enqueue");
+    core.clear_user_queue().await.expect("clear_user_queue");
 
     for mode in [
         ShuffleMode::Tracks,

@@ -107,7 +107,7 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(onClick = onOpenCarSettings) { Text("Open") }
+        OutlinedButton(onClick = onOpenCarSettings) { Text("Open car settings") }
 
         HorizontalDivider()
 
@@ -119,11 +119,17 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(onClick = onOpenEqualizer) { Text("Open") }
+        OutlinedButton(onClick = onOpenEqualizer) { Text("Open equalizer") }
 
         HorizontalDivider()
 
         Text("Streaming quality", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Higher quality sounds better but uses more data: over mobile data, a " +
+                "lower tier avoids burning through your plan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         ChipRow(
             options = Quality.entries,
             selected = settings.quality,

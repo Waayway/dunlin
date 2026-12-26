@@ -21,7 +21,6 @@ class MediaIdsTest {
         MediaNode.Playlists,
         MediaNode.Albums,
         MediaNode.Favorites,
-        MediaNode.Search,
         MediaNode.Album("al1"),
         MediaNode.Playlist("pl1"),
         MediaNode.Track("t1", null),
@@ -77,6 +76,6 @@ class MediaIdsTest {
     fun `a bare track plays only itself, and a folder plays nothing`() {
         assertEquals(PlaySource.SingleTrack(TrackId("t5")), BrowseSources.of(MediaNode.Track("t5", null)))
         assertNull(BrowseSources.of(MediaNode.Root))
-        assertNull(BrowseSources.of(MediaNode.Search))
+        assertNull(BrowseSources.of(MediaNode.Favorites))
     }
 }

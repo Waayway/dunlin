@@ -74,6 +74,8 @@ private fun HomeDarkPreview() {
             onPlaylistClick = {},
             onArtistClick = {},
             onRetry = {},
+            isRefreshing = false,
+            onRefresh = {},
         )
     }
 }
@@ -90,6 +92,8 @@ private fun HomeLightPreview() {
             onPlaylistClick = {},
             onArtistClick = {},
             onRetry = {},
+            isRefreshing = false,
+            onRefresh = {},
         )
     }
 }
@@ -128,6 +132,7 @@ private fun QueuePreview() {
             queue = previewQueue,
             onPlayNow = {},
             onRemove = {},
+            onClearUserQueue = {},
         )
     }
 }
@@ -139,11 +144,14 @@ private fun HistoryPreview() {
         val entries = catalogue.history()
         HistoryScreen(
             state = BackendResult.Ok(entries),
-            tracks = entries.map { it.track },
+            entries = entries,
             sort = SortOrder(),
             allowAi = false,
             currentTrackId = null,
+            playedAgo = { "2 hours ago" },
             events = noEvents,
+            isRefreshing = false,
+            onRefresh = {},
         )
     }
 }
@@ -178,6 +186,8 @@ private fun StatesPreview() {
             onPlaylistClick = {},
             onArtistClick = {},
             onRetry = {},
+            isRefreshing = false,
+            onRefresh = {},
         )
     }
 }

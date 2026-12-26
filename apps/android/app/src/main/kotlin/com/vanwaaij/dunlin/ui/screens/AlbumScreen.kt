@@ -10,6 +10,7 @@ import com.vanwaaij.dunlin.domain.DurationFormat
 import com.vanwaaij.dunlin.domain.SortOrder
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.domain.trackCountLabel
 import com.vanwaaij.dunlin.ui.components.DetailHeader
 import com.vanwaaij.dunlin.ui.components.ResultContent
 import com.vanwaaij.dunlin.ui.components.TrackList
@@ -47,7 +48,7 @@ fun AlbumScreen(
         // recomposition of the screen, header included.
         val subtitle = remember(detail, sort) {
             "${detail.album.artistName} · ${detail.album.year} · " +
-                "${detail.album.trackCount} tracks · " +
+                "${trackCountLabel(detail.album.trackCount)} · " +
                 DurationFormat.coarse(detail.tracks.sumOf { it.durationMs }) +
                 " · sorted by ${sort.key.label}"
         }

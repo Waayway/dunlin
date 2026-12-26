@@ -21,9 +21,11 @@ import com.vanwaaij.dunlin.resume.ResumeStore
  * root ── Recent      -> the one item from the resume store, playable
  *      ├─ Playlists   -> playlist/<id>   browsable + playable
  *      ├─ Albums      -> album/<id>      browsable + playable
- *      ├─ Favourites  -> favourite tracks, playable
- *      └─ Search      -> an empty folder; the car's voice/search box drives onSearch
+ *      └─ Favourites  -> favourite tracks, playable
  * ```
+ *
+ * No "Search" folder (D-26): the car's own voice/search box drives [search] directly,
+ * and a folder that is always empty just opened to nothing.
  */
 class BrowseTree(
     private val backend: Backend,
@@ -37,7 +39,6 @@ class BrowseTree(
             MediaItems.folder(MediaNode.Playlists, "Playlists"),
             MediaItems.folder(MediaNode.Albums, "Albums"),
             MediaItems.folder(MediaNode.Favorites, "Favourites"),
-            MediaItems.folder(MediaNode.Search, "Search"),
         )
 
         // The resumption root: exactly one playable item, the most recently played one.
@@ -50,8 +51,6 @@ class BrowseTree(
         MediaNode.Favorites -> library()?.favoriteTracks?.map { track ->
             MediaItems.track(track, MediaIds.encode(MediaNode.Track(track.id.value, MediaNode.Favorites)))
         }.orEmpty()
-
-        MediaNode.Search -> emptyList()
 
         is MediaNode.Album -> backend.album(AlbumId(node.id)).valueOrNull()?.tracks?.map { track ->
             MediaItems.track(track, MediaIds.encode(MediaNode.Track(track.id.value, node)))
@@ -90,7 +89,6 @@ class BrowseTree(
         MediaNode.Playlists -> MediaItems.folder(MediaNode.Playlists, "Playlists")
         MediaNode.Albums -> MediaItems.folder(MediaNode.Albums, "Albums")
         MediaNode.Favorites -> MediaItems.folder(MediaNode.Favorites, "Favourites")
-        MediaNode.Search -> MediaItems.folder(MediaNode.Search, "Search")
     }
 
     /** Voice "play X" and the car's search box both land here. */

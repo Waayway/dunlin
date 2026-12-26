@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.vanwaaij.dunlin.ui.components
 
 import androidx.compose.animation.core.Animatable
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -42,6 +45,10 @@ enum class LoadingShape { Rows, Cards, Lines }
  *
  * The error text is whatever the backend put in [BackendResult.Failed]: the backend owns
  * the wording, the UI only adds a retry button.
+ *
+ * [onRefresh], when given, wraps everything in a [PullToRefreshBox] (D-8): the page a
+ * phone's own pull gesture refreshes, on top of whatever already reloads it silently on
+ * re-entry. Left `null` (the default) a screen draws exactly as before.
  */
 @Composable
 fun <T> ResultContent(
@@ -53,6 +60,29 @@ fun <T> ResultContent(
     emptyBody: String? = null,
     loadingShape: LoadingShape = LoadingShape.Rows,
     contentPadding: PaddingValues = PaddingValues(),
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
+    content: @Composable (T) -> Unit,
+) {
+    if (onRefresh == null) {
+        ResultBody(result, onRetry, modifier, isEmpty, emptyTitle, emptyBody, loadingShape, contentPadding, content)
+        return
+    }
+    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = modifier) {
+        ResultBody(result, onRetry, Modifier, isEmpty, emptyTitle, emptyBody, loadingShape, contentPadding, content)
+    }
+}
+
+@Composable
+private fun <T> ResultBody(
+    result: BackendResult<T>,
+    onRetry: () -> Unit,
+    modifier: Modifier,
+    isEmpty: (T) -> Boolean,
+    emptyTitle: String,
+    emptyBody: String?,
+    loadingShape: LoadingShape,
+    contentPadding: PaddingValues,
     content: @Composable (T) -> Unit,
 ) {
     when (result) {
