@@ -100,11 +100,42 @@ class TrackSortingTest {
     }
 
     @Test
-    fun `a list with no manual order does not offer playlist order`() {
-        assertEquals(SortKey.entries.size, TrackSorting.keysFor(hasManualOrder = true).size)
+    fun `a list with no manual order does not offer playlist order, and only history offers recently played`() {
+        val manualOnly = TrackSorting.keysFor(hasManualOrder = true)
+        assertEquals(SortKey.entries.size - 1, manualOnly.size)
+        assertEquals(false, manualOnly.contains(SortKey.RecentlyPlayed))
+
         val withoutManual = TrackSorting.keysFor(hasManualOrder = false)
-        assertEquals(SortKey.entries.size - 1, withoutManual.size)
+        assertEquals(SortKey.entries.size - 2, withoutManual.size)
         assertEquals(false, withoutManual.contains(SortKey.PlaylistOrder))
+        assertEquals(false, withoutManual.contains(SortKey.RecentlyPlayed))
+
+        val history = TrackSorting.keysFor(hasManualOrder = false, hasPlayHistory = true)
+        assertEquals(SortKey.entries.size - 1, history.size)
+        assertEquals(true, history.contains(SortKey.RecentlyPlayed))
+        assertEquals(false, history.contains(SortKey.PlaylistOrder))
+    }
+
+    @Test
+    fun `recently played is a pass-through, like playlist order`() {
+        assertEquals(listOf("1", "2", "3"), ids(SortOrder(SortKey.RecentlyPlayed)))
+        assertEquals(
+            listOf("3", "2", "1"),
+            ids(SortOrder(SortKey.RecentlyPlayed, SortDirection.Descending)),
+        )
+    }
+
+    @Test
+    fun `sortBy keeps a track's own element together, so a repeated track keeps both rows`() {
+        data class Play(val label: String, val track: Track)
+
+        val plays = listOf(
+            Play("first play", tracks[0]),
+            Play("second play", tracks[0]),
+            Play("other", tracks[1]),
+        )
+        val sorted = TrackSorting.sortBy(plays, SortOrder(SortKey.Title)) { it.track }
+        assertEquals(listOf("other", "first play", "second play"), sorted.map { it.label })
     }
 
     @Test

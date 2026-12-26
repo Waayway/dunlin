@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.domain.AiFilter
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.domain.trackListKey
 import com.vanwaaij.dunlin.ui.motion.Motion
 import com.vanwaaij.dunlin.ui.motion.staggeredEntrance
 import kotlinx.coroutines.delay
@@ -59,7 +60,7 @@ fun TrackList(
         }
         itemsIndexed(
             items = tracks,
-            key = { _, track -> track.id.value },
+            key = ::trackListKey,
             contentType = { _, _ -> "track" },
         ) { index, track ->
             val blocked = AiFilter.isBlocked(track, allowAi)

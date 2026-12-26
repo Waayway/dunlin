@@ -6,15 +6,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.AiFilter
@@ -22,6 +19,7 @@ import com.vanwaaij.dunlin.domain.Library
 import com.vanwaaij.dunlin.domain.SortOrder
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.domain.trackListKey
 import com.vanwaaij.dunlin.ui.components.AlbumCard
 import com.vanwaaij.dunlin.ui.components.ArtistRow
 import com.vanwaaij.dunlin.ui.components.PlaylistRow
@@ -45,14 +43,17 @@ fun CollectionScreen(
     sort: SortOrder,
     allowAi: Boolean,
     currentTrackId: TrackId?,
+    tab: CollectionTab,
+    onTabChange: (CollectionTab) -> Unit,
     events: TrackListEvents,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
-    var tab by remember { mutableStateOf(CollectionTab.Tracks) }
     ResultContent(
         result = state,
         onRetry = events.onRetry,
@@ -63,6 +64,8 @@ fun CollectionScreen(
         },
         emptyTitle = "Your collection is empty",
         emptyBody = "Favourite a track or follow an artist and it shows up here.",
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
     ) { library ->
         LazyColumn(contentPadding = contentPadding) {
             item(key = "tabs") {
@@ -73,7 +76,7 @@ fun CollectionScreen(
                     items(items = CollectionTab.entries, key = { it.name }, contentType = { "tab" }) { entry ->
                         FilterChip(
                             selected = entry == tab,
-                            onClick = { tab = entry },
+                            onClick = { onTabChange(entry) },
                             label = { Text(entry.label) },
                         )
                     }
@@ -89,7 +92,11 @@ fun CollectionScreen(
                             Text("Sorted by ${sort.key.label}")
                         }
                     }
-                    items(items = favorites, key = { it.id.value }, contentType = { "track" }) { track ->
+                    itemsIndexed(
+                        items = favorites,
+                        key = ::trackListKey,
+                        contentType = { _, _ -> "track" },
+                    ) { _, track ->
                         val blocked = AiFilter.isBlocked(track, allowAi)
                         TrackRow(
                             track = track,
