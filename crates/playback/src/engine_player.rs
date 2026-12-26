@@ -90,6 +90,12 @@ pub struct EnginePlayer {
     /// the one place that ever reads it (a queue-end trigger). Defaults to on, same as
     /// a fresh install; `PlayerSettings::set_autoplay` is what a saved `false` applies.
     autoplay_enabled: Arc<AutoplayCell>,
+    /// The live block/clean/AI-allow rule (D4), read fresh on every `load_queue`,
+    /// `restore_queue` and user-queue edit (`queue_ops::Ops`) so an AI track can never
+    /// become current on either platform — see [`app_core::CatalogFilter::playable`].
+    /// Autoplay/radio candidates are filtered separately, through `deps.filter`
+    /// (`events.rs`), since that path never goes through this struct's own methods.
+    filter: Arc<FilterState>,
     shutdown: Arc<AtomicBool>,
     events_thread: Option<JoinHandle<()>>,
 }
@@ -219,6 +225,7 @@ impl EnginePlayer {
             audio_cache,
             audio_cache_enabled,
             autoplay_enabled,
+            filter,
             shutdown,
             events_thread: Some(events_thread),
         }
@@ -252,6 +259,7 @@ impl EnginePlayer {
             reporter: self.reporter.as_ref(),
             preference: self.preference.get(),
             deps: self.source_deps(),
+            filter: self.filter.current(),
         }
     }
 
@@ -266,6 +274,25 @@ impl EnginePlayer {
             audio_cache_enabled: &self.audio_cache_enabled,
         }
     }
+
+    /// `tracks` with the current filter's AI/block rule applied (D4), and `start_index`
+    /// carried across that filtering by the track's id rather than its position — so a
+    /// track kept at a different position still becomes current, and a track dropped
+    /// by the filter (the one the caller actually pointed at) falls back to the first
+    /// surviving track instead of landing on whatever now sits at the old position.
+    /// Shared by `load_queue` and `restore_queue`, the two entry points where a context
+    /// queue's tracks come from outside the player; `next`/`previous`/shuffle never see
+    /// an unfiltered track because they only ever walk what one of these two already
+    /// loaded.
+    fn playable_from(&self, tracks: Vec<Track>, start_index: usize) -> (Vec<Track>, usize) {
+        let filter = self.filter.current();
+        let pressed_id = tracks.get(start_index).map(|track| track.id.clone());
+        let tracks = filter.playable(tracks);
+        let start_index = pressed_id
+            .and_then(|id| tracks.iter().position(|track| track.id == id))
+            .unwrap_or(0);
+        (tracks, start_index)
+    }
 }
 
 impl Player for EnginePlayer {
@@ -278,13 +305,15 @@ impl Player for EnginePlayer {
     ) -> BoxFuture<'_, Result<(), CoreError>> {
         Box::pin(async move {
             let seed = queue_ops::seed();
+            let (tracks, start_index) = self.playable_from(tracks, start_index);
             let track = self.hub.mutate(|inner| {
                 let position = inner.state.position;
                 crate::events::finish_current_listen(inner, position, self.reporter.as_ref());
-                // `load` keeps the shuffle setting and repeat mode: starting a new
-                // album with shuffle on shuffles that album rather than silently
-                // turning shuffle off. It also clears the user queue: a manual "play
-                // next" list belongs to the context it was built against.
+                // `load` keeps the shuffle setting, the repeat mode and the user
+                // queue: starting a new album with shuffle on shuffles that album
+                // rather than silently turning shuffle off, and a "Play next"/"Add to
+                // queue" list survives starting something else (owner decision, phase
+                // 34) rather than being tied to the context it was built against.
                 inner.queue.load(tracks, start_index, seed);
                 inner.context = context;
                 inner.context_title = (!context_title.is_empty()).then_some(context_title);
@@ -364,6 +393,11 @@ impl Player for EnginePlayer {
             if tracks.is_empty() {
                 return Ok(());
             }
+            let (tracks, start_index) = self.playable_from(tracks, start_index);
+            if tracks.is_empty() {
+                return Ok(());
+            }
+            let user_queue = self.filter.current().playable(user_queue);
             self.hub.mutate(|inner| {
                 inner
                     .queue
@@ -669,6 +703,11 @@ impl PlayerSettings for EnginePlayer {
         self.audio_cache
             .clear()
             .map_err(|err| CoreError::Other(err.to_string()))
+    }
+
+    fn clear_spool(&self) -> Result<(), CoreError> {
+        audio_engine::source::wipe_spool_dir(&self.spool_dir);
+        Ok(())
     }
 
     fn set_autoplay(&self, enabled: bool) {
@@ -978,6 +1017,18 @@ mod tests {
         sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
         resolver: FixtureResolver,
     ) -> EnginePlayer {
+        player_with_filter(sink_factory, resolver, Arc::new(FilterState::default()))
+    }
+
+    /// As `player_with`, but with the given `FilterState` — the handle `filter`'s own
+    /// AI-track tests keep so they can change what is allowed after the player has
+    /// already been built (`filter.set(...)`), the same way a live settings change
+    /// would.
+    fn player_with_filter(
+        sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+        resolver: FixtureResolver,
+        filter: Arc<FilterState>,
+    ) -> EnginePlayer {
         EnginePlayer::new(
             sink_factory,
             Arc::new(resolver),
@@ -988,10 +1039,48 @@ mod tests {
             unique_spool_dir(),
             unique_audio_cache(),
             Arc::new(app_fakes::FakeRadio::new()),
-            Arc::new(app_core::FilterState::new(
-                app_core::CatalogFilter::default(),
-            )),
+            filter,
         )
+    }
+
+    /// As `player_with`, but built on a spool directory the caller already knows, so a
+    /// test can plant a leftover `.spool` file in it and check `clear_spool` wipes it.
+    fn player_with_spool_dir(
+        sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+        resolver: FixtureResolver,
+        spool_dir: std::path::PathBuf,
+    ) -> EnginePlayer {
+        EnginePlayer::new(
+            sink_factory,
+            Arc::new(resolver),
+            Arc::new(app_fakes::NoopPlayReporter),
+            Arc::new(app_fakes::ImmediateRuntime),
+            QualityPreference::Max,
+            Arc::new(app_core::NoLoudnessCache),
+            spool_dir,
+            unique_audio_cache(),
+            Arc::new(app_fakes::FakeRadio::new()),
+            Arc::new(FilterState::default()),
+        )
+    }
+
+    /// F-26: sign-out must not leave a spooled (buffer-ahead) track behind for the
+    /// next account to find at the next launch's `wipe_spool_dir`.
+    #[test]
+    fn clear_spool_wipes_a_leftover_spool_file() {
+        let dir = unique_spool_dir();
+        std::fs::write(dir.join("leftover.spool"), b"partial download").unwrap();
+
+        let player = player_with_spool_dir(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default(),
+            dir.clone(),
+        );
+
+        player.clear_spool().unwrap();
+
+        assert!(!dir.join("leftover.spool").exists());
+        cleanup(&dir);
     }
 
     /// As `player_with`, but with a loudness cache the test can look into — the only
@@ -1391,6 +1480,135 @@ mod tests {
         assert_eq!(state.queue_index, Some(0));
 
         cleanup(&dir);
+    }
+
+    fn ai_track(id: &str, duration_secs: u64) -> Track {
+        let mut track = track(id, duration_secs);
+        track.ai = true;
+        track
+    }
+
+    /// AI tracks off (D4's default) as a ready-made `FilterState` for `player_with_filter`.
+    fn ai_off() -> Arc<FilterState> {
+        Arc::new(FilterState::new(app_core::CatalogFilter {
+            allow_ai: false,
+            ..app_core::CatalogFilter::default()
+        }))
+    }
+
+    /// D-2: clicking the AI track itself must not make it current — the player falls
+    /// back to the first track the filter still allows, the same remap
+    /// `dunlin_core::Core::play` already does above the Android facade (see
+    /// `EnginePlayer::playable_from`). No fixture is registered for either track: the
+    /// resolve is left to fail, which only sets `state.error` (`load.rs::fail`) — what
+    /// matters here is decided before that, in the `queue.load` the resolve follows.
+    #[test]
+    fn an_ai_track_clicked_directly_never_becomes_current_while_ai_is_off() {
+        let player = player_with_filter(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default(),
+            ai_off(),
+        );
+
+        let _ = pollster::block_on(player.load_queue(
+            vec![ai_track("t1", 2), track("t2", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ));
+
+        let state = player.state();
+        assert_eq!(
+            state.queue,
+            vec![track("t2", 2)],
+            "the AI track never enters the queue at all"
+        );
+        assert_eq!(
+            state.current_track(),
+            Some(&track("t2", 2)),
+            "playback falls back to the first track the filter allows"
+        );
+    }
+
+    /// An AI track ahead of the one actually clicked must not shift which track starts:
+    /// the remap in `EnginePlayer::playable_from` is by id, not by position.
+    #[test]
+    fn an_ai_track_ahead_of_the_clicked_track_does_not_shift_it() {
+        let player = player_with_filter(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default(),
+            ai_off(),
+        );
+
+        let _ = pollster::block_on(player.load_queue(
+            vec![track("t1", 2), ai_track("t2", 2), track("t3", 2)],
+            2,
+            PlayContext::None,
+            String::new(),
+        ));
+
+        let state = player.state();
+        assert_eq!(state.queue, vec![track("t1", 2), track("t3", 2)]);
+        assert_eq!(
+            state.queue_index,
+            Some(1),
+            "t3 kept its identity, not its old position"
+        );
+        assert_eq!(state.current_track(), Some(&track("t3", 2)));
+    }
+
+    /// "Play next"/"Add to queue" must honour D4 too — the player is the one place
+    /// both desktop (a direct call) and Android (behind the facade's own, redundant
+    /// check) end up, so filtering here is what makes the rule shared.
+    #[test]
+    fn enqueue_next_drops_only_the_ai_tracks_when_they_are_not_allowed() {
+        let player = player_with_filter(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default(),
+            ai_off(),
+        );
+        let _ = pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ));
+
+        pollster::block_on(player.enqueue_next(vec![ai_track("ai1", 2), track("t2", 2)])).unwrap();
+
+        let state = player.state();
+        assert_eq!(
+            state.user_queue,
+            vec![track("t2", 2)],
+            "the AI track is dropped, the human one still queues next"
+        );
+    }
+
+    /// A session saved while AI tracks were allowed, restored after they were turned
+    /// off, must not hand either queue an AI track to play — not the context, not the
+    /// user queue it was interrupted by.
+    #[test]
+    fn restore_queue_drops_ai_tracks_from_both_queues() {
+        let player = player_with_filter(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default(),
+            ai_off(),
+        );
+
+        pollster::block_on(player.restore_queue(
+            vec![ai_track("t1", 2), track("t2", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+            vec![ai_track("ai-next", 2)],
+            TrackDuration::ZERO,
+        ))
+        .unwrap();
+
+        let state = player.state();
+        assert_eq!(state.queue, vec![track("t2", 2)]);
+        assert!(state.user_queue.is_empty());
+        assert_eq!(state.current_track(), Some(&track("t2", 2)));
     }
 
     /// The whole loudness round trip through the real player: leveling on, an untagged

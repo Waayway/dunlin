@@ -41,8 +41,10 @@ impl Core {
         self.services.session.logout().await?;
         // Privacy/hygiene (D17/phase 22b): nothing cached is tied to an account on
         // disk, but signing out is still the moment nothing kept for one user should
-        // outlive it on a shared machine.
+        // outlive it on a shared machine — the persistent cache and the buffer-ahead
+        // spool (F-26) both.
         let _ = self.services.player_settings.clear_audio_cache();
+        let _ = self.services.player_settings.clear_spool();
         // D26: nothing should keep playing, or keep showing as "now playing", for an
         // account that is no longer signed in.
         let _ = self
@@ -50,6 +52,10 @@ impl Core {
             .player
             .load_queue(Vec::new(), 0, PlayContext::default(), String::new())
             .await;
+        // `load_queue` itself now keeps the user queue across a new context (owner
+        // decision, phase 34); sign-out is one of the two things that still empty it
+        // outright.
+        let _ = self.services.player.clear_user_queue().await;
         Ok(())
     }
 

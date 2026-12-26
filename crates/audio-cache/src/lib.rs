@@ -10,6 +10,7 @@
 mod entry;
 mod index;
 mod key;
+mod perms;
 mod store;
 
 pub use store::{AudioCache, CacheHit};

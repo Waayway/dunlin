@@ -45,16 +45,29 @@ impl OsKeyringSecretStore {
         organization: &str,
         application: &str,
     ) -> std::io::Result<Self> {
+        // `None` when `ProjectDirs` cannot resolve a home directory at all — refused
+        // (F-23) rather than falling back to a predictable, shared `/tmp` path every
+        // local user can read.
         let dir = directories::ProjectDirs::from(qualifier, organization, application)
-            .map(|dirs| dirs.data_dir().to_path_buf())
-            .unwrap_or_else(|| std::env::temp_dir().join(application));
-        std::fs::create_dir_all(&dir)?;
+            .map(|dirs| dirs.data_dir().to_path_buf());
+        if let Some(dir) = &dir {
+            std::fs::create_dir_all(dir)?;
+        } else {
+            tracing::warn!(
+                "no app data directory could be resolved, so a secret with no OS keyring \
+                 entry (ListenBrainz, Last.fm) will not be saved between runs (kept in \
+                 memory only) rather than written to a shared /tmp path"
+            );
+        }
         let service = service.to_string();
         Ok(Self::new(Box::new(move |key| {
-            let fallback = fallback_path(&dir, key);
+            let fallback = dir.as_deref().map(|dir| fallback_path(dir, key));
             match app_store::SecretServiceBackend::new(&service, key) {
-                Ok(backend) => app_store::choose_store(Box::new(backend), fallback),
-                Err(_) => Box::new(app_store::FileStore::at(fallback)),
+                Ok(backend) => app_store::choose_store_or_memory(Box::new(backend), fallback),
+                Err(_) => match fallback {
+                    Some(fallback) => Box::new(app_store::FileStore::at(fallback)),
+                    None => Box::new(app_store::MemoryStore::new()),
+                },
             }
         })))
     }

@@ -585,13 +585,19 @@ impl AppShell {
                 vec![Box::pin(async move {
                     let _ = session.logout().await;
                     // Privacy/hygiene (D17/phase 22b): nothing cached should outlive
-                    // the account it was played under on a shared machine.
+                    // the account it was played under on a shared machine — the
+                    // persistent cache and the buffer-ahead spool (F-26) both.
                     let _ = player_settings.clear_audio_cache();
+                    let _ = player_settings.clear_spool();
                     // D26: nothing should keep playing, or keep showing as "now
                     // playing", for an account that is no longer signed in.
                     let _ = player
                         .load_queue(Vec::new(), 0, PlayContext::default(), String::new())
                         .await;
+                    // `load_queue` itself now keeps the user queue across a new
+                    // context (owner decision, phase 34); sign-out is one of the two
+                    // things that still empty it outright.
+                    let _ = player.clear_user_queue().await;
                 })]
             }
         };
