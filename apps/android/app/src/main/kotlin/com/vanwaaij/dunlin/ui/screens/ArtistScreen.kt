@@ -64,6 +64,7 @@ fun ArtistScreen(
                         isCurrent = track.id == currentTrackId,
                         blocked = blocked,
                         onClick = { if (blocked) events.onBlockedTrack(track) else events.onPlayTrack(track) },
+                        onOpenMenu = { events.onOpenMenu(track) },
                     )
                 }
             }

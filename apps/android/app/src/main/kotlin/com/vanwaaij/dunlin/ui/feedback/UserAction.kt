@@ -39,6 +39,12 @@ enum class UserAction(
     /** Appends to the user queue: a second call adds the tracks a second time. */
     Enqueue(phrase = null, idempotent = false),
 
+    /** "Play next" in the track menu: same reasoning as [Enqueue]. */
+    PlayNext(phrase = null, idempotent = false),
+
+    /** "Add to playlist" in the track menu: a second call adds the track twice. */
+    AddToPlaylist(phrase = "add", tail = "to that playlist", subjectFallback = "that track", idempotent = false),
+
     /** The entry is identified by id, but a retry after a partial failure is a guess. */
     RemoveFromQueue(phrase = null, idempotent = false),
 
@@ -70,6 +76,12 @@ enum class UserAction(
 
     /** Settings > "Clear audio cache" (D17/phase 22b). */
     ClearAudioCache(phrase = "clear the local track cache"),
+
+    /** Settings > "Crossfade" (F-24): a write that reaches the core. */
+    SetCrossfade(phrase = "apply the crossfade setting"),
+
+    /** Settings > "Playback speed" (F-24): a write that reaches the core. */
+    SetSpeed(phrase = "change the playback speed"),
 
     /**
      * Settings > Equalizer: a curve, a preset, the pre-amp or the headroom switch. One

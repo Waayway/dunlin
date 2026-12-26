@@ -111,6 +111,23 @@ fn the_quality_setting_round_trips_and_reaches_the_player() {
 }
 
 #[test]
+fn the_crossfade_setting_round_trips_and_reaches_the_player() {
+    let core = Core::fake(SEED);
+    assert_eq!(core.crossfade_secs(), 0, "F-24: off by default");
+
+    run(core.set_crossfade_secs(6)).expect("saved");
+    assert_eq!(core.crossfade_secs(), 6);
+    assert_eq!(
+        core.settings().crossfade_secs,
+        app_core::CrossfadeSecs::new(6),
+        "and it is in the document"
+    );
+
+    run(core.set_crossfade_secs(0)).expect("saved");
+    assert_eq!(core.crossfade_secs(), 0);
+}
+
+#[test]
 fn persisting_the_settings_is_not_an_error_against_the_hosts_store() {
     let core = Core::fake(SEED);
     core.persist_settings()

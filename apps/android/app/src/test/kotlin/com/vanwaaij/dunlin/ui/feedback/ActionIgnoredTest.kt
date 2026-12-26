@@ -29,7 +29,8 @@ class ActionIgnoredTest {
     /** The calls that change something on TIDAL's side or in the core. */
     private val commands = listOf(
         "setFavorite", "play", "resume", "pause", "seek", "next", "previous",
-        "enqueue", "removeFromQueue", "jumpTo", "clearUserQueue", "setShuffle", "setRepeat", "setVolumePosition",
+        "enqueue", "enqueueNext", "addTracksToPlaylist",
+        "removeFromQueue", "jumpTo", "clearUserQueue", "setShuffle", "setRepeat", "setVolumePosition",
         "setSleepTimer", "setAllowAiTracks", "logout",
         // Phase 18: the equalizer's three writes. `setActiveOutput` is deliberately not
         // here — it answers with Unit, not a BackendResult, because it is a live hint a

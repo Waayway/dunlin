@@ -39,6 +39,14 @@ object Dimens {
     val qualityColumn = DesktopSizes.rowQualityWidth
     val durationColumn = DesktopSizes.rowDurationWidth
 
+    /**
+     * The trailing "more" button a row offers alongside a long-press (D-21). Not a
+     * desktop token — the desktop opens its row menu from "⋯" with no fixed column of
+     * its own — and narrower than [heartColumn] because this one is never the first
+     * thing a finger reaches for.
+     */
+    val moreColumn = 32.dp
+
     /** A card's cover and a detail page's: the desktop's `cover_size`. */
     val albumCard = DesktopSizes.coverSize
     val detailHeaderArt = DesktopSizes.coverSize

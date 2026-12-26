@@ -57,6 +57,8 @@ fun SettingsRoute(
         onAudioCacheEnabledChange = viewModel::setAudioCacheEnabled,
         onAudioCacheLimitChange = viewModel::setAudioCacheLimit,
         onClearAudioCache = container::clearAudioCache,
+        onCrossfadeSecsChange = viewModel::setCrossfadeSecs,
+        onSpeedChange = container::setSpeed,
         audioCacheUsage = audioCacheUsage,
         onThemeChange = viewModel::setTheme,
         onReduceMotionChange = viewModel::setReduceMotion,

@@ -21,6 +21,7 @@ import com.vanwaaij.dunlin.ui.screens.AlbumScreen
 import com.vanwaaij.dunlin.ui.screens.AlbumViewModel
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 import com.vanwaaij.dunlin.ui.screens.TrackListEvents
+import com.vanwaaij.dunlin.ui.trackmenu.LocalTrackMenu
 
 @Composable
 fun AlbumRoute(
@@ -39,6 +40,7 @@ fun AlbumRoute(
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
     var sortOpen by remember { mutableStateOf(false) }
+    val trackMenu = LocalTrackMenu.current
 
     // Remembered: the sort walks the whole list, and this ran on every recomposition of
     // the route -- which, while the route still collected the player state, meant twice a second.
@@ -63,6 +65,7 @@ fun AlbumRoute(
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
             onOpenSort = { sortOpen = true },
             onRetry = viewModel::load,
+            onOpenMenu = trackMenu::open,
         ),
     )
 

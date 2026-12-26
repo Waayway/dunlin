@@ -101,6 +101,11 @@ internal class FakePlayer(private val shuffleSeed: Long) {
         published = current.copy(userQueue = current.userQueue + tracks.toQueueItems("user"))
     }
 
+    /** "Play next": ahead of whatever [enqueue] already put in the user queue. */
+    fun enqueueNext(tracks: List<Track>) {
+        published = current.copy(userQueue = tracks.toQueueItems("user") + current.userQueue)
+    }
+
     fun clearUserQueue() {
         published = current.copy(userQueue = emptyList())
     }
@@ -158,6 +163,11 @@ internal class FakePlayer(private val shuffleSeed: Long) {
 
     fun setVolumePosition(position: Float) {
         published = current.copy(volumePosition = position.coerceIn(0f, 1f))
+    }
+
+    /** F-24: live state, not persisted — same as the real player's. */
+    fun setSpeed(speed: Float) {
+        published = current.copy(speed = speed.coerceIn(0.5f, 2f))
     }
 
     fun setSleepTimer(timer: SleepTimer) {

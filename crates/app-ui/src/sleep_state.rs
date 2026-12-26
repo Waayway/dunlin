@@ -292,6 +292,8 @@ mod tests {
     #[test]
     fn the_readout_is_the_same_minutes_and_seconds_shape_as_the_player_bar() {
         assert_eq!(clock_label(Duration::from_secs(9)), "0:09");
-        assert_eq!(clock_label(Duration::from_secs(60 * 60)), "60:00");
+        // One hour reads as `1:00:00` now that every duration uses the shared hour-aware
+        // format (the same one the phone shows), instead of the old `60:00`.
+        assert_eq!(clock_label(Duration::from_secs(60 * 60)), "1:00:00");
     }
 }

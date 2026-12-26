@@ -25,6 +25,7 @@ internal object PlayerMapping {
         durationMs = snapshot.durationMs.toLong(),
         shuffle = EnumMapping.shuffle(snapshot.shuffle),
         repeat = EnumMapping.repeat(snapshot.repeat),
+        speed = snapshot.speed,
         volumePosition = snapshot.volumePosition,
         sleepTimer = EnumMapping.sleepTimer(snapshot.sleepTimer),
         sleepRemainingSecs = snapshot.sleepRemainingSecs?.toLong(),
@@ -47,6 +48,7 @@ internal object PlayerMapping {
         durationMs = 0uL,
         shuffle = uniffi.dunlin_ffi.ShuffleMode.OFF,
         repeat = uniffi.dunlin_ffi.RepeatMode.OFF,
+        speed = 1.0f,
         volumePosition = DEFAULT_VOLUME_POSITION,
         sleepTimer = uniffi.dunlin_ffi.SleepTimer.Off,
         sleepRemainingSecs = null,
@@ -59,8 +61,11 @@ internal object PlayerMapping {
     /** `app_core::volume::DEFAULT_POSITION`, which is also `PlayerState`'s default. */
     private const val DEFAULT_VOLUME_POSITION = 0.7f
 
-    fun queueItem(item: FfiQueueItem): QueueItem =
-        QueueItem(entryId = item.entryId, track = CatalogMapping.track(item.track))
+    fun queueItem(item: FfiQueueItem): QueueItem = QueueItem(
+        entryId = item.entryId,
+        track = CatalogMapping.track(item.track),
+        origin = EnumMapping.queueOrigin(item.origin),
+    )
 
     fun playSource(source: PlaySource): FfiPlaySource = when (source) {
         is PlaySource.SingleTrack -> FfiPlaySource.SingleTrack(source.id.value)

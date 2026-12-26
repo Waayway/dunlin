@@ -105,6 +105,7 @@ fun CollectionScreen(
                             onClick = {
                                 if (blocked) events.onBlockedTrack(track) else events.onPlayTrack(track)
                             },
+                            onOpenMenu = { events.onOpenMenu(track) },
                         )
                     }
                     if (favorites.isEmpty()) {

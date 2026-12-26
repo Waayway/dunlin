@@ -42,6 +42,19 @@ impl From<BandKind> for app_core::BandKind {
     }
 }
 
+impl BandKind {
+    /// The segmented control's label (F-16), through `app_core`'s own (which is
+    /// `eq_design`'s own) `label()` so a shell cannot show a word the desktop does not.
+    pub fn label(self) -> &'static str {
+        app_core::BandKind::from(self).label()
+    }
+
+    /// Whether this kind's `gain_db` means anything — see `eq_design::BandKind::uses_gain`.
+    pub fn uses_gain(self) -> bool {
+        app_core::BandKind::from(self).uses_gain()
+    }
+}
+
 impl From<app_core::EqPoint> for EqPoint {
     fn from(point: app_core::EqPoint) -> Self {
         Self {
@@ -108,6 +121,14 @@ impl From<EqPreset> for app_core::EqPreset {
     }
 }
 
+impl EqPreset {
+    /// The preset picker's label (F-16), through `app_core`'s own `label()` so a shell
+    /// cannot show a word the desktop does not.
+    pub fn label(self) -> &'static str {
+        app_core::EqPreset::from(self).label()
+    }
+}
+
 /// One equalizer profile — either `Settings::equalizer` (the default) or one output's own
 /// — 1:1 with [`app_core::EqualizerSettings`], with the custom curve flattened from
 /// [`app_core::ParametricEq`] to a plain point list.
@@ -150,6 +171,36 @@ impl From<EqualizerSettings> for app_core::EqualizerSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_band_kind_s_label_and_uses_gain_are_app_core_s_own() {
+        for kind in [
+            BandKind::Peak,
+            BandKind::LowShelf,
+            BandKind::HighShelf,
+            BandKind::LowPass,
+            BandKind::HighPass,
+        ] {
+            let original = app_core::BandKind::from(kind);
+            assert_eq!(kind.label(), original.label());
+            assert_eq!(kind.uses_gain(), original.uses_gain());
+        }
+    }
+
+    #[test]
+    fn every_preset_s_label_is_app_core_s_own() {
+        for preset in [
+            EqPreset::Flat,
+            EqPreset::Bass,
+            EqPreset::Vocal,
+            EqPreset::Acoustic,
+            EqPreset::Rock,
+            EqPreset::Classical,
+            EqPreset::Custom,
+        ] {
+            assert_eq!(preset.label(), app_core::EqPreset::from(preset).label());
+        }
+    }
 
     #[test]
     fn a_point_round_trips_through_every_band_kind() {

@@ -133,6 +133,7 @@ pub struct Lyrics {
 pub struct QueueItem {
     pub entry_id: String,
     pub track: Track,
+    pub origin: dunlin_core::dto::QueueOrigin,
 }
 
 #[uniffi::remote(Record)]
@@ -175,6 +176,7 @@ pub struct PlayerSnapshot {
     pub duration_ms: u64,
     pub shuffle: dunlin_core::dto::ShuffleMode,
     pub repeat: dunlin_core::dto::RepeatMode,
+    pub speed: f32,
     pub volume_position: f32,
     pub sleep_timer: dunlin_core::dto::SleepTimer,
     pub sleep_remaining_secs: Option<u64>,

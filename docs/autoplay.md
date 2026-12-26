@@ -40,11 +40,10 @@ The fetched tracks are appended to the **context** queue (`Queue::append_autopla
 ordinary rows after the ones that were already there, never clobbering anything the user queued by hand in
 the meantime (appending only ever adds). Each queue entry carries an origin
 (`app_core::QueueOrigin::Context`/`User`/`Autoplay`, `PlayerState::queue_origins`, parallel to `queue`);
-the desktop queue page shows a small "Recommended" sub-heading right before the first `Autoplay`-origin
-row. Shuffling, reordering and removing keep the tag with its track by id, carried by
-`playback::queue::remap_origins`. The Android queue screen does not show this label yet — `QueueItem`
-(`dunlin-core::dto`) has no origin field, so the FFI boundary would need extending first; the setting and
-the underlying trigger work identically on Android, only the visual marker is desktop-only so far.
+both the desktop and the Android queue page show a small "Recommended" sub-heading right before the first
+`Autoplay`-origin row (F-17: `dunlin_core::dto::QueueItem::origin`, exported over the FFI, read by
+`QueueScreen.kt` the same way the desktop's `queue_plan` reads it). Shuffling, reordering and removing keep
+the tag with its track by id, carried by `playback::queue::remap_origins`.
 
 ## What was not changed
 

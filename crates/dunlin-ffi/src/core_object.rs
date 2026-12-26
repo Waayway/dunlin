@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use dunlin_core::Core;
 use dunlin_core::dto::{
-    AlbumDetail, ArtistDetail, AudioCacheSettings, AudioCacheUsage, BufferAhead, EqEditTarget,
-    EqPoint, EqualizerSettings, HistoryEntry, HomeFeed, LibraryPage, LoginStatus, Lyrics,
-    NetworkStats, OutputInfo, OutputProfile, PlaySource, PlayerSnapshot, PlaylistDetail, Quality,
-    RepeatMode, SearchResults, ShuffleMode, SleepTimer,
+    AlbumDetail, ArtistDetail, AudioCacheLimit, AudioCacheSettings, AudioCacheUsage, BandKind,
+    BufferAhead, EqEditTarget, EqPoint, EqPreset, EqualizerSettings, HistoryEntry, HomeFeed,
+    LibraryPage, LoginStatus, Lyrics, NetworkStats, OutputInfo, OutputKind, OutputProfile,
+    PlaySource, PlayerSnapshot, PlaylistDetail, Quality, RepeatMode, SearchResults, ShuffleMode,
+    SleepTimer,
 };
 
 use crate::callbacks::{ForeignListener, PlayerListener, SubscriptionHandle};
@@ -248,6 +249,26 @@ impl DunlinCore {
         let core = self.core.clone();
         self.runtime
             .run(async move { core.enqueue(track_ids).await })
+            .await
+    }
+
+    /// Inserts ahead of the user queue's own order — "Play next" in the track menu.
+    pub async fn enqueue_next(&self, track_ids: Vec<String>) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.enqueue_next(track_ids).await })
+            .await
+    }
+
+    /// The track menu's "Add to playlist".
+    pub async fn add_tracks_to_playlist(
+        &self,
+        playlist_id: String,
+        track_ids: Vec<String>,
+    ) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.add_tracks_to_playlist(playlist_id, track_ids).await })
             .await
     }
 
@@ -527,5 +548,84 @@ impl DunlinCore {
         self.runtime
             .run(async move { core.clear_audio_cache().await })
             .await
+    }
+
+    /// F-24. How long the next track overlaps the one playing, in seconds. Off (`0`)
+    /// out of the box.
+    pub fn crossfade_secs(&self) -> u8 {
+        self.core.crossfade_secs()
+    }
+
+    /// Applies from the next track boundary on. Out-of-range values are clamped.
+    pub async fn set_crossfade_secs(&self, secs: u8) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.set_crossfade_secs(secs).await })
+            .await
+    }
+
+    /// F-24. Changes playback speed immediately; not persisted, so there is no getter —
+    /// the current speed is in every [`PlayerSnapshot::speed`]. Out-of-range values are
+    /// clamped.
+    pub async fn set_speed(&self, speed: f32) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.set_speed(speed).await })
+            .await
+    }
+
+    // ---- labels and formatting (F-12/F-16) ----
+    //
+    // Pure functions of their argument — methods rather than free functions so a
+    // `FakeCore` on the JVM side can answer them with no native library loaded, the same
+    // as everything else `DunlinCore` exports.
+
+    /// The stream-quality badge: AAC / AAC+ / FLAC / HI-RES, the same four words every
+    /// shell shows.
+    pub fn quality_label(&self, quality: Quality) -> String {
+        quality.label().to_string()
+    }
+
+    /// The audio-cache settings page's chip text.
+    pub fn audio_cache_limit_label(&self, limit: AudioCacheLimit) -> String {
+        limit.label().to_string()
+    }
+
+    /// The read-ahead settings page's chip text.
+    pub fn buffer_ahead_label(&self, ahead: BufferAhead) -> String {
+        ahead.label().to_string()
+    }
+
+    /// The equalizer's band-kind segmented control text.
+    pub fn band_kind_label(&self, kind: BandKind) -> String {
+        kind.label().to_string()
+    }
+
+    /// Whether a band's `gain_db` means anything — a low/high-pass cutoff has no "how
+    /// far up or down", only how sharp its knee is.
+    pub fn band_kind_uses_gain(&self, kind: BandKind) -> bool {
+        kind.uses_gain()
+    }
+
+    /// The equalizer preset picker's text.
+    pub fn eq_preset_label(&self, preset: EqPreset) -> String {
+        preset.label().to_string()
+    }
+
+    /// The output route's icon/text label.
+    pub fn output_kind_label(&self, kind: OutputKind) -> String {
+        kind.label().to_string()
+    }
+
+    /// "4:07", or "1:02:33" once there is an hour to carry — the one clock a track
+    /// position or length is shown with everywhere.
+    pub fn format_duration_secs(&self, seconds: u64) -> String {
+        app_core::TrackDuration::from_secs(seconds).label()
+    }
+
+    /// "5 MB", "2.0 GB" — the Storage section's scale, shared so neither app can drift
+    /// from the other's idea of "human readable".
+    pub fn format_bytes(&self, bytes: u64) -> String {
+        app_core::human_bytes(bytes)
     }
 }

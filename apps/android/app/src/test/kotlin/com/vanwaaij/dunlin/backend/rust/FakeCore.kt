@@ -5,12 +5,14 @@ import uniffi.dunlin_ffi.ArtistDetail
 import uniffi.dunlin_ffi.AudioCacheLimit
 import uniffi.dunlin_ffi.AudioCacheSettings
 import uniffi.dunlin_ffi.AudioCacheUsage
+import uniffi.dunlin_ffi.BandKind
 import uniffi.dunlin_ffi.BufferAhead
 import uniffi.dunlin_ffi.CoreInfo
 import uniffi.dunlin_ffi.DunlinCoreInterface
 import uniffi.dunlin_ffi.DunlinException
 import uniffi.dunlin_ffi.EqEditTarget
 import uniffi.dunlin_ffi.EqPoint
+import uniffi.dunlin_ffi.EqPreset
 import uniffi.dunlin_ffi.EqualizerSettings
 import uniffi.dunlin_ffi.HistoryEntry
 import uniffi.dunlin_ffi.HomeFeed
@@ -20,6 +22,7 @@ import uniffi.dunlin_ffi.Lyrics
 import uniffi.dunlin_ffi.NetworkStats
 import uniffi.dunlin_ffi.NoHandle
 import uniffi.dunlin_ffi.OutputInfo
+import uniffi.dunlin_ffi.OutputKind
 import uniffi.dunlin_ffi.OutputProfile
 import uniffi.dunlin_ffi.PlaySource
 import uniffi.dunlin_ffi.PlayerListener
@@ -77,6 +80,9 @@ internal open class FakeCore(
 
     override suspend fun library(): LibraryPage = answer("library", FfiFixtures.library())
 
+    override suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) =
+        answer("addTracksToPlaylist:$playlistId:${trackIds.joinToString(",")}", Unit)
+
     override suspend fun history(): List<HistoryEntry> = answer("history", listOf(FfiFixtures.historyEntry()))
 
     override suspend fun lyrics(trackId: String): Lyrics = answer("lyrics:$trackId", FfiFixtures.lyrics())
@@ -110,6 +116,9 @@ internal open class FakeCore(
     override suspend fun previous() = answer("previous", Unit)
 
     override suspend fun enqueue(trackIds: List<String>) = answer("enqueue:${trackIds.joinToString(",")}", Unit)
+
+    override suspend fun enqueueNext(trackIds: List<String>) =
+        answer("enqueueNext:${trackIds.joinToString(",")}", Unit)
 
     override suspend fun removeFromQueue(entryId: String) = answer("removeFromQueue:$entryId", Unit)
 
@@ -165,6 +174,93 @@ internal open class FakeCore(
         AudioCacheUsage(usageBytes = 0uL, entryCount = 0uL, hits = 0uL, misses = 0uL)
 
     override suspend fun clearAudioCache() = answer("clearAudioCache", Unit)
+
+    var crossfadeSecsSetting: UByte = 0u
+
+    override fun crossfadeSecs(): UByte = crossfadeSecsSetting
+
+    override suspend fun setCrossfadeSecs(secs: UByte) =
+        answer("setCrossfadeSecs:$secs", Unit).also { crossfadeSecsSetting = secs }
+
+    override suspend fun setSpeed(speed: Float) = answer("setSpeed:$speed", Unit)
+
+    // ---- labels and formatting (F-12/F-16) ----
+
+    override fun qualityLabel(quality: Quality): String = when (quality) {
+        Quality.NORMAL -> "AAC"
+        Quality.HIGH -> "AAC+"
+        Quality.LOSSLESS -> "FLAC"
+        Quality.HI_RES -> "HI-RES"
+    }
+
+    override fun audioCacheLimitLabel(limit: AudioCacheLimit): String = when (limit) {
+        AudioCacheLimit.ONE_GB -> "1 GB"
+        AudioCacheLimit.FIVE_GB -> "5 GB"
+        AudioCacheLimit.TEN_GB -> "10 GB"
+        AudioCacheLimit.TWENTY_GB -> "20 GB"
+    }
+
+    override fun bufferAheadLabel(ahead: BufferAhead): String = when (ahead) {
+        BufferAhead.STANDARD -> "Standard"
+        BufferAhead.LONG -> "Long"
+    }
+
+    override fun bandKindLabel(kind: BandKind): String = when (kind) {
+        BandKind.PEAK -> "Peak"
+        BandKind.LOW_SHELF -> "Low shelf"
+        BandKind.HIGH_SHELF -> "High shelf"
+        BandKind.LOW_PASS -> "Low-pass"
+        BandKind.HIGH_PASS -> "High-pass"
+    }
+
+    override fun bandKindUsesGain(kind: BandKind): Boolean = when (kind) {
+        BandKind.PEAK, BandKind.LOW_SHELF, BandKind.HIGH_SHELF -> true
+        BandKind.LOW_PASS, BandKind.HIGH_PASS -> false
+    }
+
+    override fun eqPresetLabel(preset: EqPreset): String = when (preset) {
+        EqPreset.FLAT -> "Flat"
+        EqPreset.BASS -> "Bass"
+        EqPreset.VOCAL -> "Vocal"
+        EqPreset.ACOUSTIC -> "Acoustic"
+        EqPreset.ROCK -> "Rock"
+        EqPreset.CLASSICAL -> "Classical"
+        EqPreset.CUSTOM -> "Custom"
+    }
+
+    override fun outputKindLabel(kind: OutputKind): String = when (kind) {
+        OutputKind.SPEAKER -> "Speaker"
+        OutputKind.WIRED -> "Wired"
+        OutputKind.BLUETOOTH -> "Bluetooth"
+        OutputKind.USB -> "USB"
+        OutputKind.CAR -> "Car"
+        OutputKind.OTHER -> "Other"
+    }
+
+    override fun formatDurationSecs(seconds: ULong): String {
+        val total = seconds.toLong()
+        val hours = total / 3_600
+        val minutes = (total % 3_600) / 60
+        val secs = total % 60
+        return if (hours > 0) {
+            "$hours:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
+        } else {
+            "$minutes:${secs.toString().padStart(2, '0')}"
+        }
+    }
+
+    override fun formatBytes(bytes: ULong): String {
+        val value = bytes.toDouble()
+        val kb = 1024.0
+        val mb = kb * 1024.0
+        val gb = mb * 1024.0
+        return when {
+            value >= gb -> "%.1f GB".format(value / gb)
+            value >= mb -> "%.0f MB".format(value / mb)
+            value > 0.0 -> "%.0f kB".format((value / kb).coerceAtLeast(1.0))
+            else -> "empty"
+        }
+    }
 
     /**
      * Null and all-zero, which is what a *fake* core answers on the Rust side too

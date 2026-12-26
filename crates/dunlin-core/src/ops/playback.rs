@@ -85,8 +85,26 @@ impl Core {
     /// may not be played are dropped; a request where *none* survive is an error rather
     /// than a silent no-op.
     pub async fn enqueue(&self, track_ids: Vec<String>) -> Result<(), FacadeError> {
+        let tracks = self.playable_tracks(&track_ids)?;
+        self.services.player.enqueue_last(tracks).await?;
+        Ok(())
+    }
+
+    /// Inserts ahead of whatever the user queue already holds, so these tracks play
+    /// before anything already queued — "Play next", as opposed to [`Core::enqueue`]'s
+    /// "Add to queue".
+    pub async fn enqueue_next(&self, track_ids: Vec<String>) -> Result<(), FacadeError> {
+        let tracks = self.playable_tracks(&track_ids)?;
+        self.services.player.enqueue_next(tracks).await?;
+        Ok(())
+    }
+
+    /// Resolves `track_ids` and drops whatever the AI filter or block list refuses.
+    /// Shared by [`Core::enqueue`] and [`Core::enqueue_next`]: a request where *none*
+    /// survive is an error rather than a silent no-op.
+    fn playable_tracks(&self, track_ids: &[String]) -> Result<Vec<Track>, FacadeError> {
         let mut tracks = Vec::with_capacity(track_ids.len());
-        for id in &track_ids {
+        for id in track_ids {
             tracks.push(self.track(id)?);
         }
         let tracks = self.playable(tracks);
@@ -95,8 +113,7 @@ impl Core {
                 what: "those tracks".to_string(),
             });
         }
-        self.services.player.enqueue_last(tracks).await?;
-        Ok(())
+        Ok(tracks)
     }
 
     /// Drops one queue entry, by the `entry_id` the snapshot gave it.
@@ -154,6 +171,19 @@ impl Core {
         self.services
             .player
             .set_volume(position_to_gain(position))
+            .await?;
+        Ok(())
+    }
+
+    /// F-24. Changes playback speed, audibly and immediately, with the pitch following
+    /// it. Transport rather than a setting: not persisted, same as the desktop's speed
+    /// menu — see `app_core::PlayerState::speed`'s own doc for why. Out-of-range values
+    /// are clamped rather than refused; the current speed is in every snapshot's
+    /// `PlayerSnapshot::speed`, so there is no separate getter.
+    pub async fn set_speed(&self, speed: f32) -> Result<(), FacadeError> {
+        self.services
+            .player
+            .set_speed(app_core::PlaybackSpeed::from_f32(speed))
             .await?;
         Ok(())
     }

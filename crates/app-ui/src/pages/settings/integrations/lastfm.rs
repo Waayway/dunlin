@@ -24,15 +24,12 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         if !report.env_ready {
-            // The detail line already says "Not configured: set the API key"; this is the
-            // where-to-look half.
+            // D-27: no environment variable names in owner-visible text; the detail line
+            // already says "Not available in this build."
             return vec![
                 div()
                     .text_color(theme.text_muted)
-                    .child(
-                        "Set DUNLIN_LASTFM_API_KEY and DUNLIN_LASTFM_API_SECRET before \
-                         starting Dunlin.",
-                    )
+                    .child("Not available in this build.")
                     .into_any_element(),
             ];
         }

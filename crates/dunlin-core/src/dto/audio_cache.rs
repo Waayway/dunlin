@@ -31,6 +31,14 @@ impl From<AudioCacheLimit> for app_core::AudioCacheLimit {
     }
 }
 
+impl AudioCacheLimit {
+    /// The settings page's chip text (F-16), through `app_core`'s own `label()` so a
+    /// shell cannot show a word the desktop does not.
+    pub fn label(self) -> &'static str {
+        app_core::AudioCacheLimit::from(self).label()
+    }
+}
+
 /// The local track cache setting (D17/phase 22b), 1:1 with [`app_core::AudioCacheSettings`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AudioCacheSettings {
@@ -66,4 +74,24 @@ pub struct AudioCacheUsage {
     pub entry_count: u64,
     pub hits: u64,
     pub misses: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_limit_s_label_is_app_core_s_own() {
+        for limit in [
+            AudioCacheLimit::OneGb,
+            AudioCacheLimit::FiveGb,
+            AudioCacheLimit::TenGb,
+            AudioCacheLimit::TwentyGb,
+        ] {
+            assert_eq!(
+                limit.label(),
+                app_core::AudioCacheLimit::from(limit).label()
+            );
+        }
+    }
 }

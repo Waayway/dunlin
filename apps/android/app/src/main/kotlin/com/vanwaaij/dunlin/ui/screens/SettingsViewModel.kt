@@ -95,6 +95,12 @@ class SettingsViewModel(
 
     fun setAudioCacheLimit(limit: AudioCacheLimit) = store.setAudioCacheLimit(limit)
 
+    /**
+     * Settings > Crossfade (F-24). Only the store is written: [com.vanwaaij.dunlin.di.AppContainer]
+     * collects it and pushes it into the backend, the same reasoning read-ahead uses.
+     */
+    fun setCrossfadeSecs(secs: Int) = store.setCrossfadeSecs(secs)
+
     fun setTheme(theme: ThemeChoice) = store.setTheme(theme)
 
     fun setShowFrameStats(show: Boolean) = store.setShowFrameStats(show)

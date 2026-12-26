@@ -42,7 +42,6 @@ fun DunlinNavHost(
     player: PlayerViewModel,
     /** The shell's session gate; Settings > Account signs out through it. */
     login: LoginViewModel,
-    widthClass: WidthClass,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -83,7 +82,7 @@ fun DunlinNavHost(
             NowPlayingRoute(
                 container = container,
                 player = player,
-                widthClass = widthClass,
+                navController = navController,
                 onBack = { navController.popBackStack() },
                 onOpenEqualizer = { navController.navigate(Routes.EQUALIZER) },
             )

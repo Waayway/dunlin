@@ -24,3 +24,23 @@ impl From<BufferAhead> for app_core::BufferAhead {
         }
     }
 }
+
+impl BufferAhead {
+    /// The settings page's chip text (F-16), through `app_core`'s own `label()` so a
+    /// shell cannot show a word the desktop does not.
+    pub fn label(self) -> &'static str {
+        app_core::BufferAhead::from(self).label()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_choice_s_label_is_app_core_s_own() {
+        for ahead in [BufferAhead::Standard, BufferAhead::Long] {
+            assert_eq!(ahead.label(), app_core::BufferAhead::from(ahead).label());
+        }
+    }
+}

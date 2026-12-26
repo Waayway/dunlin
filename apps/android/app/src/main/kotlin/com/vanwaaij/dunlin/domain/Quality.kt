@@ -1,14 +1,16 @@
 package com.vanwaaij.dunlin.domain
 
 /**
- * Stream quality, mirroring the tiers `app-core` exposes. The constant names are the Rust
- * core's (`dunlin_core::dto::Quality`); [label] is what the pill shows and is unchanged.
+ * Stream quality, mirroring the tiers `app-core` exposes. The constant names, and
+ * [label] (F-12), are the Rust core's own (`dunlin_core::dto::Quality`,
+ * `app_core::Quality::badge_label`) — the codec-truthful words the desktop pill shows,
+ * not a separate Android wording.
  */
 enum class Quality(val label: String) {
-    Normal("LOW"),
-    High("HIGH"),
+    Normal("AAC"),
+    High("AAC+"),
     Lossless("FLAC"),
-    HiRes("MAX"),
+    HiRes("HI-RES"),
     ;
 
     /** True for the tiers the quality pill highlights. */

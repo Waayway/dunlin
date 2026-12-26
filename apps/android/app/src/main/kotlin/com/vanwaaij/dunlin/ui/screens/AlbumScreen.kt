@@ -23,6 +23,9 @@ data class TrackListEvents(
     val onBlockedTrack: (Track) -> Unit,
     val onOpenSort: () -> Unit,
     val onRetry: () -> Unit,
+    /** D-21: opens the track-overflow sheet. A no-op default so a page with no use for
+     * it (none, today) does not have to say so. */
+    val onOpenMenu: (Track) -> Unit = {},
 )
 
 /** The album page: header with play/shuffle/sort, then the virtualised track list. */
@@ -58,6 +61,7 @@ fun AlbumScreen(
             allowAi = allowAi,
             onPlay = events.onPlayTrack,
             onBlocked = events.onBlockedTrack,
+            onOpenMenu = events.onOpenMenu,
             contentPadding = contentPadding,
             header = {
                 DetailHeader(

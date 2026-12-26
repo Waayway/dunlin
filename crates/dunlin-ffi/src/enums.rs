@@ -5,7 +5,8 @@
 
 use dunlin_core::dto::{
     AudioCacheLimit, BandKind, BufferAhead, EqEditTarget, EqPreset, HomeItem, LoginStatus,
-    OutputKind, PlaySource, PlaybackStatus, Quality, RepeatMode, ShuffleMode, SleepTimer,
+    OutputKind, PlaySource, PlaybackStatus, Quality, QueueOrigin, RepeatMode, ShuffleMode,
+    SleepTimer,
 };
 
 #[uniffi::remote(Enum)]
@@ -128,6 +129,14 @@ pub enum OutputKind {
 pub enum EqEditTarget {
     Default,
     Output { key: String },
+}
+
+/// Phase 25/D18, F-17: where one queue entry came from.
+#[uniffi::remote(Enum)]
+pub enum QueueOrigin {
+    Context,
+    User,
+    Autoplay,
 }
 
 #[uniffi::remote(Enum)]

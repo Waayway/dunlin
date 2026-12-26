@@ -7,6 +7,7 @@ import com.vanwaaij.dunlin.backend.Backend
 import com.vanwaaij.dunlin.backend.BackendResult
 import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
+import com.vanwaaij.dunlin.domain.PlaylistId
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.ShuffleMode
 import com.vanwaaij.dunlin.domain.SleepTimer
@@ -99,6 +100,13 @@ class PlayerViewModel(
     fun seek(ms: Long) = run(UserAction.Seek) { backend.seek(ms) }
 
     fun enqueue(ids: List<TrackId>) = run(UserAction.Enqueue) { backend.enqueue(ids) }
+
+    /** "Play next" in the track menu: ahead of whatever [enqueue] already queued. */
+    fun playNext(ids: List<TrackId>) = run(UserAction.PlayNext) { backend.enqueueNext(ids) }
+
+    /** "Add to playlist" in the track menu. */
+    fun addToPlaylist(playlistId: PlaylistId, trackId: TrackId) =
+        run(UserAction.AddToPlaylist) { backend.addTracksToPlaylist(playlistId, listOf(trackId)) }
 
     fun removeFromQueue(entryId: String) =
         run(UserAction.RemoveFromQueue) { backend.removeFromQueue(entryId) }

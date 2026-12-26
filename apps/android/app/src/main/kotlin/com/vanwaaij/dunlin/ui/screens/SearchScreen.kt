@@ -35,6 +35,8 @@ data class SearchEvents(
     val onArtistClick: (String) -> Unit,
     val onPlaylistClick: (String) -> Unit,
     val onRetry: () -> Unit,
+    /** D-21: opens the track-overflow sheet. */
+    val onOpenMenu: (Track) -> Unit = {},
 )
 
 /**
@@ -107,6 +109,7 @@ fun SearchScreen(
                             onClick = {
                                 if (blocked) events.onBlockedTrack(track) else events.onPlayTrack(track)
                             },
+                            onOpenMenu = { events.onOpenMenu(track) },
                         )
                     }
                 }

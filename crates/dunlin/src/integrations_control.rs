@@ -15,6 +15,12 @@ use integrations::{IntegrationState, IntegrationsHandle, SecretStore, keys};
 use crate::integrations_runtime::lock;
 use crate::os_media::{LastEventTracker, OsMediaStatus};
 
+/// D-27: a missing API key or app id used to name the environment variable and the docs
+/// page to set it in ("set DUNLIN_DISCORD_APP_ID (see docs/integrations.md)"), which is
+/// developer material in a screen the owner reads. Those variables are still how the
+/// owner's own build sets them; the UI just no longer explains how.
+const NOT_AVAILABLE: &str = "Not available in this build.";
+
 /// `app_core::IntegrationsControl` over the real `integrations` crate: the statuses the
 /// settings page shows, and the four actions it offers (check a ListenBrainz token,
 /// authorise Last.fm, disconnect either).
@@ -190,18 +196,15 @@ fn running_detail(kind: IntegrationKind, discord_connected: Option<bool>) -> Str
 
 /// `NotConfigured` messages come from the integrations' own errors, which name the crate
 /// ("scrobbling: Last.fm is not configured"). The settings page needs to tell the user
-/// *what to do*, so the two environment-variable cases say it outright.
+/// something more specific than that — except for the two environment-variable cases
+/// (D-27), where there is nothing the owner can act on from inside the app.
 fn needs_setup_detail(kind: IntegrationKind, message: &str) -> String {
     match kind {
         IntegrationKind::Mpris => mpris_not_configured_detail(),
         IntegrationKind::ListenBrainz => "Paste a user token below to start".to_string(),
-        IntegrationKind::Lastfm if Credentials::from_env().is_err() => {
-            "Not configured: set the API key (see docs/integrations.md)".to_string()
-        }
+        IntegrationKind::Lastfm if Credentials::from_env().is_err() => NOT_AVAILABLE.to_string(),
         IntegrationKind::Lastfm => "Not authorised yet".to_string(),
-        IntegrationKind::Discord => {
-            "Not configured: set DUNLIN_DISCORD_APP_ID (see docs/integrations.md)".to_string()
-        }
+        IntegrationKind::Discord => NOT_AVAILABLE.to_string(),
         #[allow(unreachable_patterns, reason = "kept honest if a kind is added")]
         _ => message.to_string(),
     }
@@ -332,9 +335,7 @@ impl IntegrationsControl for AppIntegrationsControl {
         let inner = Arc::clone(&self.inner);
         let config = inner.settings.current().integrations.lastfm;
         self.inner.call(move || {
-            let credentials = Credentials::from_env().map_err(|_| {
-                "Not configured: set the API key (see docs/integrations.md)".to_string()
-            })?;
+            let credentials = Credentials::from_env().map_err(|_| NOT_AVAILABLE.to_string())?;
             let auth = LastfmAuth::new(&config, credentials)
                 .map_err(|err| format!("Last.fm could not be reached: {err}"))?;
             let token = auth
@@ -352,9 +353,7 @@ impl IntegrationsControl for AppIntegrationsControl {
         let token = guarded(&self.inner.lastfm_request_token).clone();
         self.inner.call(move || {
             let token = token.ok_or_else(|| "Press Connect first".to_string())?;
-            let credentials = Credentials::from_env().map_err(|_| {
-                "Not configured: set the API key (see docs/integrations.md)".to_string()
-            })?;
+            let credentials = Credentials::from_env().map_err(|_| NOT_AVAILABLE.to_string())?;
             let auth = LastfmAuth::new(&config, credentials)
                 .map_err(|err| format!("Last.fm could not be reached: {err}"))?;
             let session = auth.fetch_session(&token).map_err(|err| {
@@ -482,7 +481,7 @@ mod tests {
         // Either "press Connect first" or the missing-API-key message is correct here;
         // which one depends on whether the host has the key in its environment.
         assert!(
-            error == "Press Connect first" || error.starts_with("Not configured: set the API key"),
+            error == "Press Connect first" || error == NOT_AVAILABLE,
             "{error}"
         );
     }
@@ -504,9 +503,10 @@ mod tests {
             "scrobbling: ListenBrainz is not configured",
         );
         assert_eq!(message, "Paste a user token below to start");
-        assert!(
-            needs_setup_detail(IntegrationKind::Discord, "presence: not configured")
-                .contains("DUNLIN_DISCORD_APP_ID")
+        // D-27: no environment variable name or docs path in owner-visible text.
+        assert_eq!(
+            needs_setup_detail(IntegrationKind::Discord, "presence: not configured"),
+            NOT_AVAILABLE,
         );
     }
 

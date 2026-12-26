@@ -48,6 +48,7 @@ fun TrackList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     header: (@Composable () -> Unit)? = null,
+    onOpenMenu: ((Track) -> Unit)? = null,
 ) {
     var entering by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
@@ -72,6 +73,7 @@ fun TrackList(
                 modifier = Modifier
                     .animateItem()
                     .staggeredEntrance(index = index, enabled = entering),
+                onOpenMenu = onOpenMenu?.let { { it(track) } },
             )
         }
     }

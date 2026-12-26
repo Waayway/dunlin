@@ -169,6 +169,8 @@ private fun SettingsPreview() {
             onAudioCacheEnabledChange = {},
             onAudioCacheLimitChange = {},
             onClearAudioCache = {},
+            onCrossfadeSecsChange = {},
+            onSpeedChange = {},
             onThemeChange = {},
             onOpenCarSettings = {},
             onOpenEqualizer = {},

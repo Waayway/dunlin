@@ -35,6 +35,7 @@ import com.vanwaaij.dunlin.domain.AudioCacheUsage
 import com.vanwaaij.dunlin.domain.BufferAhead
 import com.vanwaaij.dunlin.domain.ByteFormat
 import com.vanwaaij.dunlin.domain.Quality
+import com.vanwaaij.dunlin.ui.components.clickableRow
 import com.vanwaaij.dunlin.ui.theme.Dimens
 import com.vanwaaij.dunlin.ui.theme.ThemeChoice
 
@@ -53,6 +54,8 @@ fun SettingsScreen(
     onAudioCacheEnabledChange: (Boolean) -> Unit,
     onAudioCacheLimitChange: (AudioCacheLimit) -> Unit,
     onClearAudioCache: () -> Unit,
+    onCrossfadeSecsChange: (Int) -> Unit,
+    onSpeedChange: (Float) -> Unit,
     onThemeChange: (ThemeChoice) -> Unit,
     onOpenCarSettings: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -153,6 +156,25 @@ fun SettingsScreen(
             label = { it.label },
             onSelect = onBufferAheadChange,
         )
+
+        HorizontalDivider()
+
+        Text("Crossfade", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Overlaps the next track with the one ending, instead of a hard cut.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ChipRow(
+            options = CROSSFADE_CHOICES_SECS,
+            selected = settings.crossfadeSecs,
+            label = ::crossfadeLabel,
+            onSelect = onCrossfadeSecsChange,
+        )
+
+        HorizontalDivider()
+
+        PlaybackSpeedSection(onSpeedChange = onSpeedChange)
 
         HorizontalDivider()
 
@@ -306,6 +328,12 @@ fun SettingsScreen(
  * Everything someone debugging this build on a phone needs, and a button that puts it on
  * the clipboard so it can be pasted into a message. There is no other way to get a fact
  * off the owner's phone.
+ *
+ * D-27: the detail — the raw `backend asked:`/`native lib:`/`wake lock:` lines and the
+ * notification/battery buttons — is developer material an ordinary reader does not need
+ * to see by default, so it folds behind this one row. "Copy diagnostics" stays visible
+ * either way: pasting the block into a message is the one thing this card is for, and it
+ * should not need an extra tap to find.
  */
 @Composable
 private fun DiagnosticsCard(
@@ -314,25 +342,39 @@ private fun DiagnosticsCard(
     onOpenNotificationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
 ) {
-    Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
-    Text(
-        text = diagnostics.asText().trimEnd(),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    var detailsOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickableRow { detailsOpen = !detailsOpen },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = if (detailsOpen) "Hide details" else "Show details",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     OutlinedButton(onClick = onCopy) { Text("Copy diagnostics") }
-    OutlinedButton(onClick = onOpenNotificationSettings) { Text("Open notification settings") }
-    // The system's battery-optimisation LIST, never a request-to-be-exempt dialog; see
-    // `notify/SystemSettingsLinks`. Shown here and nowhere else: most phones need no
-    // exemption, and an app that asks for one unprompted is an app that nags.
-    Text(
-        text = "If music stops when the screen has been off for a while, some phones are " +
-            "freezing Dunlin in the background. The battery line above says whether this " +
-            "phone exempts it; the button opens the system list where that can be changed.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    OutlinedButton(onClick = onOpenBatterySettings) { Text("Open battery settings") }
+    if (detailsOpen) {
+        Text(
+            text = diagnostics.asText().trimEnd(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onOpenNotificationSettings) { Text("Open notification settings") }
+        // The system's battery-optimisation LIST, never a request-to-be-exempt dialog;
+        // see `notify/SystemSettingsLinks`. Shown here and nowhere else: most phones
+        // need no exemption, and an app that asks for one unprompted is an app that nags.
+        Text(
+            text = "If music stops when the screen has been off for a while, some phones are " +
+                "freezing Dunlin in the background. The battery line above says whether this " +
+                "phone exempts it; the button opens the system list where that can be changed.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onOpenBatterySettings) { Text("Open battery settings") }
+    }
 }
 
 /**
@@ -389,6 +431,50 @@ private fun AudioCacheSection(
             },
         )
     }
+}
+
+/** `CrossfadeSecs::label` (F-24): "Off" or "N s". */
+private fun crossfadeLabel(secs: Int): String = if (secs <= 0) "Off" else "$secs s"
+
+/** A handful of the 0..12 the shared core's `CrossfadeSecs` allows — a stepper has no
+ * Compose Material 3 counterpart as plain as [ChipRow], and these are the round numbers
+ * worth a tap. */
+private val CROSSFADE_CHOICES_SECS = listOf(0, 3, 6, 9, 12)
+
+/**
+ * Settings > Playback speed (F-24). Live state, not persisted — unlike every other row
+ * on this screen there is no [com.vanwaaij.dunlin.di.Settings] field behind it, so the
+ * selected chip is this composable's own memory: every fresh launch (and every other
+ * screen) goes back to normal speed, same as the shared core's own
+ * `PlayerState::speed`.
+ */
+@Composable
+private fun PlaybackSpeedSection(onSpeedChange: (Float) -> Unit) {
+    var speed by remember { mutableStateOf(1.0f) }
+    Text("Playback speed", style = MaterialTheme.typography.titleMedium)
+    Text(
+        text = "Changes immediately, and only for this session.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    ChipRow(
+        options = SPEED_CHOICES,
+        selected = speed,
+        label = ::speedLabel,
+        onSelect = {
+            speed = it
+            onSpeedChange(it)
+        },
+    )
+}
+
+/** `app_core::PlaybackSpeed::PRESETS`. */
+private val SPEED_CHOICES = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+/** `PlaybackSpeed::label` (F-24): trims the trailing zero a whole multiplier would have. */
+private fun speedLabel(speed: Float): String {
+    val text = "%.2f".format(speed).trimEnd('0').trimEnd('.')
+    return "${text}x"
 }
 
 @Composable

@@ -2,7 +2,9 @@ package com.vanwaaij.dunlin.ui.components
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
@@ -57,6 +59,12 @@ data class PlayerActions(
  * between the two glyphs ([PlayPauseIcon]); the three mode buttons animate their tint
  * rather than snapping it ([ToggleIcon]) and tick the phone when they change, because
  * "shuffle is now on" is otherwise a one-colour difference seen out of the corner of an eye.
+ *
+ * [secondaryRow] (D-23) puts the sleep timer and the equalizer on their own row under the
+ * five transport buttons, instead of in the same row as them: with the equalizer button
+ * (Now Playing only — [PlayerActions.onOpenEqualizer]) all seven buttons need about 392 dp,
+ * which a 360 dp phone does not have. The player bar, which never has room for a second
+ * row beside a cover and a title, leaves this false and keeps the one-row layout.
  */
 @Composable
 fun PlayerControls(
@@ -64,69 +72,84 @@ fun PlayerControls(
     actions: PlayerActions,
     modifier: Modifier = Modifier,
     showSecondary: Boolean = true,
+    secondaryRow: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     val playInteraction = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall, Alignment.CenterHorizontally),
-    ) {
-        if (showSecondary) {
-            PressableIconButton(
-                onClick = {
-                    haptics.toggle()
-                    actions.onCycleShuffle()
-                },
-            ) {
-                ToggleIcon(
-                    imageVector = Icons.Filled.Shuffle,
-                    contentDescription = "Shuffle: ${transport.shuffle.label}",
-                    active = transport.shuffle != ShuffleMode.Off,
-                )
+
+    val sleepAndEqualizer: @Composable () -> Unit = {
+        PressableIconButton(onClick = actions.onOpenSleepTimer) {
+            ToggleIcon(
+                imageVector = Icons.Filled.Bedtime,
+                contentDescription = "Sleep timer",
+                active = transport.sleepTimer != SleepTimer.Off,
+            )
+        }
+        actions.onOpenEqualizer?.let { open ->
+            PressableIconButton(onClick = open) {
+                Icon(Icons.Filled.Tune, contentDescription = "Equalizer")
             }
         }
-        PressableIconButton(onClick = actions.onPrevious) {
-            Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous track")
-        }
-        FilledIconButton(
-            onClick = actions.onPlayPause,
-            interactionSource = playInteraction,
-            modifier = Modifier.size(Dimens.playButton).pressScale(playInteraction),
+    }
+
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall, Alignment.CenterHorizontally),
         ) {
-            PlayPauseIcon(transport.isPlaying)
-        }
-        PressableIconButton(onClick = actions.onNext) {
-            Icon(Icons.Filled.SkipNext, contentDescription = "Next track")
-        }
-        if (showSecondary) {
-            PressableIconButton(
-                onClick = {
-                    haptics.toggle()
-                    actions.onCycleRepeat()
-                },
-            ) {
-                ToggleIcon(
-                    imageVector = if (transport.repeat == RepeatMode.One) {
-                        Icons.Filled.RepeatOne
-                    } else {
-                        Icons.Filled.Repeat
+            if (showSecondary) {
+                PressableIconButton(
+                    onClick = {
+                        haptics.toggle()
+                        actions.onCycleShuffle()
                     },
-                    contentDescription = "Repeat: ${transport.repeat.label}",
-                    active = transport.repeat != RepeatMode.Off,
-                )
-            }
-            PressableIconButton(onClick = actions.onOpenSleepTimer) {
-                ToggleIcon(
-                    imageVector = Icons.Filled.Bedtime,
-                    contentDescription = "Sleep timer",
-                    active = transport.sleepTimer != SleepTimer.Off,
-                )
-            }
-            actions.onOpenEqualizer?.let { open ->
-                PressableIconButton(onClick = open) {
-                    Icon(Icons.Filled.Tune, contentDescription = "Equalizer")
+                ) {
+                    ToggleIcon(
+                        imageVector = Icons.Filled.Shuffle,
+                        contentDescription = "Shuffle: ${transport.shuffle.label}",
+                        active = transport.shuffle != ShuffleMode.Off,
+                    )
                 }
+            }
+            PressableIconButton(onClick = actions.onPrevious) {
+                Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous track")
+            }
+            FilledIconButton(
+                onClick = actions.onPlayPause,
+                interactionSource = playInteraction,
+                modifier = Modifier.size(Dimens.playButton).pressScale(playInteraction),
+            ) {
+                PlayPauseIcon(transport.isPlaying)
+            }
+            PressableIconButton(onClick = actions.onNext) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "Next track")
+            }
+            if (showSecondary) {
+                PressableIconButton(
+                    onClick = {
+                        haptics.toggle()
+                        actions.onCycleRepeat()
+                    },
+                ) {
+                    ToggleIcon(
+                        imageVector = if (transport.repeat == RepeatMode.One) {
+                            Icons.Filled.RepeatOne
+                        } else {
+                            Icons.Filled.Repeat
+                        },
+                        contentDescription = "Repeat: ${transport.repeat.label}",
+                        active = transport.repeat != RepeatMode.Off,
+                    )
+                }
+                if (!secondaryRow) sleepAndEqualizer()
+            }
+        }
+        if (showSecondary && secondaryRow) {
+            Row(
+                modifier = Modifier.padding(top = Dimens.gapSmall),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall, Alignment.CenterHorizontally),
+            ) {
+                sleepAndEqualizer()
             }
         }
     }

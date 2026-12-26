@@ -1,4 +1,4 @@
-use super::Track;
+use super::{QueueOrigin, Track};
 
 /// A track in one of the two queues.
 ///
@@ -12,6 +12,9 @@ use super::Track;
 pub struct QueueItem {
     pub entry_id: String,
     pub track: Track,
+    /// Where this entry came from (phase 25/D18) — `Autoplay` from the first entry on
+    /// marks the queue page's "Recommended" sub-heading (F-17).
+    pub origin: QueueOrigin,
 }
 
 /// The slot an `entry_id` names.

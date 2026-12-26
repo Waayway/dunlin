@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.vanwaaij.dunlin.ui.components.PressableIconButton
 import com.vanwaaij.dunlin.ui.player.QueueState
 import com.vanwaaij.dunlin.domain.QueueItem
+import com.vanwaaij.dunlin.domain.QueueOrigin
 import com.vanwaaij.dunlin.ui.components.TrackRow
 import com.vanwaaij.dunlin.ui.theme.Dimens
 
@@ -80,7 +81,23 @@ fun QueueScreen(
             header(
                 if (queue.contextLabel.isBlank()) "Next up" else "Next from ${queue.contextLabel}",
             )
-            queueItems(queue.contextQueue, onPlayNow, onRemove)
+            // The sub-heading goes right before the first entry the queue ran out and
+            // kept going with on its own (phase 25/D18 autoplay) — the same split the
+            // desktop's queue page draws (F-17).
+            val recommendedAt = queue.contextQueue.indexOfFirst { it.origin == QueueOrigin.Autoplay }
+            if (recommendedAt < 0) {
+                queueItems(queue.contextQueue, onPlayNow, onRemove)
+            } else {
+                if (recommendedAt > 0) {
+                    queueItems(queue.contextQueue.subList(0, recommendedAt), onPlayNow, onRemove)
+                }
+                header("Recommended")
+                queueItems(
+                    queue.contextQueue.subList(recommendedAt, queue.contextQueue.size),
+                    onPlayNow,
+                    onRemove,
+                )
+            }
         }
     }
 }

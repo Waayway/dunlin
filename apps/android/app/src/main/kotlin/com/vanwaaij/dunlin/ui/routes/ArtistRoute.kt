@@ -17,6 +17,7 @@ import com.vanwaaij.dunlin.ui.screens.ArtistScreen
 import com.vanwaaij.dunlin.ui.screens.ArtistViewModel
 import com.vanwaaij.dunlin.ui.screens.PlayerViewModel
 import com.vanwaaij.dunlin.ui.screens.TrackListEvents
+import com.vanwaaij.dunlin.ui.trackmenu.LocalTrackMenu
 
 @Composable
 fun ArtistRoute(
@@ -34,6 +35,7 @@ fun ArtistRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val currentTrackId by player.currentTrackId.collectAsStateWithLifecycle()
+    val trackMenu = LocalTrackMenu.current
 
     ArtistScreen(
         state = state,
@@ -51,6 +53,7 @@ fun ArtistRoute(
             onBlockedTrack = { player.report(AiFilter.BLOCKED_MESSAGE) },
             onOpenSort = {},
             onRetry = viewModel::load,
+            onOpenMenu = trackMenu::open,
         ),
     )
 }

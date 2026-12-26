@@ -108,6 +108,27 @@ fn repeat_modes_round_trip_through_the_snapshot() {
     }
 }
 
+/// F-24: not persisted, so every fresh core starts at normal speed, and a change is
+/// visible on the very next snapshot.
+#[test]
+fn speed_changes_are_visible_on_the_snapshot_and_clamped_not_refused() {
+    let core = playing_album();
+    assert_eq!(
+        core.player_state().speed,
+        app_core::PlaybackSpeed::NORMAL.as_f32(),
+        "normal out of the box"
+    );
+
+    run(core.set_speed(1.25)).expect("applied");
+    assert_eq!(core.player_state().speed, 1.25);
+
+    run(core.set_speed(99.0)).expect("clamped rather than refused");
+    assert_eq!(
+        core.player_state().speed,
+        app_core::PlaybackSpeed::MAX.as_f32()
+    );
+}
+
 /// The volume boundary: the facade takes a slider *position*, the player holds the linear
 /// gain, and the snapshot reads the position back. Equal slider distance is equal dB, so
 /// the two halves of the slider must not be equal in gain.
@@ -194,6 +215,35 @@ fn an_explicit_track_list_plays_in_the_order_it_was_given() {
     let snapshot = core.player_state();
     assert_eq!(snapshot.context_label, "Search results");
     assert_eq!(snapshot.current.map(|track| track.id), Some(ids[0].clone()));
+}
+
+/// D-21: "Play next" from the track menu has to land ahead of whatever "Add to queue"
+/// already put in the user queue, not behind it.
+#[test]
+fn enqueue_next_jumps_ahead_of_whatever_add_to_queue_already_queued() {
+    let core = playing_album();
+    let tracks = run(core.album(ALBUM.to_string()))
+        .expect("a fixture album")
+        .tracks;
+
+    run(core.enqueue(vec![tracks[4].id.clone()])).expect("add to queue");
+    run(core.enqueue_next(vec![tracks[2].id.clone()])).expect("play next");
+
+    let snapshot = core.player_state();
+    assert_eq!(
+        snapshot.user_queue[0].track.id, tracks[2].id,
+        "play next lands ahead of what add to queue already holds"
+    );
+    assert_eq!(snapshot.user_queue[1].track.id, tracks[4].id);
+}
+
+#[test]
+fn enqueue_next_refuses_an_id_the_facade_never_handed_out() {
+    let core = playing_album();
+    assert!(matches!(
+        run(core.enqueue_next(vec!["track-nobody-has-seen".to_string()])),
+        Err(FacadeError::TrackNotLoaded { .. })
+    ));
 }
 
 #[test]

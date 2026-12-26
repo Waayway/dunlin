@@ -7,4 +7,7 @@ package com.vanwaaij.dunlin.domain
 data class QueueItem(
     val entryId: String,
     val track: Track,
+    /** Where this entry came from (phase 25/D18) — the queue screen's "Recommended"
+     * sub-heading keys off the first [QueueOrigin.Autoplay] entry (F-17). */
+    val origin: QueueOrigin = QueueOrigin.Context,
 )

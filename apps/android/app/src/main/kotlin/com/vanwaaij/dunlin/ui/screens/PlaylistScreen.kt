@@ -45,6 +45,7 @@ fun PlaylistScreen(
             allowAi = allowAi,
             onPlay = events.onPlayTrack,
             onBlocked = events.onBlockedTrack,
+            onOpenMenu = events.onOpenMenu,
             contentPadding = contentPadding,
             header = {
                 DetailHeader(
