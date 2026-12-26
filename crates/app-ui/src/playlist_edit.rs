@@ -63,6 +63,7 @@ impl AppShell {
         let library = self.services.library.clone();
         let runtime = self.services.background.clone();
         let tracks = draft.tracks;
+        let created_title = title.clone();
         cx.spawn(async move |this, cx| {
             let result = run_through_background(runtime, async move {
                 let playlist = library.create_playlist(title, String::new(), false).await?;
@@ -76,7 +77,10 @@ impl AppShell {
             .await;
             let _ = this.update(cx, |shell, cx| {
                 match result {
-                    Ok(_) => shell.reload_playlists(cx),
+                    Ok(_) => {
+                        shell.reload_playlists(cx);
+                        shell.show_success_toast(format!("Created {created_title}"), cx);
+                    }
                     Err(err) => shell.playlist_error = Some(err.to_string()),
                 }
                 cx.notify();

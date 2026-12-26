@@ -46,7 +46,9 @@ pub enum MenuAction {
     AddToQueue,
     /// Opens the playlist submenu in place, rather than acting straight away.
     ShowPlaylists,
-    AddToPlaylist(PlaylistId),
+    /// Carries the name along with the id so the confirmation toast can say which
+    /// playlist (D-28).
+    AddToPlaylist(PlaylistId, String),
     NewPlaylist,
     GoToAlbum(AlbumId),
     GoToArtist(ArtistId),
