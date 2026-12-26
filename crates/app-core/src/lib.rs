@@ -74,6 +74,7 @@ mod top_period;
 mod track;
 mod track_loudness;
 mod track_meta;
+mod user_message;
 pub mod volume;
 mod volume_label;
 
@@ -154,4 +155,5 @@ pub use top_period::TopPeriod;
 pub use track::Track;
 pub use track_loudness::TrackLoudness;
 pub use track_meta::TrackMeta;
+pub use user_message::user_message;
 pub use volume_label::volume_label;
