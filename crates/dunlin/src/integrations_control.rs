@@ -193,9 +193,7 @@ fn running_detail(kind: IntegrationKind, discord_connected: Option<bool>) -> Str
 /// *what to do*, so the two environment-variable cases say it outright.
 fn needs_setup_detail(kind: IntegrationKind, message: &str) -> String {
     match kind {
-        IntegrationKind::Mpris => {
-            "No session bus: the desktop's own media controls are unavailable".to_string()
-        }
+        IntegrationKind::Mpris => mpris_not_configured_detail(),
         IntegrationKind::ListenBrainz => "Paste a user token below to start".to_string(),
         IntegrationKind::Lastfm if Credentials::from_env().is_err() => {
             "Not configured: set the API key (see docs/integrations.md)".to_string()
@@ -207,6 +205,22 @@ fn needs_setup_detail(kind: IntegrationKind, message: &str) -> String {
         #[allow(unreachable_patterns, reason = "kept honest if a kind is added")]
         _ => message.to_string(),
     }
+}
+
+/// Linux: the real reason, in words a user without a D-Bus background can act on (open a
+/// terminal, check a session is running) rather than "no session bus".
+#[cfg(not(windows))]
+fn mpris_not_configured_detail() -> String {
+    "No session bus: the desktop's own media controls are unavailable".to_string()
+}
+
+/// Windows has no session bus to speak of — `MprisError::Unsupported` reaches here for
+/// the same reason it does on macOS, but unlike macOS (overridden by `os_media_report`
+/// once `os_media::install` actually runs) nothing else corrects the wording, so it must
+/// be right on its own: no D-Bus vocabulary, and no claim that a toggle would fix it.
+#[cfg(windows)]
+fn mpris_not_configured_detail() -> String {
+    "Media keys are not supported on Windows yet".to_string()
 }
 
 /// Overrides the Mpris row's health and detail with what `os_media::install` found, on
@@ -488,10 +502,28 @@ mod tests {
             needs_setup_detail(IntegrationKind::Discord, "presence: not configured")
                 .contains("DUNLIN_DISCORD_APP_ID")
         );
+    }
+
+    /// Off Windows, `MprisError::NoSessionBus`/`Unsupported` both funnel through the same
+    /// wording — correct for Linux without a session bus; masked on macOS the moment
+    /// `os_media_report` has something to say instead (F-18).
+    #[cfg(not(windows))]
+    #[test]
+    fn the_mpris_setup_message_names_the_session_bus() {
         assert!(
             needs_setup_detail(IntegrationKind::Mpris, "mpris: no session bus")
                 .contains("session bus")
         );
+    }
+
+    /// Windows has no session bus at all, so the generic wording would be developer
+    /// vocabulary about a concept that does not exist there (F-18).
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_mpris_setup_message_says_media_keys_are_unsupported() {
+        let message = needs_setup_detail(IntegrationKind::Mpris, "mpris: unsupported on this OS");
+        assert_eq!(message, "Media keys are not supported on Windows yet");
+        assert!(!message.contains("session bus"));
     }
 
     #[test]

@@ -168,6 +168,21 @@ change, not one per second.
    Start Discord again and the presence should reappear by itself within a few minutes (reconnect backs
    off from 15 s to 5 minutes), and the row goes back to "Connected to Discord".
 
+### Keep the screen awake while playing
+
+Not one of the four rows above — it has no settings-page section of its own and is not an
+`IntegrationsControl` row, just a plain toggle: **Settings → Playback → "Keep the screen
+awake while playing"**. While something is playing it asks the desktop not to blank the
+screen or idle-suspend, and lets go the moment you pause; turning the setting off releases
+it immediately even mid-track.
+
+The backend (`crates/integrations/src/awake/`) is logind on Linux, `IOPMAssertion` on
+macOS and `SetThreadExecutionState` on Windows; anywhere else it is a no-op stub that lets
+the screen blank as normal. Play something with the toggle on and the screen should not
+blank or lock on its own; pause and the normal timeout should apply again. On Linux,
+`systemd-inhibit --list` should show Dunlin holding an `idle`/`sleep` inhibitor while
+playing, and nothing once paused.
+
 ## What is verified without a desktop
 
 `cargo test -p integrations` covers the pure mappers, the tracker rules, the queue (persistence, bounds,
