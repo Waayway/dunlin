@@ -41,16 +41,25 @@ impl AppShell {
     }
 
     pub(crate) fn forget_listenbrainz_token(&mut self, cx: &mut Context<Self>) {
-        let outcome = self
-            .services
-            .integrations
-            .forget_listenbrainz_token()
-            .map(|()| String::new());
-        self.finish_integration_action(IntegrationKind::ListenBrainz, outcome, |_| {
-            "Token removed.".to_string()
-        });
-        self.refresh_integration_reports(cx);
+        let control = self.services.integrations.clone();
+        self.integration_busy = Some(IntegrationKind::ListenBrainz);
         cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = control
+                .forget_listenbrainz_token()
+                .await
+                .map(|()| String::new());
+            let _ = this.update(cx, |shell, cx| {
+                shell.integration_busy = None;
+                shell.finish_integration_action(IntegrationKind::ListenBrainz, outcome, |_| {
+                    "Token removed.".to_string()
+                });
+                shell.refresh_integration_reports(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Last.fm step one: ask for a request token and send the user to the browser.
@@ -110,17 +119,26 @@ impl AppShell {
     }
 
     pub(crate) fn disconnect_lastfm(&mut self, cx: &mut Context<Self>) {
-        let outcome = self
-            .services
-            .integrations
-            .forget_lastfm_session()
-            .map(|()| String::new());
-        self.lastfm_authorize_url = None;
-        self.finish_integration_action(IntegrationKind::Lastfm, outcome, |_| {
-            "Disconnected from Last.fm.".to_string()
-        });
-        self.refresh_integration_reports(cx);
+        let control = self.services.integrations.clone();
+        self.integration_busy = Some(IntegrationKind::Lastfm);
         cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = control
+                .forget_lastfm_session()
+                .await
+                .map(|()| String::new());
+            let _ = this.update(cx, |shell, cx| {
+                shell.integration_busy = None;
+                shell.lastfm_authorize_url = None;
+                shell.finish_integration_action(IntegrationKind::Lastfm, outcome, |_| {
+                    "Disconnected from Last.fm.".to_string()
+                });
+                shell.refresh_integration_reports(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Re-reads the statuses. Called after an action, because an action changes a secret
@@ -185,5 +203,98 @@ mod tests {
             .find(|report| report.kind == IntegrationKind::Mpris)
             .expect("present, second");
         assert_eq!(found.health, IntegrationHealth::Failed);
+    }
+}
+
+/// F-8: the two "forget" actions used to run synchronously against the keyring on the UI
+/// thread; these prove they now go through `integration_busy` like every other
+/// integration action and actually complete (an `Inner::call`/`spawn_blocking` future
+/// that never got polled would leave `integration_busy` set forever).
+///
+/// `NoIntegrations` rather than `app_fakes::FakeIntegrations`: a real action on the fake
+/// calls its own `announce()` on whatever thread runs it, which wakes the background
+/// thread `integration_watch::spawn` always starts — fine in production, but gpui's
+/// deterministic test scheduler asserts that nothing touches its channels from a thread
+/// it does not know about. `NoIntegrations::subscribe()` drops its sender immediately, so
+/// that thread exits before there is anything to wake.
+#[cfg(test)]
+mod shell_tests {
+    use app_core::NoIntegrations;
+    use app_settings::{MemoryStore, SettingsHub};
+    use gpui::base::Root;
+    use gpui::{AppContext as _, Entity, TestAppContext, WindowAppearance};
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn shell(cx: &mut TestAppContext) -> Entity<AppShell> {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::theme::set_theme(cx, crate::theme::Theme::dark());
+        });
+        let mut services = app_fakes::services();
+        services.integrations = Arc::new(NoIntegrations);
+        let settings = Arc::new(SettingsHub::load(Box::new(MemoryStore::new())));
+        let mut built = None;
+        cx.add_window_view(|window, cx| {
+            let shell = cx.new(|cx| {
+                AppShell::new(
+                    services,
+                    settings,
+                    WindowAppearance::Dark,
+                    None,
+                    None,
+                    window,
+                    cx,
+                )
+            });
+            built = Some(shell.clone());
+            Root::new(shell, window, cx)
+        });
+        built.expect("the shell entity")
+    }
+
+    #[gpui::test]
+    async fn forgetting_a_listenbrainz_token_is_busy_then_clears(cx: &mut TestAppContext) {
+        let shell = shell(cx);
+
+        shell.update(cx, |shell, cx| shell.forget_listenbrainz_token(cx));
+        shell.update(cx, |shell, _cx| {
+            assert_eq!(shell.integration_busy, Some(IntegrationKind::ListenBrainz));
+        });
+
+        cx.run_until_parked();
+        shell.update(cx, |shell, _cx| {
+            assert_eq!(shell.integration_busy, None);
+            assert_eq!(
+                shell.integration_notice,
+                Some((
+                    IntegrationKind::ListenBrainz,
+                    NoIntegrations::UNAVAILABLE.to_string()
+                ))
+            );
+        });
+    }
+
+    #[gpui::test]
+    async fn disconnecting_lastfm_is_busy_then_clears(cx: &mut TestAppContext) {
+        let shell = shell(cx);
+
+        shell.update(cx, |shell, cx| shell.disconnect_lastfm(cx));
+        shell.update(cx, |shell, _cx| {
+            assert_eq!(shell.integration_busy, Some(IntegrationKind::Lastfm));
+        });
+
+        cx.run_until_parked();
+        shell.update(cx, |shell, _cx| {
+            assert_eq!(shell.integration_busy, None);
+            assert_eq!(
+                shell.integration_notice,
+                Some((
+                    IntegrationKind::Lastfm,
+                    NoIntegrations::UNAVAILABLE.to_string()
+                ))
+            );
+        });
     }
 }

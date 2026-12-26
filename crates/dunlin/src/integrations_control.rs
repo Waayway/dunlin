@@ -315,14 +315,17 @@ impl IntegrationsControl for AppIntegrationsControl {
         })
     }
 
-    fn forget_listenbrainz_token(&self) -> Result<(), String> {
-        self.inner
-            .secrets
-            .delete(keys::LISTENBRAINZ_TOKEN)
-            .map_err(|err| format!("the token could not be removed: {err}"))?;
-        *guarded(&self.inner.listenbrainz_account) = None;
-        lock(&self.inner.handle).reload(IntegrationKind::ListenBrainz);
-        Ok(())
+    fn forget_listenbrainz_token(&self) -> BoxFuture<'static, Result<(), String>> {
+        let inner = Arc::clone(&self.inner);
+        self.inner.call(move || {
+            inner
+                .secrets
+                .delete(keys::LISTENBRAINZ_TOKEN)
+                .map_err(|err| format!("the token could not be removed: {err}"))?;
+            *guarded(&inner.listenbrainz_account) = None;
+            lock(&inner.handle).reload(IntegrationKind::ListenBrainz);
+            Ok(())
+        })
     }
 
     fn begin_lastfm_auth(&self) -> BoxFuture<'static, Result<String, String>> {
@@ -368,16 +371,19 @@ impl IntegrationsControl for AppIntegrationsControl {
         })
     }
 
-    fn forget_lastfm_session(&self) -> Result<(), String> {
-        self.inner
-            .secrets
-            .delete(keys::LASTFM_SESSION_KEY)
-            .map_err(|err| format!("the session could not be removed: {err}"))?;
-        // The name is stored next to the key so both go together.
-        let _ = self.inner.secrets.delete(keys::LASTFM_USERNAME);
-        *guarded(&self.inner.lastfm_request_token) = None;
-        lock(&self.inner.handle).reload(IntegrationKind::Lastfm);
-        Ok(())
+    fn forget_lastfm_session(&self) -> BoxFuture<'static, Result<(), String>> {
+        let inner = Arc::clone(&self.inner);
+        self.inner.call(move || {
+            inner
+                .secrets
+                .delete(keys::LASTFM_SESSION_KEY)
+                .map_err(|err| format!("the session could not be removed: {err}"))?;
+            // The name is stored next to the key so both go together.
+            let _ = inner.secrets.delete(keys::LASTFM_USERNAME);
+            *guarded(&inner.lastfm_request_token) = None;
+            lock(&inner.handle).reload(IntegrationKind::Lastfm);
+            Ok(())
+        })
     }
 }
 
@@ -429,7 +435,7 @@ mod tests {
         let reports = control.reports();
         assert!(reports[IntegrationKind::ListenBrainz.index()].connected);
         // And forgetting it again makes it not connected, with no account left behind.
-        control.forget_listenbrainz_token().unwrap();
+        pollster::block_on(control.forget_listenbrainz_token()).unwrap();
         let reports = control.reports();
         assert!(!reports[IntegrationKind::ListenBrainz.index()].connected);
         assert_eq!(reports[IntegrationKind::ListenBrainz.index()].account, None);
@@ -454,7 +460,7 @@ mod tests {
         assert!(lastfm.connected);
         assert_eq!(lastfm.account.as_deref(), Some("someone"));
 
-        control.forget_lastfm_session().unwrap();
+        pollster::block_on(control.forget_lastfm_session()).unwrap();
         let reports = control.reports();
         assert!(!reports[IntegrationKind::Lastfm.index()].connected);
         assert_eq!(reports[IntegrationKind::Lastfm.index()].account, None);

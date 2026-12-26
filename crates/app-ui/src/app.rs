@@ -166,7 +166,8 @@ pub struct AppShell {
     /// The result of the last action on one integration row ("Token saved…", or the
     /// service's own refusal), shown under that row and no other.
     pub(crate) integration_notice: Option<(IntegrationKind, String)>,
-    /// The integration whose button is waiting on an HTTP call, so it can say so.
+    /// The integration whose button is waiting on an HTTP call or a keyring access, so
+    /// it can say so.
     pub(crate) integration_busy: Option<IntegrationKind>,
     /// The Last.fm authorisation URL, between "Connect" and "I have authorized".
     pub(crate) lastfm_authorize_url: Option<String>,
@@ -250,9 +251,7 @@ impl AppShell {
     ) -> Self {
         player_watch::spawn(&services, cx);
         integration_watch::spawn(&services, cx);
-        // Read once now, so the settings page shows the real statuses the first time it
-        // is opened rather than waiting for the first change.
-        let reports = services.integrations.reports();
+        integration_watch::spawn_initial_load(&services, cx);
         settings_watch::spawn(&settings, cx);
         queue_persist::spawn(&services, &settings, cx);
         // The Equalizer section opens on whichever profile is actually in force for the
@@ -316,7 +315,8 @@ impl AppShell {
             theme_override,
             cache_usage_bytes: None,
             audio_cache_usage_bytes: None,
-            integration_reports: reports,
+            // Filled in by `integration_watch::spawn_initial_load`, off the UI thread.
+            integration_reports: Vec::new(),
             integration_notice: None,
             integration_busy: None,
             lastfm_authorize_url: None,

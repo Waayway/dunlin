@@ -12,8 +12,8 @@ use crate::{BoxFuture, IntegrationKind, IntegrationReport};
 /// crate; `app-fakes` implements it for `--fake` screenshots and tests.
 ///
 /// Every method is either a plain value (so a repaint costs nothing) or returns a future
-/// the caller awaits, because each of the network ones is an HTTP round trip that must not
-/// happen on the thread that is drawing.
+/// the caller awaits, because each of the others is an HTTP round trip or a keyring
+/// access that must not happen on the thread that is drawing.
 pub trait IntegrationsControl: Send + Sync {
     /// One report per [`IntegrationKind`], in `IntegrationKind::ALL` order.
     fn reports(&self) -> Vec<IntegrationReport>;
@@ -27,8 +27,9 @@ pub trait IntegrationsControl: Send + Sync {
     /// belongs to, or a message to show. The token itself is never echoed back.
     fn save_listenbrainz_token(&self, token: String) -> BoxFuture<'static, Result<String, String>>;
 
-    /// Deletes the stored ListenBrainz token.
-    fn forget_listenbrainz_token(&self) -> Result<(), String>;
+    /// Deletes the stored ListenBrainz token. A keyring round trip, so like the network
+    /// calls above this must not run on the thread that is drawing.
+    fn forget_listenbrainz_token(&self) -> BoxFuture<'static, Result<(), String>>;
 
     /// Last.fm, steps one and two: fetches a request token and answers with the URL the
     /// user has to authorise in a browser.
@@ -38,8 +39,8 @@ pub trait IntegrationsControl: Send + Sync {
     /// and answers with the account name.
     fn complete_lastfm_auth(&self) -> BoxFuture<'static, Result<String, String>>;
 
-    /// Deletes the stored Last.fm session key and user name.
-    fn forget_lastfm_session(&self) -> Result<(), String>;
+    /// Deletes the stored Last.fm session key and user name. Also a keyring round trip.
+    fn forget_lastfm_session(&self) -> BoxFuture<'static, Result<(), String>>;
 }
 
 /// An `IntegrationsControl` with nothing behind it: every integration reports itself off
@@ -77,8 +78,8 @@ impl IntegrationsControl for NoIntegrations {
         Box::pin(async { Err(Self::UNAVAILABLE.to_string()) })
     }
 
-    fn forget_listenbrainz_token(&self) -> Result<(), String> {
-        Err(Self::UNAVAILABLE.to_string())
+    fn forget_listenbrainz_token(&self) -> BoxFuture<'static, Result<(), String>> {
+        Box::pin(async { Err(Self::UNAVAILABLE.to_string()) })
     }
 
     fn begin_lastfm_auth(&self) -> BoxFuture<'static, Result<String, String>> {
@@ -89,8 +90,8 @@ impl IntegrationsControl for NoIntegrations {
         Box::pin(async { Err(Self::UNAVAILABLE.to_string()) })
     }
 
-    fn forget_lastfm_session(&self) -> Result<(), String> {
-        Err(Self::UNAVAILABLE.to_string())
+    fn forget_lastfm_session(&self) -> BoxFuture<'static, Result<(), String>> {
+        Box::pin(async { Err(Self::UNAVAILABLE.to_string()) })
     }
 }
 
@@ -110,8 +111,8 @@ mod tests {
 
     #[test]
     fn every_action_says_there_is_nothing_to_act_on() {
-        assert!(NoIntegrations.forget_listenbrainz_token().is_err());
-        assert!(NoIntegrations.forget_lastfm_session().is_err());
+        assert!(pollster::block_on(NoIntegrations.forget_listenbrainz_token()).is_err());
+        assert!(pollster::block_on(NoIntegrations.forget_lastfm_session()).is_err());
         assert_eq!(
             pollster::block_on(NoIntegrations.save_listenbrainz_token("t".to_string())),
             Err(NoIntegrations::UNAVAILABLE.to_string())

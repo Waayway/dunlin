@@ -41,7 +41,7 @@ impl AppShell {
             buttons = buttons.child(button(
                 theme,
                 "listenbrainz-forget",
-                "Forget token",
+                if busy { "Removing…" } else { "Forget token" },
                 cx.listener(|shell, _event, _window, cx| {
                     shell.forget_listenbrainz_token(cx);
                 }),

@@ -164,10 +164,10 @@ impl IntegrationsControl for FakeIntegrations {
         Box::pin(async { Ok("fake-listener".to_string()) })
     }
 
-    fn forget_listenbrainz_token(&self) -> Result<(), String> {
+    fn forget_listenbrainz_token(&self) -> BoxFuture<'static, Result<(), String>> {
         self.connected().listenbrainz = None;
         self.announce();
-        Ok(())
+        Box::pin(async { Ok(()) })
     }
 
     fn begin_lastfm_auth(&self) -> BoxFuture<'static, Result<String, String>> {
@@ -189,10 +189,10 @@ impl IntegrationsControl for FakeIntegrations {
         Box::pin(async { Ok("fake-scrobbler".to_string()) })
     }
 
-    fn forget_lastfm_session(&self) -> Result<(), String> {
+    fn forget_lastfm_session(&self) -> BoxFuture<'static, Result<(), String>> {
         self.connected().lastfm = None;
         self.announce();
-        Ok(())
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn a_token_is_accepted_and_shows_up_as_an_account() {
         let fake = FakeIntegrations::new(FakeIntegrationsState::Connected);
-        fake.forget_listenbrainz_token().unwrap();
+        pollster::block_on(fake.forget_listenbrainz_token()).unwrap();
         assert_eq!(
             fake.reports()[IntegrationKind::ListenBrainz.index()].account,
             None
