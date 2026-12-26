@@ -705,6 +705,11 @@ impl PlayerSettings for EnginePlayer {
             .map_err(|err| CoreError::Other(err.to_string()))
     }
 
+    fn clear_spool(&self) -> Result<(), CoreError> {
+        audio_engine::source::wipe_spool_dir(&self.spool_dir);
+        Ok(())
+    }
+
     fn set_autoplay(&self, enabled: bool) {
         // Read on the next `TrackStarted` by the event thread — see `AutoplayCell`.
         // Nothing to send the engine: it only gates whether that thread ever kicks off
@@ -1036,6 +1041,46 @@ mod tests {
             Arc::new(app_fakes::FakeRadio::new()),
             filter,
         )
+    }
+
+    /// As `player_with`, but built on a spool directory the caller already knows, so a
+    /// test can plant a leftover `.spool` file in it and check `clear_spool` wipes it.
+    fn player_with_spool_dir(
+        sink_factory: impl Fn(Option<&str>) -> Box<dyn AudioSink> + Send + 'static,
+        resolver: FixtureResolver,
+        spool_dir: std::path::PathBuf,
+    ) -> EnginePlayer {
+        EnginePlayer::new(
+            sink_factory,
+            Arc::new(resolver),
+            Arc::new(app_fakes::NoopPlayReporter),
+            Arc::new(app_fakes::ImmediateRuntime),
+            QualityPreference::Max,
+            Arc::new(app_core::NoLoudnessCache),
+            spool_dir,
+            unique_audio_cache(),
+            Arc::new(app_fakes::FakeRadio::new()),
+            Arc::new(FilterState::default()),
+        )
+    }
+
+    /// F-26: sign-out must not leave a spooled (buffer-ahead) track behind for the
+    /// next account to find at the next launch's `wipe_spool_dir`.
+    #[test]
+    fn clear_spool_wipes_a_leftover_spool_file() {
+        let dir = unique_spool_dir();
+        std::fs::write(dir.join("leftover.spool"), b"partial download").unwrap();
+
+        let player = player_with_spool_dir(
+            |_| Box::new(NullSink::new()) as Box<dyn AudioSink>,
+            FixtureResolver::default(),
+            dir.clone(),
+        );
+
+        player.clear_spool().unwrap();
+
+        assert!(!dir.join("leftover.spool").exists());
+        cleanup(&dir);
     }
 
     /// As `player_with`, but with a loudness cache the test can look into — the only
