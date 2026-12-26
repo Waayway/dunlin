@@ -33,6 +33,17 @@ impl From<app_core::QualityPreference> for Quality {
     }
 }
 
+impl From<Quality> for app_core::Quality {
+    fn from(quality: Quality) -> Self {
+        match quality {
+            Quality::Normal => Self::Normal,
+            Quality::High => Self::High,
+            Quality::Lossless => Self::Lossless,
+            Quality::HiRes => Self::HiRes,
+        }
+    }
+}
+
 impl From<Quality> for app_core::QualityPreference {
     fn from(quality: Quality) -> Self {
         match quality {
@@ -45,13 +56,29 @@ impl From<Quality> for app_core::QualityPreference {
 }
 
 impl Quality {
-    /// The badge text, so every shell shows the same four words.
+    /// The badge text, through `app_core::Quality::badge_label()` (F-12) so every shell
+    /// shows the same four words.
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Normal => "AAC",
-            Self::High => "AAC+",
-            Self::Lossless => "FLAC",
-            Self::HiRes => "HI-RES",
+        app_core::Quality::from(self).badge_label()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tier_s_label_is_app_core_s_own() {
+        for quality in [
+            Quality::Normal,
+            Quality::High,
+            Quality::Lossless,
+            Quality::HiRes,
+        ] {
+            assert_eq!(
+                quality.label(),
+                app_core::Quality::from(quality).badge_label()
+            );
         }
     }
 }

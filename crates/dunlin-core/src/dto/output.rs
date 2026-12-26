@@ -35,6 +35,14 @@ impl From<OutputKind> for app_core::OutputKind {
     }
 }
 
+impl OutputKind {
+    /// The icon/text label (F-16), through `app_core`'s own `label()` so a shell cannot
+    /// show a word the desktop does not.
+    pub fn label(self) -> &'static str {
+        app_core::OutputKind::from(self).label()
+    }
+}
+
 /// The output in use right now, as the host describes it — what a shell passes to
 /// [`crate::Core::set_active_output`] and [`crate::Core::create_output_profile`], and
 /// what [`crate::Core::player_state`]'s snapshot echoes back once the engine (or the
@@ -79,6 +87,20 @@ pub struct OutputProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_kind_s_label_is_app_core_s_own() {
+        for kind in [
+            OutputKind::Speaker,
+            OutputKind::Wired,
+            OutputKind::Bluetooth,
+            OutputKind::Usb,
+            OutputKind::Car,
+            OutputKind::Other,
+        ] {
+            assert_eq!(kind.label(), app_core::OutputKind::from(kind).label());
+        }
+    }
 
     #[test]
     fn output_info_round_trips() {
