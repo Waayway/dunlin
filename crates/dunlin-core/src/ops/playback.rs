@@ -113,6 +113,13 @@ impl Core {
         Ok(())
     }
 
+    /// Empties the user queue (the "Clear" on "Next in queue"), leaving the context
+    /// queue untouched.
+    pub async fn clear_user_queue(&self) -> Result<(), FacadeError> {
+        self.services.player.clear_user_queue().await?;
+        Ok(())
+    }
+
     /// Starts playing the queue entry the snapshot named `entry_id`, in whichever of the
     /// two queues it names, keeping the rest of both intact — unlike [`Core::play`] with
     /// [`PlaySource::SingleTrack`], which loads a fresh one-track queue and drops

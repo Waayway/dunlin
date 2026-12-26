@@ -138,6 +138,11 @@ async fn every_exported_transport_call_answers() {
         .await
         .expect("remove_from_queue");
 
+    core.enqueue(vec![album.tracks[3].id.clone()])
+        .await
+        .expect("enqueue");
+    core.clear_user_queue().await.expect("clear_user_queue");
+
     for mode in [
         ShuffleMode::Tracks,
         ShuffleMode::AlbumRuns,

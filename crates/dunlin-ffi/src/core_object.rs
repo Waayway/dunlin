@@ -267,6 +267,14 @@ impl DunlinCore {
             .await
     }
 
+    /// Empties the user queue, leaving the context queue untouched.
+    pub async fn clear_user_queue(&self) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.clear_user_queue().await })
+            .await
+    }
+
     pub async fn set_shuffle(&self, mode: ShuffleMode) -> Result<(), DunlinError> {
         let core = self.core.clone();
         self.runtime

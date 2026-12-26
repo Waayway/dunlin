@@ -64,6 +64,7 @@ fun NowPlayingRoute(
         onRetryLyrics = viewModel::retry,
         onPlayQueueItem = { player.jumpTo(it.entryId) },
         onRemoveQueueItem = { player.removeFromQueue(it.entryId) },
+        onClearUserQueue = player::clearUserQueue,
         actions = actions,
         // Drag the screen down to go back, continuously. The modifier is given here rather
         // than inside the screen because only the route knows what "back" means.

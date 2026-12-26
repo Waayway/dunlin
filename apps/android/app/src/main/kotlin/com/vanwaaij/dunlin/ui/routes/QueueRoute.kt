@@ -16,5 +16,6 @@ fun QueueRoute(player: PlayerViewModel, contentPadding: PaddingValues) {
         contentPadding = contentPadding,
         onPlayNow = { player.jumpTo(it.entryId) },
         onRemove = { player.removeFromQueue(it.entryId) },
+        onClearUserQueue = player::clearUserQueue,
     )
 }

@@ -65,6 +65,7 @@ fun NowPlayingScreen(
     onRetryLyrics: () -> Unit,
     onPlayQueueItem: (QueueItem) -> Unit,
     onRemoveQueueItem: (QueueItem) -> Unit,
+    onClearUserQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = transport.current
@@ -164,6 +165,7 @@ fun NowPlayingScreen(
                     queue = queue,
                     onPlayNow = onPlayQueueItem,
                     onRemove = onRemoveQueueItem,
+                    onClearUserQueue = onClearUserQueue,
                     modifier = Modifier.weight(1f),
                 )
             }

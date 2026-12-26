@@ -39,8 +39,9 @@ fun AccountSection(
         )
         if (user != null) {
             Text(
-                text = "Signing out clears the stored session and the listening state, so " +
-                    "the car will have nothing to resume until you play something again.",
+                text = "Signing out clears the stored session, the listening state and any " +
+                    "tracks kept on this device, so the car will have nothing to resume " +
+                    "until you play something again.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -59,9 +60,9 @@ fun AccountSection(
             title = { Text("Sign out of Dunlin?") },
             text = {
                 Text(
-                    "This clears the stored sign-in and the listening state " +
-                        "(\"Clear listening state\" in Android Auto and car). You will be " +
-                        "asked to sign in again.",
+                    "This clears the stored sign-in, the listening state " +
+                        "(\"Clear listening state\" in Android Auto and car) and any tracks " +
+                        "kept on this device. You will be asked to sign in again.",
                 )
             },
             confirmButton = {

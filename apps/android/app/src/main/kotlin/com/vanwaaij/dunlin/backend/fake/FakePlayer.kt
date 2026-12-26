@@ -101,6 +101,10 @@ internal class FakePlayer(private val shuffleSeed: Long) {
         published = current.copy(userQueue = current.userQueue + tracks.toQueueItems("user"))
     }
 
+    fun clearUserQueue() {
+        published = current.copy(userQueue = emptyList())
+    }
+
     fun removeEntry(entryId: String) {
         published = current.copy(
             userQueue = current.userQueue.filterNot { it.entryId == entryId },

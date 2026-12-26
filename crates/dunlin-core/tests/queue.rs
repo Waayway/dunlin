@@ -171,6 +171,21 @@ fn jumping_to_a_user_queue_entry_keeps_the_context_queue() {
 }
 
 #[test]
+fn clearing_the_user_queue_leaves_the_context_queue_alone() {
+    let core = playing_album();
+    run(core.enqueue(two_favorites(&core))).expect("enqueued");
+
+    run(core.clear_user_queue()).expect("clears the user queue");
+    let snapshot = core.player_state();
+    assert_eq!(snapshot.user_queue.len(), 0);
+    assert_eq!(
+        snapshot.context_queue.len(),
+        4,
+        "the context queue is untouched by clearing the user queue"
+    );
+}
+
+#[test]
 fn every_shuffle_mode_is_reachable_and_off_restores_the_order() {
     let core = playing_album();
     let original: Vec<String> = core

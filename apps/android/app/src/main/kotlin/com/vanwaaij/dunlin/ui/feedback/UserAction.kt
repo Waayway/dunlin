@@ -45,6 +45,9 @@ enum class UserAction(
     /** Tapping a queue row: same reasoning as [RemoveFromQueue], a retry is a guess. */
     JumpInQueue(phrase = null, idempotent = false),
 
+    /** The "Clear" on "Next in queue": idempotent, an empty queue clears to the same thing. */
+    ClearUserQueue(phrase = "clear the next tracks"),
+
     SetShuffle(phrase = null),
     SetRepeat(phrase = null),
     SetVolume(phrase = null),

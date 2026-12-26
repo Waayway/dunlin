@@ -96,6 +96,9 @@ interface Backend {
      */
     suspend fun jumpTo(entryId: String): BackendResult<Unit>
 
+    /** The "Clear" on the "Next in queue" header: empties the user queue only. */
+    suspend fun clearUserQueue(): BackendResult<Unit>
+
     suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit>
 
     suspend fun setRepeat(mode: RepeatMode): BackendResult<Unit>

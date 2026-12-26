@@ -10,6 +10,7 @@ import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.SortOrder
 import com.vanwaaij.dunlin.domain.Track
 import com.vanwaaij.dunlin.domain.TrackId
+import com.vanwaaij.dunlin.domain.trackCountLabel
 import com.vanwaaij.dunlin.images.PlaylistMosaics
 import com.vanwaaij.dunlin.ui.components.DetailHeader
 import com.vanwaaij.dunlin.ui.components.PlaylistMosaic
@@ -55,7 +56,7 @@ fun PlaylistScreen(
                     // tracks to add up.
                     subtitle = listOfNotNull(
                         detail.playlist.creatorName,
-                        "${detail.playlist.trackCount} tracks",
+                        trackCountLabel(detail.playlist.trackCount),
                         DurationFormat.coarse(detail.tracks.sumOf { it.durationMs }),
                         "sorted by ${sort.key.label}",
                     ).joinToString(" · "),

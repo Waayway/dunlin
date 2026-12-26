@@ -132,6 +132,7 @@ private fun QueuePreview() {
             queue = previewQueue,
             onPlayNow = {},
             onRemove = {},
+            onClearUserQueue = {},
         )
     }
 }

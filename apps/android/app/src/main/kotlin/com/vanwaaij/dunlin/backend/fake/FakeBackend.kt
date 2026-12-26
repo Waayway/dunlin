@@ -283,6 +283,11 @@ class FakeBackend(
         BackendResult.Ok(Unit)
     }
 
+    override suspend fun clearUserQueue(): BackendResult<Unit> = mutex.withLock {
+        player.clearUserQueue()
+        BackendResult.Ok(Unit)
+    }
+
     override suspend fun setShuffle(mode: ShuffleMode): BackendResult<Unit> = mutex.withLock {
         player.setShuffle(mode)
         BackendResult.Ok(Unit)
