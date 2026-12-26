@@ -2,6 +2,8 @@ check:
     cargo fmt --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
+    scripts/check-core-deps.sh
+    scripts/check-android-core.sh
 
 run:
     cargo run -p dunlin -- --fake

@@ -93,7 +93,8 @@ impl AudioSource for SlowSource {
 }
 
 fn fixture_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("audio-engine-spool-{name}"));
+    let dir =
+        std::env::temp_dir().join(format!("audio-engine-spool-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -136,7 +137,12 @@ fn bytes_round_trip_through_the_spool_file() {
 #[test]
 fn the_first_bytes_are_readable_before_the_whole_track_has_arrived() {
     let dir = fixture_dir("early-read");
-    let bytes = pattern_bytes(4_096);
+    // `SlowSource` hands over at most 64 bytes per 20ms read, so this fixture takes
+    // 80+ seconds to deliver in full — the test itself never waits for that; it only
+    // reads the first 64 bytes, so a generous bound here still proves "before the
+    // whole track" rather than merely "it eventually returns" (which a 5s bound next
+    // to a fixture quick enough to fully deliver inside 5s would not).
+    let bytes = pattern_bytes(256 * 1024);
     let inner = Box::new(SlowSource {
         cursor: Cursor::new(bytes.clone()),
         delay: Duration::from_millis(20),
@@ -148,7 +154,7 @@ fn the_first_bytes_are_readable_before_the_whole_track_has_arrived() {
     source.read_exact(&mut head).expect("read the first chunk");
     assert_eq!(&head, &bytes[..64]);
     assert!(
-        started.elapsed() < Duration::from_millis(500),
+        started.elapsed() < Duration::from_secs(5),
         "should not have waited anywhere near the whole (slow) track to read the start"
     );
 }

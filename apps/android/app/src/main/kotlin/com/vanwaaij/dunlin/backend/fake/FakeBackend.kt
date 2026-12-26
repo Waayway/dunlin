@@ -32,6 +32,7 @@ import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.PlaylistId
+import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.SearchResults
 import com.vanwaaij.dunlin.domain.Shelf
@@ -75,6 +76,9 @@ class FakeBackend(
 
     /** D17/phase 22a. Nothing here ever touches the network, so it has no effect. */
     private var bufferAheadSetting: BufferAhead = BufferAhead.Long
+
+    /** F-2. Nothing here ever resolves a stream, so there is nothing to apply it to. */
+    private var qualitySetting: Quality = Quality.HiRes
 
     /**
      * Phase 25/D18. This fake never ends a queue on its own, so there is nothing to
@@ -375,6 +379,13 @@ class FakeBackend(
     }
 
     override fun bufferAhead(): BufferAhead = bufferAheadSetting
+
+    override suspend fun setQuality(quality: Quality): BackendResult<Unit> = mutex.withLock {
+        qualitySetting = quality
+        BackendResult.Ok(Unit)
+    }
+
+    override fun quality(): Quality = qualitySetting
 
     override suspend fun setAutoplay(enabled: Boolean): BackendResult<Unit> = mutex.withLock {
         autoplaySetting = enabled

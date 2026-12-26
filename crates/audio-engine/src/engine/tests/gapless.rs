@@ -2,7 +2,10 @@ use super::*;
 
 #[test]
 fn gapless_queue_concatenates_with_no_inserted_frames_for_equal_rates() {
-    let dir = std::env::temp_dir().join("audio-engine-engine-gapless-equal-rate");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-engine-gapless-equal-rate-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path_a = dir.join("a.wav");
     let path_b = dir.join("b.wav");

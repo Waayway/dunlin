@@ -26,6 +26,7 @@ import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.PlaylistId
+import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.SearchResults
 import com.vanwaaij.dunlin.domain.ShuffleMode
@@ -333,6 +334,14 @@ class RustBackend(
     override fun bufferAhead(): BufferAhead {
         val core = ready ?: return BufferAhead.Long
         return RustCalls.readOr(BufferAhead.Long) { EnumMapping.bufferAhead(core.bufferAhead()) }
+    }
+
+    override suspend fun setQuality(quality: Quality): BackendResult<Unit> =
+        onCore { it.setQuality(EnumMapping.quality(quality)) }
+
+    override fun quality(): Quality {
+        val core = ready ?: return Quality.HiRes
+        return RustCalls.readOr(Quality.HiRes) { EnumMapping.quality(core.quality()) }
     }
 
     override suspend fun setAutoplay(enabled: Boolean): BackendResult<Unit> =

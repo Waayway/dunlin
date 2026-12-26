@@ -209,4 +209,15 @@ class RustBackendTest {
         // the point, same reasoning as the audio-cache case above.
         assertTrue(backend.autoplay())
     }
+
+    @Test
+    fun `the quality setting reaches the core, converted (F-2)`() = runTest {
+        val core = FakeCore()
+        val backend = backend(core)
+        ok(backend.setQuality(com.vanwaaij.dunlin.domain.Quality.Lossless))
+        assertTrue(core.calls.any { it == "setQuality:LOSSLESS" })
+        // FakeCore answers a fixed HI_RES — proving the enum converts without throwing is
+        // the point, same reasoning as the autoplay case above.
+        assertEquals(com.vanwaaij.dunlin.domain.Quality.HiRes, backend.quality())
+    }
 }

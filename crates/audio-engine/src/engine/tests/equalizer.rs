@@ -27,7 +27,10 @@ struct Fixture {
 impl Fixture {
     /// A two-second mono sine at `amplitude`.
     fn new(name: &str, amplitude: f32) -> Self {
-        let dir = std::env::temp_dir().join(format!("audio-engine-equalizer-{name}"));
+        let dir = std::env::temp_dir().join(format!(
+            "audio-engine-equalizer-{}-{name}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).expect("a temp dir");
         let path = dir.join("tone.wav");
         let frames = 2 * RATE as usize;

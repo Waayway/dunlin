@@ -241,6 +241,7 @@ mod tests {
             context_id: None,
             context_title: None,
             user_queue: Vec::new(),
+            extra: serde_json::Map::new(),
         };
         hub.save_queue(&snapshot).unwrap();
         assert_eq!(hub.saved_queue(), Some(snapshot));

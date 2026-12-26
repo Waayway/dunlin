@@ -53,6 +53,9 @@ enum class UserAction(
     /** Settings > "Read-ahead" (D17/phase 22a): a write that reaches the core. */
     SetBufferAhead(phrase = "apply the read-ahead setting"),
 
+    /** Settings > "Streaming quality" (F-2): a write that reaches the core. */
+    SetQuality(phrase = "apply the streaming quality setting"),
+
     /** Settings > "Autoplay" (phase 25/D18): a write that reaches the core. */
     SetAutoplay(phrase = "apply the autoplay setting"),
 

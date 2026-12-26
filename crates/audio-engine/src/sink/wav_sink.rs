@@ -86,7 +86,8 @@ mod tests {
 
     #[test]
     fn round_trips_samples_within_quantization_tolerance() {
-        let dir = std::env::temp_dir().join("audio-engine-wav-sink-test");
+        let dir =
+            std::env::temp_dir().join(format!("audio-engine-wav-sink-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("out.wav");
 

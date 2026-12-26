@@ -7,6 +7,7 @@ use app_core::{
 };
 use integration_config::IntegrationsConfig;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::migrate::CURRENT_VERSION;
 use crate::now_playing_tab::NowPlayingTab;
@@ -29,7 +30,9 @@ pub const IMAGE_CACHE_MB_CHOICES: [u64; 5] = [100, 250, 500, 1_000, 2_000];
 /// unknown fields are ignored rather than rejected (no `deny_unknown_fields` anywhere in
 /// this document, including the nested `IntegrationsConfig`: this file is written by the
 /// app itself, so a field a future version added must not make today's build refuse the
-/// whole file — a nested rejection would throw away every other setting with it).
+/// whole file — a nested rejection would throw away every other setting with it). "Ignored"
+/// stops short of "discarded", though: `extra`'s `#[serde(flatten)]` is what keeps a field
+/// this build does not know alive across a load-edit-save cycle instead of dropping it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -136,6 +139,14 @@ pub struct Settings {
     /// No secret is in here and none may be added: the ListenBrainz token and the
     /// Last.fm session key go to the OS keyring through `integrations::SecretStore`.
     pub integrations: IntegrationsConfig,
+
+    /// Every field a newer build wrote that this one does not know, kept verbatim and
+    /// written back out on the next save. Without this, running an older build after a
+    /// newer one (the owner builds multiple branches) would silently strip whatever
+    /// field the newer build added the moment anything else is changed and saved — see
+    /// `migrate.rs`'s doc comment for the full story.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl Default for Settings {
@@ -168,6 +179,7 @@ impl Default for Settings {
             keep_awake: true,
             shortcuts: ShortcutOverrides::default(),
             integrations: IntegrationsConfig::default(),
+            extra: Map::new(),
         }
     }
 }

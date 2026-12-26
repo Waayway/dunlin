@@ -101,7 +101,8 @@ fn volume_half_halves_settled_amplitude() {
 
 #[test]
 fn pause_stops_sample_flow_before_track_end() {
-    let dir = std::env::temp_dir().join("audio-engine-engine-pause");
+    let dir =
+        std::env::temp_dir().join(format!("audio-engine-engine-pause-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let long_fixture = dir.join("long.wav");
     write_sine_wav(&long_fixture, 3.0, 44_100, 440.0);

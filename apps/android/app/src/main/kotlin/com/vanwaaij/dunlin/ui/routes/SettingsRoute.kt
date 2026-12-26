@@ -34,10 +34,14 @@ fun SettingsRoute(
                 store = deps.settings,
                 applyLoginScenario = deps::applyLoginScenario,
                 onSessionReset = login::restore,
+                diagnosticsNow = deps::diagnosticsNow,
+                audioCacheUsageNow = deps.backend::audioCacheUsage,
             )
         },
     )
     val settings by viewModel.state.collectAsStateWithLifecycle()
+    val diagnostics by viewModel.diagnostics.collectAsStateWithLifecycle()
+    val audioCacheUsage by viewModel.audioCacheUsage.collectAsStateWithLifecycle()
     val loginState by login.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -53,7 +57,7 @@ fun SettingsRoute(
         onAudioCacheEnabledChange = viewModel::setAudioCacheEnabled,
         onAudioCacheLimitChange = viewModel::setAudioCacheLimit,
         onClearAudioCache = container::clearAudioCache,
-        audioCacheUsage = container.backend.audioCacheUsage(),
+        audioCacheUsage = audioCacheUsage,
         onThemeChange = viewModel::setTheme,
         onReduceMotionChange = viewModel::setReduceMotion,
         onOpenCarSettings = { navController.navigate(Routes.CAR_SETTINGS) },
@@ -63,9 +67,9 @@ fun SettingsRoute(
         onBackendChange = viewModel::setBackend,
         onLoginScenarioChange = viewModel::setLoginScenario,
         onFakeOutputChange = viewModel::setFakeOutput,
-        diagnostics = container.diagnosticsNow(),
+        diagnostics = diagnostics,
         onCopyDiagnostics = {
-            val text = container.diagnosticsNow().asText()
+            val text = diagnostics.asText()
             clipboard.setPrimaryClip(ClipData.newPlainText("Dunlin diagnostics", text))
         },
         onOpenNotificationSettings = { SystemSettingsLinks.openNotificationSettings(context) },
