@@ -42,8 +42,18 @@ impl AppShell {
                 }),
             )
             .into_any_element(),
+            // The header still renders for an empty playlist (D-16): it is the only
+            // place the page offers rename/delete, and a freshly created playlist
+            // lands here with nothing in it yet.
             Loadable::Ready(detail) if detail.tracks.is_empty() => {
-                empty_line(theme, "No tracks in this playlist yet.").into_any_element()
+                let header = self.playlist_header(theme, &detail, cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.gap)
+                    .child(header)
+                    .child(empty_line(theme, "No tracks in this playlist yet."))
+                    .into_any_element()
             }
             Loadable::Ready(detail) => self.playlist_detail_view(theme, detail, window, cx),
         };
