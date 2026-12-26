@@ -25,6 +25,7 @@ import uniffi.dunlin_ffi.PlaySource
 import uniffi.dunlin_ffi.PlayerListener
 import uniffi.dunlin_ffi.PlayerSnapshot
 import uniffi.dunlin_ffi.PlaylistDetail
+import uniffi.dunlin_ffi.Quality
 import uniffi.dunlin_ffi.RepeatMode
 import uniffi.dunlin_ffi.SearchResults
 import uniffi.dunlin_ffi.ShuffleMode
@@ -143,6 +144,10 @@ internal open class FakeCore(
     override fun bufferAhead(): BufferAhead = BufferAhead.LONG
 
     override suspend fun setBufferAhead(ahead: BufferAhead) = answer("setBufferAhead:$ahead", Unit)
+
+    override fun quality(): Quality = Quality.HI_RES
+
+    override suspend fun setQuality(quality: Quality) = answer("setQuality:$quality", Unit)
 
     override fun autoplay(): Boolean = true
 

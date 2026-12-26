@@ -40,8 +40,25 @@ internal class AndroidPcmOutput : PcmOutput {
     private var routing: AudioRouting.OnRoutingChangedListener? = null
     private val timestamp = AudioTimestamp()
 
-    override fun minBufferBytes(format: PcmFormat): Int =
-        AudioTrack.getMinBufferSize(format.sampleRate, channelMask(format.channels), encoding(format))
+    override fun minBufferBytes(format: PcmFormat): Int {
+        return when (val mask = ChannelMask.forChannelCount(format.channels)) {
+            is ChannelMask.Positional ->
+                AudioTrack.getMinBufferSize(format.sampleRate, mask.mask, encoding(format))
+
+            is ChannelMask.Index -> {
+                // getMinBufferSize has no index-mask overload: ask it for stereo's minimum
+                // frame count instead and scale by this format's own frame size.
+                val stereo = AudioTrack.getMinBufferSize(
+                    format.sampleRate,
+                    AudioFormat.CHANNEL_OUT_STEREO,
+                    encoding(format),
+                )
+                if (stereo <= 0) return stereo
+                val stereoBytesPerFrame = 2 * format.encoding.bytesPerSample
+                (stereo / stereoBytesPerFrame) * format.bytesPerFrame
+            }
+        }
+    }
 
     override fun open(format: PcmFormat, bufferBytes: Int) {
         val built = try {
@@ -56,7 +73,12 @@ internal class AndroidPcmOutput : PcmOutput {
                     AudioFormat.Builder()
                         .setEncoding(encoding(format))
                         .setSampleRate(format.sampleRate)
-                        .setChannelMask(channelMask(format.channels))
+                        .apply {
+                            when (val mask = ChannelMask.forChannelCount(format.channels)) {
+                                is ChannelMask.Positional -> setChannelMask(mask.mask)
+                                is ChannelMask.Index -> setChannelIndexMask(mask.mask)
+                            }
+                        }
                         .build(),
                 )
                 .setBufferSizeInBytes(bufferBytes)
@@ -156,18 +178,6 @@ internal class AndroidPcmOutput : PcmOutput {
     private fun encoding(format: PcmFormat) = when (format.encoding) {
         PcmEncoding.Float -> AudioFormat.ENCODING_PCM_FLOAT
         PcmEncoding.Pcm16 -> AudioFormat.ENCODING_PCM_16BIT
-    }
-
-    /**
-     * Mono and stereo by mask; anything else by channel count, which is what
-     * `AudioFormat.CHANNEL_OUT_DEFAULT` cannot express. TIDAL serves stereo; a 5.1 Dolby
-     * stream would arrive here as 6 and the system's own index mask is the only way to
-     * describe it.
-     */
-    private fun channelMask(channels: Int): Int = when (channels) {
-        1 -> AudioFormat.CHANNEL_OUT_MONO
-        2 -> AudioFormat.CHANNEL_OUT_STEREO
-        else -> (1 shl channels) - 1 // a positional mask of `channels` low bits
     }
 
     private fun Throwable.text() = "${this::class.java.simpleName}: ${message ?: "no message"}"

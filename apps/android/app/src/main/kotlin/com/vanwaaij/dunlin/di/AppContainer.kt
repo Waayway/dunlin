@@ -46,6 +46,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.dunlin_ffi.SecretStoreCallback
@@ -202,9 +204,12 @@ class AppContainer private constructor(
         // Keep the backend's AI filter in step with the setting. A refused write is shown:
         // the setting would otherwise say one thing while the backend did another, which
         // for decision D4 means AI tracks playing after the owner switched them off.
+        // `map { }.distinctUntilChanged()` on the one field each collector cares about —
+        // the pattern `PlaybackLink` already uses — so a change to an unrelated setting
+        // (a theme switch) does not re-push every backend setting and re-persist each one.
         scope.launch {
-            settings.state.collect { current ->
-                backend.setAllowAiTracks(current.allowAiTracks)
+            settings.state.map { it.allowAiTracks }.distinctUntilChanged().collect { allowAiTracks ->
+                backend.setAllowAiTracks(allowAiTracks)
                     .reportFailure(feedback, UserAction.SetAiFilter)
             }
         }
@@ -212,24 +217,31 @@ class AppContainer private constructor(
         // filter above: the setting would otherwise say one thing while the backend did
         // another.
         scope.launch {
-            settings.state.collect { current ->
-                backend.setBufferAhead(current.bufferAhead)
+            settings.state.map { it.bufferAhead }.distinctUntilChanged().collect { bufferAhead ->
+                backend.setBufferAhead(bufferAhead)
                     .reportFailure(feedback, UserAction.SetBufferAhead)
             }
         }
         // Settings > Autoplay (phase 25/D18), the same one-writer reasoning as read-ahead
         // above.
         scope.launch {
-            settings.state.collect { current ->
-                backend.setAutoplay(current.autoplay)
+            settings.state.map { it.autoplay }.distinctUntilChanged().collect { autoplay ->
+                backend.setAutoplay(autoplay)
                     .reportFailure(feedback, UserAction.SetAutoplay)
             }
         }
         // Settings > "Keep played tracks" (D17/phase 22b), the same one-writer reasoning.
         scope.launch {
-            settings.state.collect { current ->
-                backend.setAudioCache(current.audioCache)
+            settings.state.map { it.audioCache }.distinctUntilChanged().collect { audioCache ->
+                backend.setAudioCache(audioCache)
                     .reportFailure(feedback, UserAction.SetAudioCache)
+            }
+        }
+        // Settings > Streaming quality (F-2), the same one-writer reasoning.
+        scope.launch {
+            settings.state.map { it.quality }.distinctUntilChanged().collect { quality ->
+                backend.setQuality(quality)
+                    .reportFailure(feedback, UserAction.SetQuality)
             }
         }
         // Settings > Developer > Pretend output, the fake's stand-in for an AudioManager
@@ -237,8 +249,8 @@ class AppContainer private constructor(
         // real route is pushed by `playback.ActiveOutputs` and must not be fought over.
         if (fake != null) {
             scope.launch {
-                settings.state.collect { current ->
-                    val output = outputFor(current.fakeOutput)
+                settings.state.map { it.fakeOutput }.distinctUntilChanged().collect { fakeOutput ->
+                    val output = outputFor(fakeOutput)
                     fake.applyFakeOutput(output)
                     activeOutput.report(output)
                 }

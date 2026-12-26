@@ -1,4 +1,4 @@
-use gpui::rgb;
+use gpui::{rgb, rgba};
 
 use super::{Theme, sizes};
 
@@ -23,6 +23,8 @@ pub(super) fn palette() -> Theme {
     theme.accent_text = rgb(0xffffff);
     theme.selection = rgb(0xf1c7ad);
     theme.danger = rgb(0xb3261e);
+    // Same as `dark::palette`'s scrim — see its comment.
+    theme.scrim = rgba(0x00000099);
     theme.ai_badge_bg = rgb(0xd6e9f0);
     theme.ai_badge_text = rgb(0x1e6a84);
     // Same reordering as `dark::palette`'s `eq_point_colors` — see its comment.

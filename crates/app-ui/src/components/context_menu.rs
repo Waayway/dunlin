@@ -146,7 +146,9 @@ impl AppShell {
 
     fn is_favorite_target(&self, target: &MenuTarget) -> bool {
         match target {
-            MenuTarget::Track(track) => self.is_favorite_track(&track.id),
+            MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
+                self.is_favorite_track(&track.id)
+            }
             MenuTarget::Album { id, .. } => self.is_favorite_album(id),
             MenuTarget::Artist { id } => self.is_favorite_artist(id),
             MenuTarget::Playlist { playlist, .. } => self.is_favorite_playlist(&playlist.id),
@@ -180,7 +182,10 @@ impl AppShell {
                 self.dispatch_enqueue(tracks, false, cx);
                 self.show_queue_confirmation(window, cx);
             }
-            MenuAction::AddToPlaylist(id) => self.add_tracks_to_playlist(id, tracks, cx),
+            MenuAction::AddToPlaylist(id, name) => {
+                self.add_tracks_to_playlist(id, tracks, cx);
+                window.push_notification(Notification::success(format!("Added to {name}")), cx);
+            }
             MenuAction::NewPlaylist => {
                 self.open_new_playlist(tracks, window, cx);
             }
@@ -191,7 +196,7 @@ impl AppShell {
                 // failure toast names what the user just clicked.
                 let title = menu_state::title(&target);
                 match &target {
-                    MenuTarget::Track(track) => {
+                    MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
                         self.toggle_favorite_track(track.id.clone(), &title, cx)
                     }
                     MenuTarget::Album { id, .. } => {
@@ -209,11 +214,34 @@ impl AppShell {
             MenuAction::CopyShareLink => {
                 if let Some(link) = menu_state::share_link(&target) {
                     cx.write_to_clipboard(ClipboardItem::new_string(link));
+                    window.push_notification(Notification::success("Link copied"), cx);
                 }
             }
-            MenuAction::DeletePlaylist(id) => self.ask_to_delete_playlist(id, cx),
-            MenuAction::BlockArtist(entry) => self.block_artist(entry, cx),
-            MenuAction::BlockTrack(entry) => self.block_track(entry, cx),
+            MenuAction::DeletePlaylist(id, name) => self.ask_to_delete_playlist(id, name, cx),
+            MenuAction::RemoveFromPlaylist { playlist, position } => {
+                self.remove_track_from_playlist(playlist, position, cx)
+            }
+            MenuAction::BlockArtist(entry) => {
+                let name = entry.name.clone();
+                let id = entry.id.clone();
+                self.block_artist(entry, cx);
+                self.show_undo_toast(window, cx, format!("Blocked {name}"), move |shell, cx| {
+                    shell.unblock_artist(id.clone(), cx);
+                });
+            }
+            MenuAction::BlockTrack(entry) => {
+                let title = entry.title.clone();
+                let id = entry.id.clone();
+                self.block_track(entry, cx);
+                self.show_undo_toast(
+                    window,
+                    cx,
+                    format!("Blocked \"{title}\""),
+                    move |shell, cx| {
+                        shell.unblock_track(id.clone(), cx);
+                    },
+                );
+            }
             MenuAction::SetSort(sort) => {
                 if let MenuTarget::TrackSort { list, .. } = &target {
                     self.set_track_sort(list.clone(), sort, cx);
@@ -306,6 +334,80 @@ fn playlist_item(shell: &Entity<AppShell>, playlist: &Playlist) -> PopupMenuItem
     menu_item(
         shell,
         playlist.name.clone(),
-        MenuAction::AddToPlaylist(playlist.id.clone()),
+        MenuAction::AddToPlaylist(playlist.id.clone(), playlist.name.clone()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use app_core::TrackId;
+    use app_settings::{MemoryStore, SettingsHub};
+    use gpui::base::Root;
+    use gpui::{TestAppContext, WindowAppearance};
+
+    use super::*;
+
+    fn shell(cx: &mut TestAppContext) -> Entity<AppShell> {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::theme::set_theme(cx, crate::theme::Theme::dark());
+        });
+        let services = app_fakes::services();
+        let settings = Arc::new(SettingsHub::load(Box::new(MemoryStore::new())));
+        let mut built = None;
+        cx.add_window_view(|window, cx| {
+            let shell = cx.new(|cx| {
+                AppShell::new(
+                    services,
+                    settings,
+                    WindowAppearance::Dark,
+                    None,
+                    None,
+                    window,
+                    cx,
+                )
+            });
+            built = Some(shell.clone());
+            Root::new(shell, window, cx)
+        });
+        built.expect("the shell entity")
+    }
+
+    fn toasts_shown(cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| {
+            let handle = cx.windows().first().copied().expect("a window");
+            handle
+                .update(cx, |_, window, cx| window.notifications(cx).len())
+                .expect("the window is open")
+        })
+    }
+
+    /// D-28: blocking used to make the row vanish with no acknowledgement. Exercises
+    /// `show_undo_toast` directly rather than through `block_track`/`block_artist`
+    /// themselves (which also touch `SettingsHub`'s own background persistence thread —
+    /// a real OS thread the deterministic test scheduler refuses to share, unrelated to
+    /// this fix); `BlockList`'s own block/unblock behaviour is already covered where it
+    /// lives, `app-core`.
+    #[gpui::test]
+    async fn blocking_shows_a_toast_with_an_undo_action(cx: &mut TestAppContext) {
+        let shell = shell(cx);
+        let window = cx.update(|cx| cx.windows().first().copied().expect("a window"));
+
+        cx.update_window(window, |_, window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.show_undo_toast(
+                    window,
+                    cx,
+                    "Blocked \"Amber Static\"".to_string(),
+                    |shell, cx| shell.unblock_track(TrackId::new("track-amber-static-01"), cx),
+                );
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        assert_eq!(toasts_shown(cx), 1, "the block was not acknowledged");
+    }
 }

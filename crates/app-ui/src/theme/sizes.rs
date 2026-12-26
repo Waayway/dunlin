@@ -22,6 +22,7 @@ pub(super) fn base() -> Theme {
         accent_text: placeholder,
         selection: placeholder,
         danger: placeholder,
+        scrim: placeholder,
         ai_badge_bg: placeholder,
         ai_badge_text: placeholder,
         eq_point_colors: [placeholder; 8],

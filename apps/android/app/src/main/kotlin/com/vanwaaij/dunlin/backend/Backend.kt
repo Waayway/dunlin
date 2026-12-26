@@ -23,6 +23,7 @@ import com.vanwaaij.dunlin.domain.PlaySource
 import com.vanwaaij.dunlin.domain.PlayerState
 import com.vanwaaij.dunlin.domain.PlaylistDetail
 import com.vanwaaij.dunlin.domain.PlaylistId
+import com.vanwaaij.dunlin.domain.Quality
 import com.vanwaaij.dunlin.domain.RepeatMode
 import com.vanwaaij.dunlin.domain.SearchResults
 import com.vanwaaij.dunlin.domain.ShuffleMode
@@ -201,6 +202,15 @@ interface Backend {
 
     /** The backend's own answer, so the Settings row cannot disagree with it. */
     fun bufferAhead(): BufferAhead
+
+    /**
+     * F-2: what the stream resolver targets. Applies from the next stream resolve on —
+     * the track already playing keeps the quality it was resolved at.
+     */
+    suspend fun setQuality(quality: Quality): BackendResult<Unit>
+
+    /** The backend's own answer, so the Settings row cannot disagree with it. */
+    fun quality(): Quality
 
     /**
      * Phase 25/D18: when the queue runs out (repeat off, nothing queued after the

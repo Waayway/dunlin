@@ -37,6 +37,7 @@ pub fn map_track(track: &TidalTrack) -> Track {
                 .as_ref()
                 .and_then(|album| album.release_date.as_deref())
                 .and_then(parse_release_year),
+            ..TrackMeta::default()
         },
         id: TrackId::new(track.id.to_string()),
         title: track.title.clone(),

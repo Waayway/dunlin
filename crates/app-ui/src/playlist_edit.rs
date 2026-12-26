@@ -3,6 +3,7 @@ use gpui::{Context, Window};
 
 use crate::app::AppShell;
 use crate::loadable::{Loadable, run_through_background};
+use crate::nav::{NavAction, Route};
 
 /// The one place a playlist-write `CoreError` becomes the line `playlist_error` shows
 /// (D20): a plain line via `user_message`, with the real error and its cause chain
@@ -74,6 +75,7 @@ impl AppShell {
         let library = self.services.library.clone();
         let runtime = self.services.background.clone();
         let tracks = draft.tracks;
+        let created_title = title.clone();
         cx.spawn(async move |this, cx| {
             let result = run_through_background(runtime, async move {
                 let playlist = library.create_playlist(title, String::new(), false).await?;
@@ -87,7 +89,10 @@ impl AppShell {
             .await;
             let _ = this.update(cx, |shell, cx| {
                 match result {
-                    Ok(_) => shell.reload_playlists(cx),
+                    Ok(_) => {
+                        shell.reload_playlists(cx);
+                        shell.show_success_toast(format!("Created {created_title}"), cx);
+                    }
                     Err(err) => shell.playlist_error = Some(playlist_failure(err)),
                 }
                 cx.notify();
@@ -159,10 +164,16 @@ impl AppShell {
     }
 
     /// Deleting is destructive and irreversible on a real account, so it asks first —
-    /// `pending_delete` is what the confirmation dialog renders from.
-    pub(crate) fn ask_to_delete_playlist(&mut self, playlist: PlaylistId, cx: &mut Context<Self>) {
+    /// `pending_delete` is what the confirmation dialog renders from. Carries the name
+    /// along with the id so the dialog can say which playlist, not its id (D-3).
+    pub(crate) fn ask_to_delete_playlist(
+        &mut self,
+        playlist: PlaylistId,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
         self.playlist_error = None;
-        self.pending_delete = Some(playlist);
+        self.pending_delete = Some((playlist, name));
         cx.notify();
     }
 
@@ -172,22 +183,29 @@ impl AppShell {
     }
 
     pub(crate) fn confirm_delete_playlist(&mut self, cx: &mut Context<Self>) {
-        let Some(playlist) = self.pending_delete.take() else {
+        let Some((playlist, _name)) = self.pending_delete.take() else {
             return;
         };
         cx.notify();
         let library = self.services.library.clone();
         let runtime = self.services.background.clone();
+        let to_delete = playlist.clone();
         cx.spawn(async move |this, cx| {
             let result =
                 run_through_background(
                     runtime,
-                    async move { library.delete_playlist(playlist).await },
+                    async move { library.delete_playlist(to_delete).await },
                 )
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 match result {
-                    Ok(()) => shell.reload_playlists(cx),
+                    Ok(()) => {
+                        shell.reload_playlists(cx);
+                        // Its own page cannot show a playlist that no longer exists.
+                        if matches!(shell.route(), Route::Playlist(open) if *open == playlist) {
+                            shell.navigate(NavAction::GoHome, cx);
+                        }
+                    }
                     Err(err) => shell.playlist_error = Some(playlist_failure(err)),
                 }
                 cx.notify();

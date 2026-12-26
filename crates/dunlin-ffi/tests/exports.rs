@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use dunlin_core::dto::{
     AudioCacheLimit, AudioCacheSettings, BufferAhead, EqEditTarget, EqPreset, EqualizerSettings,
-    LoginStatus, OutputInfo, OutputKind, PlaySource, PlaybackStatus, PlayerSnapshot, RepeatMode,
-    ShuffleMode, SleepTimer,
+    LoginStatus, OutputInfo, OutputKind, PlaySource, PlaybackStatus, PlayerSnapshot, Quality,
+    RepeatMode, ShuffleMode, SleepTimer,
 };
 use dunlin_ffi::{DunlinCore, DunlinError, PlayerListener, SecretStoreCallback};
 
@@ -189,6 +189,12 @@ async fn every_exported_login_and_settings_call_answers() {
         .await
         .expect("set_buffer_ahead");
     assert_eq!(core.buffer_ahead(), BufferAhead::Standard);
+
+    assert_eq!(core.quality(), Quality::HiRes, "F-2: Max by default");
+    core.set_quality(Quality::Lossless)
+        .await
+        .expect("set_quality");
+    assert_eq!(core.quality(), Quality::Lossless);
 
     let off = core.audio_cache();
     assert!(!off.enabled, "D17/phase 22b: off by default");

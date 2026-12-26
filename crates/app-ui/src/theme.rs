@@ -35,6 +35,10 @@ pub struct Theme {
     /// on top of it stays readable — a selection must not look like a filled button.
     pub selection: Rgba,
     pub danger: Rgba,
+    /// The dimmed backdrop behind a modal dialog (D-19): translucent, so the page is
+    /// still recognisable through it, and the same colour on both palettes — it dims
+    /// whatever is behind it rather than reading as part of either theme.
+    pub scrim: Rgba,
     /// The "AI" badge pill: accent-tinted, so it reads as a distinct label from the
     /// neutral grey "E" explicit badge rather than a second copy of it.
     pub ai_badge_bg: Rgba,

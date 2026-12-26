@@ -1,5 +1,5 @@
 use app_core::{EqEditTarget, EqPoint, EqPreset, EqualizerSettings, OutputKey, auto_preamp_db};
-use gpui::Context;
+use gpui::{Context, Window};
 
 use crate::app::AppShell;
 
@@ -141,10 +141,24 @@ impl AppShell {
     /// pre-amp, distinct from clicking the Flat preset pill (which keeps the drawn
     /// curve underneath for an A/B comparison). Resets whichever profile is the edit
     /// target, not necessarily Default.
-    pub(crate) fn reset_equalizer(&mut self, cx: &mut Context<Self>) {
+    ///
+    /// D-31: a hand-drawn curve used to be one click from gone, with no way back. The
+    /// curve this was about to throw away is kept right here, in the Undo action's own
+    /// closure, rather than re-derived later — so Undo restores exactly what was there,
+    /// even if the editor has since moved on to a different output's profile. Resetting
+    /// an already-flat equalizer has nothing to lose, so it skips the toast.
+    pub(crate) fn reset_equalizer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.eq_editor.edit_target.clone();
+        let previous = self.eq_settings();
         self.edit_eq_target(cx, |_| EqualizerSettings::flat());
         self.eq_editor.selected = 0;
         cx.notify();
+        if previous.is_flat() {
+            return;
+        }
+        self.show_undo_toast(window, cx, "Equalizer reset", move |shell, cx| {
+            shell.edit_target_equalizer(&target, cx, |_| previous.clone());
+        });
     }
 
     /// Reads the edit target's current curve, lets `f` compute the next one, and writes
@@ -158,6 +172,19 @@ impl AppShell {
         f: impl FnOnce(EqualizerSettings) -> EqualizerSettings,
     ) {
         let target = self.eq_editor.edit_target.clone();
+        self.edit_target_equalizer(&target, cx, f);
+    }
+
+    /// [`Self::edit_eq_target`] for a target named explicitly rather than read off
+    /// `self.eq_editor.edit_target` — what `reset_equalizer`'s Undo action needs: by
+    /// the time it runs, the editor may already be showing a different profile.
+    fn edit_target_equalizer(
+        &mut self,
+        target: &EqEditTarget,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(EqualizerSettings) -> EqualizerSettings,
+    ) {
+        let target = target.clone();
         self.edit_equalizer(
             move |settings| {
                 let next = f(settings.target_equalizer(&target).clone());
@@ -170,7 +197,37 @@ impl AppShell {
 
 #[cfg(test)]
 mod tests {
+    use app_core::{BandKind, ParametricEq};
+    use app_settings::Settings;
+
     use super::*;
+
+    /// D-31's reducer test, at the `Settings` layer `reset_equalizer` and its Undo
+    /// action both write through (`target_equalizer`/`set_target_equalizer`): a
+    /// hand-drawn curve survives a reset-then-undo round trip bit for bit, the same
+    /// guarantee `reset_equalizer` gives by capturing the previous value itself rather
+    /// than trying to reconstruct it later.
+    #[test]
+    fn resetting_the_equalizer_then_undoing_restores_the_drawn_curve() {
+        let mut settings = Settings::default();
+        let drawn = EqualizerSettings {
+            preset: EqPreset::Custom,
+            custom: ParametricEq::new([EqPoint::new(BandKind::Peak, 1_000.0, 4.0, 1.0, true)]),
+            preamp_db: -3.0,
+            auto_headroom: false,
+        };
+        settings.set_target_equalizer(&EqEditTarget::Default, drawn.clone());
+        assert!(!drawn.is_flat(), "the fixture needs something to lose");
+
+        // Reset: exactly what `reset_equalizer` does — capture, then overwrite.
+        let previous = settings.target_equalizer(&EqEditTarget::Default).clone();
+        settings.set_target_equalizer(&EqEditTarget::Default, EqualizerSettings::flat());
+        assert!(settings.target_equalizer(&EqEditTarget::Default).is_flat());
+
+        // Undo: what the toast's action runs.
+        settings.set_target_equalizer(&EqEditTarget::Default, previous);
+        assert_eq!(settings.target_equalizer(&EqEditTarget::Default), &drawn);
+    }
 
     #[test]
     fn frequency_steps_move_a_semitone_or_half_an_octave_and_clamp() {

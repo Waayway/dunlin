@@ -18,6 +18,14 @@ pub struct TrackMeta {
     /// The release year of the album this track is on, where the payload embeds the
     /// album's `releaseDate`.
     pub release_year: Option<u16>,
+    /// This entry's 0-based position in the playlist, as the catalog fetched it —
+    /// `None` outside a playlist fetch. TIDAL's remove-item call is index-based, and
+    /// that index is this field, never a row's position on screen: a block/clean
+    /// filter can drop an earlier entry and the owner's chosen sort can move rows
+    /// around, either of which would shift a screen-row index onto the wrong track.
+    /// Carried through [`crate::CatalogFilter::tracks`] and any later sort unchanged,
+    /// since both only reorder or drop whole `Track` values rather than rebuild them.
+    pub playlist_position: Option<u64>,
 }
 
 #[cfg(test)]
@@ -30,5 +38,6 @@ mod tests {
         assert_eq!(meta.popularity, 0);
         assert_eq!(meta.added_at, None);
         assert_eq!(meta.release_year, None);
+        assert_eq!(meta.playlist_position, None);
     }
 }

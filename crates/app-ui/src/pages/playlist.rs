@@ -1,5 +1,5 @@
 use app_catalog::TrackListKind;
-use app_core::{PlayContext, PlaylistDetail, PlaylistId};
+use app_core::{PlayContext, PlaylistDetail};
 use gpui::{
     AnyElement, Context, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*,
 };
@@ -42,8 +42,18 @@ impl AppShell {
                 }),
             )
             .into_any_element(),
+            // The header still renders for an empty playlist (D-16): it is the only
+            // place the page offers rename/delete, and a freshly created playlist
+            // lands here with nothing in it yet.
             Loadable::Ready(detail) if detail.tracks.is_empty() => {
-                empty_line(theme, "No tracks in this playlist yet.").into_any_element()
+                let header = self.playlist_header(theme, &detail, cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.gap)
+                    .child(header)
+                    .child(empty_line(theme, "No tracks in this playlist yet."))
+                    .into_any_element()
             }
             Loadable::Ready(detail) => self.playlist_detail_view(theme, detail, window, cx),
         };
@@ -83,17 +93,21 @@ impl AppShell {
                 Some(index) => {
                     let track = &tracks[index];
                     let context = PlayContext::Playlist(detail.playlist.id.clone());
-                    // A playlist's rows get one extra control the catalog pages do not
-                    // have: taking this entry out of the playlist (by position — see
-                    // `Library::remove_track_from_playlist`).
-                    let remove = this
-                        .playlist_remove_button(&theme, &detail.playlist.id, index, cx)
-                        .into_any_element();
+                    // Taking this entry out of the playlist lives in the row's own
+                    // "⋯" menu (`MenuTarget::PlaylistTrack`), keyed by its fetch
+                    // position — never this row's index on screen, which a sort or a
+                    // block/clean filter can move away from the entry it once matched
+                    // (D-1). A track somehow missing a position (never happens past a
+                    // real fetch) simply gets no "Remove from playlist" row.
+                    let remove_from_playlist = track
+                        .meta
+                        .playlist_position
+                        .map(|position| (detail.playlist.id.clone(), position as usize));
                     this.track_row_with(
                         &theme,
                         track,
                         TrackRowOptions {
-                            trailing: vec![remove],
+                            remove_from_playlist,
                             ..TrackRowOptions::play_from(
                                 track,
                                 tracks.clone(),
@@ -200,30 +214,5 @@ impl AppShell {
                     ),
             )
             .into_any_element()
-    }
-
-    fn playlist_remove_button(
-        &mut self,
-        theme: &Theme,
-        playlist: &PlaylistId,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let target = playlist.clone();
-        div()
-            .id(SharedString::from(format!(
-                "playlist-remove-{playlist}-{index}"
-            )))
-            .px(theme.gap_small)
-            .rounded(theme.radius_small)
-            .cursor_pointer()
-            .text_color(theme.text_muted)
-            .hover(|row| row.text_color(theme.danger))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                // Otherwise the row underneath would start playing the track as well.
-                cx.stop_propagation();
-                this.remove_track_from_playlist(target.clone(), index, cx);
-            }))
-            .child("✕")
     }
 }
