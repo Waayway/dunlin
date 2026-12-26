@@ -34,12 +34,18 @@ impl AppShell {
         } else {
             "placeholder".to_string()
         };
-        let cover = self.cover(theme, &cover_seed, vm.cover.as_ref(), px(48.0), cx);
         let cover_wrapper = div()
             .id("player-bar-cover")
             .w(px(48.0))
             .h(px(48.0))
-            .child(cover)
+            .when(vm.has_track, |wrapper| {
+                wrapper.child(self.cover(theme, &cover_seed, vm.cover.as_ref(), px(48.0), cx))
+            })
+            // Nothing loaded: a quiet empty tile, not a generated placeholder cover that
+            // reads as a real album.
+            .when(!vm.has_track, |wrapper| {
+                wrapper.rounded(theme.radius).bg(theme.surface_hover)
+            })
             .when(vm.has_track, |wrapper| {
                 wrapper
                     .cursor_pointer()

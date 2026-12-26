@@ -39,7 +39,7 @@ impl AppShell {
             .items_center()
             .justify_end()
             .gap(theme.gap)
-            .when(widths.show_quality, |row| {
+            .when(widths.show_quality && vm.has_track, |row| {
                 row.child(quality_badge(theme, vm.quality_label.clone()))
             })
             // The speed, in words, only when it is not the normal one — a `1x` badge
