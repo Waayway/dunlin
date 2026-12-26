@@ -11,7 +11,7 @@ mod secret_service_backend;
 mod secret_session_store;
 mod session_store;
 
-pub use chooser::choose_store;
+pub use chooser::{choose_store, choose_store_or_memory};
 #[cfg(not(target_os = "android"))]
 pub use chooser::open_default_store;
 pub use error::StoreError;
