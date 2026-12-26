@@ -450,11 +450,51 @@ fn enqueueing_nothing_is_a_no_op() {
     assert!(user_ids(&q).is_empty());
 }
 
+/// Owner decision (phase 34): a "Play next"/"Add to queue" list survives starting
+/// something else — it used to be cleared here, tied to the context it was built
+/// against, until the owner decided a manually built list is the listener's own and
+/// should outlive the context that happened to be playing when they built it.
 #[test]
-fn loading_a_new_context_clears_the_user_queue() {
+fn loading_a_new_context_keeps_the_user_queue() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("kept")]);
+    q.load(many(3), 0, 0);
+    assert_eq!(user_ids(&q), ["kept"]);
+}
+
+/// The one exception: a user-queue track actually playing is abandoned, same as a
+/// context jump would abandon it — the newly loaded context's own `start_index`
+/// becomes current, not whatever the user queue was mid-playing.
+#[test]
+fn loading_a_new_context_abandons_a_playing_user_queue_track_but_keeps_the_rest() {
+    let mut q = Queue::new(tracks(), 0);
+    q.enqueue_last(vec![track("playing"), track("kept")]);
+    q.advance();
+    assert_eq!(current_id(&q).as_deref(), Some("playing"));
+
+    q.load(many(3), 1, 0);
+
+    assert_eq!(
+        user_ids(&q),
+        ["kept"],
+        "the one that was playing is gone, not requeued"
+    );
+    assert!(q.current_user_track().is_none());
+    assert_eq!(
+        current_id(&q).as_deref(),
+        Some("t1"),
+        "the new context's own start index"
+    );
+}
+
+/// `clear_user_queue` and sign-out (the player's own `load_queue(Vec::new(), ...)`
+/// plus an explicit `clear_user_queue` call, see `app-ui`/`dunlin-core`) are the only
+/// two things that still empty it outright.
+#[test]
+fn clear_user_queue_still_empties_it() {
     let mut q = Queue::new(tracks(), 0);
     q.enqueue_last(vec![track("stale")]);
-    q.load(many(3), 0, 0);
+    q.clear_user_queue();
     assert!(user_ids(&q).is_empty());
 }
 

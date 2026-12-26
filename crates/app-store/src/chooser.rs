@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{FileStore, KeyringBackend, KeyringStore, SessionStore};
+use crate::{FileStore, KeyringBackend, KeyringStore, MemoryStore, SessionStore};
 
 /// Picks the OS keyring if `backend` answers a `get()` round trip (which a real startup
 /// needs to do anyway, to find out whether a session is already saved), otherwise falls
@@ -12,6 +12,31 @@ pub fn choose_store(
     match backend.get() {
         Ok(_) => Box::new(KeyringStore::new(backend)),
         Err(_) => Box::new(FileStore::at(fallback_path)),
+    }
+}
+
+/// As [`choose_store`], but for when there is no safe path to fall back to at all
+/// (`ProjectDirs` could not resolve the app data directory) — refuses the /tmp session
+/// fallback (F-23: a predictable, shared path on a multi-user box, readable by whoever
+/// guesses the app name) in favour of an in-memory store, with one warning, rather than
+/// silently writing the session somewhere every local user can read.
+pub fn choose_store_or_memory(
+    backend: Box<dyn KeyringBackend>,
+    fallback_path: Option<PathBuf>,
+) -> Box<dyn SessionStore> {
+    if let Some(path) = fallback_path {
+        return choose_store(backend, path);
+    }
+    match backend.get() {
+        Ok(_) => Box::new(KeyringStore::new(backend)),
+        Err(_) => {
+            tracing::warn!(
+                "no app data directory to fall back to and the OS keyring did not answer, so \
+                 the session will not be saved between runs (kept in memory only) rather than \
+                 written to a shared /tmp path"
+            );
+            Box::new(MemoryStore::new())
+        }
     }
 }
 
@@ -34,20 +59,37 @@ pub fn open_default_store(
     app_organization: &str,
     app_name: &str,
 ) -> std::io::Result<Box<dyn SessionStore>> {
+    // `None` when `ProjectDirs` cannot resolve a home directory at all — refused (F-23)
+    // rather than falling back to a predictable, shared `/tmp` path every local user can
+    // read; see `choose_store_or_memory`.
     let fallback_path = directories::ProjectDirs::from(app_qualifier, app_organization, app_name)
-        .map(|dirs| dirs.data_dir().join("session.json"))
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("{app_name}-session.json")));
-    if let Some(parent) = fallback_path.parent() {
+        .map(|dirs| dirs.data_dir().join("session.json"));
+    if let Some(path) = &fallback_path
+        && let Some(parent) = path.parent()
+    {
         std::fs::create_dir_all(parent)?;
     }
 
     if !crate::keyring_is_persistent() {
-        tracing::warn!(
-            "this build of `keyring` has no backend for this OS, so the session goes into \
-             {} instead; rebuild with the right keyring feature (see app-store/Cargo.toml)",
-            fallback_path.display()
-        );
-        return Ok(Box::new(FileStore::at(fallback_path)));
+        return Ok(match fallback_path {
+            Some(path) => {
+                tracing::warn!(
+                    "this build of `keyring` has no backend for this OS, so the session goes \
+                     into {} instead; rebuild with the right keyring feature (see \
+                     app-store/Cargo.toml)",
+                    path.display()
+                );
+                Box::new(FileStore::at(path))
+            }
+            None => {
+                tracing::warn!(
+                    "this build of `keyring` has no backend for this OS, and no app data \
+                     directory could be resolved either, so the session will not be saved \
+                     between runs (kept in memory only)"
+                );
+                Box::new(MemoryStore::new())
+            }
+        });
     }
 
     let store = match crate::SecretServiceBackend::new(keyring_service, keyring_account) {
@@ -56,9 +98,18 @@ pub fn open_default_store(
                 backend = crate::keyring_backend_name(),
                 "the session is stored in the OS keyring"
             );
-            choose_store(Box::new(backend), fallback_path)
+            choose_store_or_memory(Box::new(backend), fallback_path)
         }
-        Err(_) => Box::new(FileStore::at(fallback_path)),
+        Err(_) => match fallback_path {
+            Some(path) => Box::new(FileStore::at(path)) as Box<dyn SessionStore>,
+            None => {
+                tracing::warn!(
+                    "no keyring and no app data directory to fall back to, so the session will \
+                     not be saved between runs (kept in memory only)"
+                );
+                Box::new(MemoryStore::new())
+            }
+        },
     };
     Ok(store)
 }

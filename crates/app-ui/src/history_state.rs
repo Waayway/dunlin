@@ -78,6 +78,16 @@ pub fn plays_label(plays: u32) -> String {
     }
 }
 
+/// The "Recently played" empty state (D18): filtering to nothing must not claim the
+/// user has never listened to anything — it says so only when `filter_text` is empty.
+pub fn empty_history_message(filter_text: &str) -> String {
+    if filter_text.is_empty() {
+        "Nothing here yet. Tracks show up once you have listened to them.".to_string()
+    } else {
+        format!("No plays match \"{filter_text}\".")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +96,22 @@ mod tests {
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
     const DAY: u64 = 24 * HOUR;
+
+    #[test]
+    fn an_empty_filter_says_never_listened() {
+        assert_eq!(
+            empty_history_message(""),
+            "Nothing here yet. Tracks show up once you have listened to them."
+        );
+    }
+
+    #[test]
+    fn a_non_matching_filter_names_itself_instead_of_claiming_no_history() {
+        assert_eq!(
+            empty_history_message("harbor"),
+            "No plays match \"harbor\"."
+        );
+    }
 
     #[test]
     fn relative_time_covers_every_band() {

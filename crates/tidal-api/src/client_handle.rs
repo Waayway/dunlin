@@ -15,6 +15,10 @@ pub struct ClientHandle {
     /// `playlist creator id -> display name` (or `None` when none could be had),
     /// filled in by `resolve_creator_name` at most once per id per session.
     creator_names: Mutex<HashMap<u64, Option<String>>>,
+    /// Single-flights every refresh (opportunistic or forced): only one ever talks to
+    /// TIDAL at a time. An async mutex, not the plain one `client` uses, because a
+    /// refresh holds it across a network `.await`.
+    refresh_lock: tokio::sync::Mutex<()>,
 }
 
 impl ClientHandle {
@@ -23,6 +27,7 @@ impl ClientHandle {
             client: Mutex::new(client),
             store,
             creator_names: Mutex::new(HashMap::new()),
+            refresh_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -83,6 +88,23 @@ impl ClientHandle {
         *self.lock() = client;
     }
 
+    /// As [`Self::replace`], but writes only the session/auth half of a refreshed
+    /// client, leaving `user_info` exactly as it is on the live client. What
+    /// [`Self::ensure_fresh_token`] uses instead of [`Self::replace`]: a token
+    /// refresh's own clone is taken before its network call, so writing it back
+    /// wholesale could stomp a `user_info` a concurrent `TidalSession::
+    /// refresh_country_code` wrote in the meantime (or vice versa — see
+    /// [`Self::replace_user_info`]), regardless of which finished last.
+    pub fn replace_session(&self, session: tidlers::TidalSession) {
+        self.lock().session = session;
+    }
+
+    /// As [`Self::replace_session`], the other half: writes only `user_info`, leaving
+    /// the session/auth untouched. What `TidalSession::refresh_country_code` uses.
+    pub fn replace_user_info(&self, user_info: Option<tidlers::client::models::user::User>) {
+        self.lock().user_info = user_info;
+    }
+
     pub fn persist(&self) -> Result<(), TidalApiError> {
         let json = self.snapshot().get_json();
         self.store
@@ -105,28 +127,63 @@ impl ClientHandle {
         }
     }
 
-    /// Refreshes the access token if it is (or, with `force`, regardless of whether
-    /// it is) about to expire, persisting the refresh when one happened. A missing
-    /// refresh token (device-code sessions do not always carry one) is not an error
-    /// for an opportunistic (`force == false`) refresh: the call proceeds with
-    /// whatever access token is already in hand.
-    async fn ensure_fresh_token(&self, force: bool) -> Result<(), tidlers::TidalError> {
+    /// Refreshes the access token if it is about to expire, persisting the refresh
+    /// when one happened. Never an error: a missing refresh token (device-code
+    /// sessions do not always carry one) or a network failure just leaves whatever
+    /// access token is already in hand, since this is a background opportunity, not a
+    /// response to a rejection.
+    ///
+    /// Single-flighted through `refresh_lock` so two concurrent calls landing here at
+    /// once (both near the token's natural expiry) do not both hit the network: the
+    /// second one re-snapshots once it has the lock, and `tidlers::
+    /// refresh_access_token`'s own expiry check sees whatever the first one just did.
+    async fn ensure_fresh_token(&self) {
+        let _guard = self.refresh_lock.lock().await;
         let mut client = self.snapshot();
-        match client.refresh_access_token(force).await {
+        match client.refresh_access_token(false).await {
             Ok(true) => {
-                self.replace(client);
+                self.replace_session(client.session);
                 if let Err(err) = self.persist() {
                     tracing::debug!(error = %err, "could not persist the refreshed session");
                 }
-                Ok(())
             }
-            Ok(false) => Ok(()),
-            Err(err) if !force => {
+            Ok(false) => {}
+            Err(err) => {
                 tracing::debug!(error = %err, "skipped an opportunistic token refresh");
-                Ok(())
             }
-            Err(err) => Err(err),
         }
+    }
+
+    /// Forces a refresh — what `call_raw` does once `f` reports `rejected_token` was
+    /// refused — unless the live access token has already moved past
+    /// `rejected_token`, in which case someone else's concurrent forced refresh
+    /// already fixed the exact thing this call hit, and reusing it is both sufficient
+    /// and the only thing that is safe: if TIDAL rotates the refresh token on use, a
+    /// second forced refresh against the same (by now spent) refresh token would
+    /// itself fail and could log the session out from under a call that only wanted a
+    /// retry.
+    ///
+    /// Note `rejected_token` has to be observed *before* `f` ran, not re-read here:
+    /// by the time a caller that lost the race for `refresh_lock` gets it, the other
+    /// caller's refresh may already be long done, so comparing against "whatever is
+    /// live right now" would never catch it — only the token that was live when `f`
+    /// was attempted (and got rejected) proves whether this call's own reason to
+    /// refresh is still current.
+    async fn force_fresh_token_past(
+        &self,
+        rejected_token: Option<String>,
+    ) -> Result<(), tidlers::TidalError> {
+        let _guard = self.refresh_lock.lock().await;
+        let mut client = self.snapshot();
+        if client.session.auth.access_token != rejected_token {
+            return Ok(());
+        }
+        client.refresh_access_token(true).await?;
+        self.replace_session(client.session);
+        if let Err(err) = self.persist() {
+            tracing::debug!(error = %err, "could not persist the refreshed session");
+        }
+        Ok(())
     }
 
     /// Runs one TIDAL API call: refreshes the access token first, then calls `f`
@@ -151,12 +208,14 @@ impl ClientHandle {
         F: Fn(tidlers::TidalClient) -> Fut,
         Fut: std::future::Future<Output = Result<T, tidlers::TidalError>>,
     {
-        self.ensure_fresh_token(false).await?;
-        match f(self.snapshot()).await {
+        self.ensure_fresh_token().await;
+        let snapshot = self.snapshot();
+        let rejected_token = snapshot.session.auth.access_token.clone();
+        match f(snapshot).await {
             Ok(value) => Ok(value),
             Err(err) if is_auth_error(&err) => {
                 tracing::debug!("retrying a tidal api call after a forced token refresh");
-                self.ensure_fresh_token(true).await?;
+                self.force_fresh_token_past(rejected_token).await?;
                 f(self.snapshot()).await
             }
             Err(err) => Err(err),

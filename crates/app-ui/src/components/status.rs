@@ -3,6 +3,7 @@ use gpui::{
 };
 
 use crate::theme::Theme;
+use crate::theme::type_scale::TypeScaleExt;
 
 /// A detail page's frame for a route whose `content_area` no longer scrolls for it
 /// (the playlist/album pages' virtualized track list brings its own scroll instead —
@@ -27,6 +28,16 @@ pub fn detail_page_frame<E: IntoElement>(
 /// The line shown while a `Loadable` is `NotRequested`/`Loading`.
 pub fn loading_line(theme: &Theme) -> impl IntoElement + use<> {
     div().text_color(theme.text_muted).child("Loading…")
+}
+
+/// A small status line for "a fresher load is already running, but what is on screen
+/// is still worth keeping" (D15) — unlike `loading_line`, which replaces the page,
+/// this sits above results that stay exactly where they were.
+pub fn searching_line(theme: &Theme) -> impl IntoElement + use<> {
+    div()
+        .text_color(theme.text_muted)
+        .type_caption()
+        .child("Searching…")
 }
 
 /// The line shown for a `Loadable::Ready` with nothing in it.
@@ -73,6 +84,10 @@ where
     div()
         .flex()
         .flex_col()
+        // Without this, a flex column's default cross-axis stretch makes the button
+        // (and the line above it) as wide as whatever page padding leaves it — "Retry"
+        // stretching across the page like a text field (D41).
+        .items_start()
         .gap(theme.gap_small)
         .child(error_line(theme, message))
         .child(retry_button(theme, id, on_click))

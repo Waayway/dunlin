@@ -1,8 +1,8 @@
 use std::sync::mpsc::Sender;
 
 use app_core::{
-    CoreError, LoudnessCache, PlayReporter, PlayerState, QualityPreference, RepeatMode,
-    ShuffleMode, StreamResolver, Track,
+    CatalogFilter, CoreError, LoudnessCache, PlayReporter, PlayerState, QualityPreference,
+    RepeatMode, ShuffleMode, StreamResolver, Track,
 };
 use audio_engine::engine::Command;
 
@@ -23,15 +23,22 @@ pub(crate) struct Ops<'a> {
     pub(crate) reporter: &'a dyn PlayReporter,
     pub(crate) preference: QualityPreference,
     pub(crate) deps: SourceDeps<'a>,
+    /// The live block/clean/AI-allow rule (D4), applied to tracks entering the user
+    /// queue — `load_queue`/`restore_queue` apply the same rule to the context queue
+    /// (see `EnginePlayer::playable_from`); between the two, nothing unplayable can
+    /// ever reach either queue.
+    pub(crate) filter: CatalogFilter,
 }
 
 impl Ops<'_> {
     pub(crate) async fn enqueue_next(&self, tracks: Vec<Track>) -> Result<(), CoreError> {
+        let tracks = self.filter.playable(tracks);
         let was_empty = self.edit(|queue| queue.enqueue_next(tracks)).await;
         self.start_current_if(was_empty).await
     }
 
     pub(crate) async fn enqueue_last(&self, tracks: Vec<Track>) -> Result<(), CoreError> {
+        let tracks = self.filter.playable(tracks);
         let was_empty = self.edit(|queue| queue.enqueue_last(tracks)).await;
         self.start_current_if(was_empty).await
     }

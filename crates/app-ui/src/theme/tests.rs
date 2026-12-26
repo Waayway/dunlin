@@ -2,7 +2,7 @@ use app_settings::ThemeChoice;
 use gpui::{Hsla, WindowAppearance};
 
 use super::kit::kit_colors;
-use super::{Theme, contrast_ratio, is_dark};
+use super::{Theme, contrast_ratio, is_dark, relative_luminance};
 
 const BODY_TEXT_MIN: f32 = 4.5;
 const UI_BORDER_MIN: f32 = 3.0;
@@ -143,6 +143,33 @@ fn contrast_ratio_is_order_independent_and_at_least_one() {
 fn dark_and_light_are_told_apart_by_luminance() {
     assert!(is_dark(&Theme::dark()));
     assert!(!is_dark(&Theme::light()));
+}
+
+/// D-19: a dialog's scrim has to actually dim the page behind it — translucent enough
+/// that the page stays recognisable, opaque enough that the dialog on top of it reads
+/// as the thing in focus. Blended over white (the brightest anything behind it could
+/// be, light palette's own `surface`) rather than each theme's own background, which
+/// for the dark palette is already near-black and leaves no room to show a drop.
+#[test]
+fn the_scrim_meaningfully_dims_whatever_is_behind_it() {
+    for (label, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        assert!(
+            (0.3..0.8).contains(&theme.scrim.a),
+            "{label}: scrim alpha {} is not a believable translucent overlay",
+            theme.scrim.a
+        );
+    }
+    let white = gpui::rgb(0xffffff);
+    let dimmed = relative_luminance(white.blend(Theme::dark().scrim));
+    assert!(
+        dimmed < 0.5,
+        "scrim over white barely dims it ({dimmed:.3})"
+    );
+    assert_eq!(
+        Theme::dark().scrim,
+        Theme::light().scrim,
+        "one scrim colour dims either palette's page the same way"
+    );
 }
 
 #[test]

@@ -63,6 +63,7 @@ fn map_search_track(hit: &SearchTrackHit) -> Track {
                 .as_ref()
                 .and_then(|album| album.release_date.as_deref())
                 .and_then(parse_release_year),
+            ..TrackMeta::default()
         },
         id: TrackId::new(hit.id.to_string()),
         title: hit.title.clone(),

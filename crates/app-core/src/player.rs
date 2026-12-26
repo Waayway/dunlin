@@ -156,8 +156,10 @@ pub trait Player: Send + Sync {
     /// `context`/`context_title` are what the queue was started from
     /// (album/playlist/search/...) and its display name; `context` is passed through
     /// unchanged to play reporting, `context_title` is only for display (the queue
-    /// page's "Next from <title>" heading). Starting a new context clears the user
-    /// queue — a manual "play next" list belongs to the context it was built against.
+    /// page's "Next from <title>" heading). Starting a new context keeps the user
+    /// queue: a manual "play next"/"add to queue" list survives starting something
+    /// else, and still plays before the newly loaded context does. Only
+    /// [`Player::clear_user_queue`] and signing out empty it.
     fn load_queue(
         &self,
         tracks: Vec<Track>,

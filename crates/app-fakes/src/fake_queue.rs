@@ -16,11 +16,13 @@ pub(crate) struct Edit<'a> {
 }
 
 impl Edit<'_> {
+    /// Keeps the user queue: a "Play next"/"Add to queue" list survives starting
+    /// something else (owner decision, phase 34) — only `clear_user_queue` and
+    /// signing out empty it, same as the real `playback::Queue::load`.
     pub(crate) fn load(&mut self, tracks: Vec<Track>, start_index: usize) {
         *self.unshuffled = None;
         self.state.queue_index = (!tracks.is_empty()).then(|| start_index.min(tracks.len() - 1));
         self.state.queue = tracks;
-        self.state.user_queue.clear();
         self.state.current_user_track = None;
         self.state.position = TrackDuration::ZERO;
         if self.state.shuffle.is_on() {

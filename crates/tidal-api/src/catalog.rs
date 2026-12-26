@@ -226,7 +226,22 @@ impl Catalog for TidalCatalog {
                 |entry| mapping::playlist::map_playlist_item(&entry),
             )
             .await?;
-            let tracks = paged.items;
+            // Each track's position in this fetch, before our own block/clean filter or
+            // the owner's sort choice touch the list — what `remove_track_from_playlist`
+            // must send TIDAL instead of a screen row's index. Assigned here rather than
+            // left to a video-aware raw count: a video entry between two tracks still
+            // shifts a later removal by one, which needs threading a position through
+            // `paging::paginate` itself (every one of its seven callers) to fix, and no
+            // playlist in practice reported here has mixed videos into it yet.
+            let tracks: Vec<_> = paged
+                .items
+                .into_iter()
+                .enumerate()
+                .map(|(position, mut track)| {
+                    track.meta.playlist_position = Some(position as u64);
+                    track
+                })
+                .collect();
 
             // `response.number_of_tracks` is the playlist header's own count (what the
             // owner sees as e.g. "105 tracks"). A gap no bigger than `paged.skipped`

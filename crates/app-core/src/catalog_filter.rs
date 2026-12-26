@@ -163,6 +163,36 @@ mod tests {
         assert_eq!(ids, vec!["t3"]);
     }
 
+    /// D-1: a screen row's index is not this track's position in the real playlist the
+    /// moment a blocked track sits above it, or the owner's chosen sort moves it — the
+    /// bug that let "✕" delete the wrong track. `meta.playlist_position` has to survive
+    /// both untouched, since `remove_track_from_playlist` reads it, never the row index.
+    #[test]
+    fn a_blocked_track_above_the_row_does_not_shift_the_survivors_catalog_position() {
+        let filter = blocking(&[], &["blocked"]);
+        let mut above = track("blocked", "Static", "a1", false);
+        above.meta.playlist_position = Some(0);
+        let mut target = track("target", "Sea Fog", "a1", false);
+        target.meta.playlist_position = Some(1);
+        let mut other = track("other", "Drift Home", "a1", false);
+        other.meta.playlist_position = Some(2);
+
+        let kept = filter.tracks(vec![above, target, other]);
+
+        // "target" is now screen row 0 (the blocked row above it is gone), but its real
+        // position in the playlist TIDAL holds is still 1, not 0.
+        assert_eq!(kept[0].id, TrackId::new("target"));
+        assert_eq!(kept[0].meta.playlist_position, Some(1));
+
+        // A sort only ever moves rows around (see `app_catalog::sort_in_place`'s own
+        // "permutation" guarantee); it does not rebuild them, so the position travels
+        // with the track wherever the row ends up.
+        let mut resorted = kept;
+        resorted.reverse();
+        assert_eq!(resorted[1].id, TrackId::new("target"));
+        assert_eq!(resorted[1].meta.playlist_position, Some(1));
+    }
+
     #[test]
     fn unblocking_restores_the_hidden_tracks() {
         let mut filter = blocking(&["a2"], &["t1"]);

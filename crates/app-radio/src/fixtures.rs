@@ -22,6 +22,7 @@ pub(crate) fn track(id: &str, artist: &str, year: u16) -> Track {
             popularity: 50,
             added_at: None,
             release_year: Some(year),
+            ..TrackMeta::default()
         },
     }
 }

@@ -81,7 +81,10 @@ impl TidalSession {
             .refresh_user_info()
             .await
             .map_err(|err| TidalApiError::Client(crate::error::error_chain(&err)))?;
-        self.handle.replace(client);
+        // Only `user_info`, not the whole client: a concurrent token refresh must not
+        // have its own `session` write clobbered by this call's stale pre-network
+        // clone, or vice versa (`ClientHandle::replace_session`'s own doc comment).
+        self.handle.replace_user_info(client.user_info);
         Ok(())
     }
 

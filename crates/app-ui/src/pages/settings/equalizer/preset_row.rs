@@ -49,8 +49,8 @@ impl AppShell {
                     theme,
                     "eq-reset",
                     "Reset",
-                    cx.listener(|shell, _event, _window, cx| {
-                        shell.reset_equalizer(cx);
+                    cx.listener(|shell, _event, window, cx| {
+                        shell.reset_equalizer(window, cx);
                     }),
                 ))
                 .into_any_element(),

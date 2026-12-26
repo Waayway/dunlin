@@ -144,7 +144,7 @@ mod tests {
         assert!(
             !actions
                 .iter()
-                .any(|action| matches!(action, MenuAction::DeletePlaylist(_)))
+                .any(|action| matches!(action, MenuAction::DeletePlaylist(..)))
         );
         assert_eq!(menu_state::title(&target), "Static Bloom");
     }

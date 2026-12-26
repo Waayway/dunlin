@@ -14,13 +14,29 @@ impl AppShell {
             .unwrap_or_else(|| ActivityMonth::from_unix(self.now_unix()))
     }
 
-    /// Loads the month's top tracks and artists the first time the page renders and after
-    /// a month step — the same lazy `NotRequested` pattern the history page uses.
+    /// Loads the month's top tracks and artists the first time the page renders and
+    /// after a month step — the same lazy `NotRequested` pattern the history page uses.
     pub(crate) fn ensure_activity_loaded(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.activity_top, Loadable::NotRequested) {
-            return;
+        if matches!(self.activity_top, Loadable::NotRequested) {
+            self.load_activity(cx);
         }
-        self.activity_top = Loadable::Loading;
+    }
+
+    /// Re-asks for the shown month even if it already loaded (D4): entering the My
+    /// Activity page from the sidebar used to trust a load from however long ago.
+    /// Unlike the lazy load above, this can find the field already `Ready` —
+    /// `load_activity` only blanks it when it does not, so the old rows stay on screen
+    /// while this one is in flight.
+    pub(crate) fn refresh_activity(&mut self, cx: &mut Context<Self>) {
+        self.load_activity(cx);
+    }
+
+    fn load_activity(&mut self, cx: &mut Context<Self>) {
+        self.activity_generation += 1;
+        let generation = self.activity_generation;
+        if !matches!(self.activity_top, Loadable::Ready(_)) {
+            self.activity_top = Loadable::Loading;
+        }
         let history = self.services.history.clone();
         let period = self.activity_month().period();
         self.load(
@@ -32,8 +48,10 @@ impl AppShell {
                     .await?;
                 Ok(HistoryTop { tracks, artists })
             },
-            |shell, loaded| {
-                shell.activity_top = loaded;
+            move |shell, loaded| {
+                if shell.activity_generation == generation {
+                    shell.activity_top = loaded;
+                }
             },
         );
     }

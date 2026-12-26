@@ -1,4 +1,4 @@
-use app_core::{Album, Artist, HomeItem, HomeSection, Playlist};
+use app_core::{Album, Artist, HomeItem, HomeSection, LoginState, Playlist};
 use gpui::{AnyElement, Context, IntoElement, SharedString, Styled, div, prelude::*, px};
 
 use crate::app::AppShell;
@@ -29,8 +29,14 @@ impl AppShell {
                 theme,
                 &message,
                 "retry-home",
+                // One click retries the page, the sidebar's playlists and the
+                // favorites hearts together (D41) — the three of them failing at once
+                // (all from the same offline moment) used to need three separate
+                // retries scattered across the window.
                 cx.listener(|this, _, _, cx| {
                     this.home = Loadable::NotRequested;
+                    this.playlists = Loadable::NotRequested;
+                    this.retry_failed_favorites(cx);
                     cx.notify();
                 }),
             )
@@ -169,6 +175,7 @@ impl AppShell {
     ) -> impl IntoElement + use<> {
         let id = playlist.id.clone();
         let cover = self.playlist_cover(theme, &playlist, theme.cover_size, None, cx);
+        let owner = self.playlist_owner_label(&playlist);
         div()
             .id(SharedString::from(format!("playlist-{}", playlist.id)))
             .flex()
@@ -188,6 +195,14 @@ impl AppShell {
                     .type_title3()
                     .child(playlist.name),
             )
+            .when_some(owner, |card, label| {
+                card.child(
+                    div()
+                        .text_color(theme.text_muted)
+                        .type_caption()
+                        .child(label),
+                )
+            })
             .child(
                 div()
                     .text_color(theme.text_muted)
@@ -195,6 +210,17 @@ impl AppShell {
                     .numeric()
                     .child(format!("{} tracks", playlist.track_count)),
             )
+    }
+
+    /// "By you" for the signed-in user's own playlists, "By {creator}" for anyone
+    /// else's — the owner's own answer to the style guide's open question, applied
+    /// wherever a playlist is a card (home, My Collection).
+    fn playlist_owner_label(&self, playlist: &Playlist) -> Option<String> {
+        let signed_in_user = match self.services.session.state() {
+            LoginState::LoggedIn { user } => Some(user),
+            _ => None,
+        };
+        owner_label(playlist.creator.as_deref(), signed_in_user.as_deref())
     }
 
     pub(crate) fn artist_card(
@@ -230,5 +256,52 @@ impl AppShell {
                     .type_title3()
                     .child(artist.name),
             )
+    }
+}
+
+/// "By you" when `creator` is the signed-in user, "By {creator}" for anyone else's,
+/// `None` when TIDAL gave no creator name at all. `creator` carries the account's
+/// display name for an own playlist (never a raw TIDAL user id — see `Playlist::creator`'s
+/// own doc), the same string `signed_in_user` carries, so a plain comparison is enough.
+fn owner_label(creator: Option<&str>, signed_in_user: Option<&str>) -> Option<String> {
+    let creator = creator?;
+    if signed_in_user == Some(creator) {
+        Some("By you".to_string())
+    } else {
+        Some(format!("By {creator}"))
+    }
+}
+
+#[cfg(test)]
+mod owner_label_tests {
+    use super::*;
+
+    #[test]
+    fn the_signed_in_users_own_playlist_says_by_you() {
+        assert_eq!(
+            owner_label(Some("thijs@example.com"), Some("thijs@example.com")),
+            Some("By you".to_string())
+        );
+    }
+
+    #[test]
+    fn someone_elses_playlist_names_them() {
+        assert_eq!(
+            owner_label(Some("Nova Fenwick"), Some("thijs@example.com")),
+            Some("By Nova Fenwick".to_string())
+        );
+    }
+
+    #[test]
+    fn no_creator_at_all_shows_no_line() {
+        assert_eq!(owner_label(None, Some("thijs@example.com")), None);
+    }
+
+    #[test]
+    fn signed_out_still_names_the_creator() {
+        assert_eq!(
+            owner_label(Some("Nova Fenwick"), None),
+            Some("By Nova Fenwick".to_string())
+        );
     }
 }

@@ -1,5 +1,6 @@
 use crate::{
-    AlbumId, ArtistId, BoxFuture, CoreError, ImageId, Play, RecordedPlay, TopPeriod, TrackId,
+    AlbumId, ArtistId, BoxFuture, CoreError, ImageId, Play, Quality, RecordedPlay, TopPeriod,
+    Track, TrackDuration, TrackId,
 };
 
 /// One page of "recently played", newest first.
@@ -22,6 +23,32 @@ pub struct TopTrack {
     pub album_title: String,
     pub cover: Option<ImageId>,
     pub plays: u32,
+}
+
+impl TopTrack {
+    /// Enough to queue and play this entry again without a catalog round trip, the
+    /// same idea as [`Play::to_track`]: a "most played" row never fetched the track's
+    /// real duration or quality, so those two are placeholders no row built from this
+    /// `Track` actually shows (a direct click plays it with no displayed duration —
+    /// see `AppShell::top_track_row`, D17).
+    pub fn to_track(&self) -> Track {
+        Track {
+            meta: Default::default(),
+            id: self.track.clone(),
+            title: self.title.clone(),
+            artist_id: self.artist_id.clone(),
+            artist_name: self.artist_name.clone(),
+            album_id: self.album_id.clone(),
+            album_title: self.album_title.clone(),
+            track_number: 0,
+            disc_number: 1,
+            duration: TrackDuration::ZERO,
+            quality: Quality::Lossless,
+            explicit: false,
+            ai: false,
+            cover: self.cover.clone(),
+        }
+    }
 }
 
 /// An artist in the "most played" list, counted over every play of their tracks.

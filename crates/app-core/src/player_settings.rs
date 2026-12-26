@@ -101,6 +101,17 @@ pub trait PlayerSettings: Send + Sync {
         Ok(())
     }
 
+    /// Wipes whatever the buffer-ahead spool (phase 22a) currently holds on disk —
+    /// separate from [`Self::clear_audio_cache`]'s persistent, keyed cache: the spool
+    /// is per-play scratch space, normally cleaned up as each file is dropped, so this
+    /// only ever catches what a track still being spooled, or a crash, left behind.
+    /// Sign-out is the one place this matters: nothing a signed-out account streamed
+    /// should still be sitting on disk waiting for a later `wipe_spool_dir` at the next
+    /// launch. Defaulted to a no-op: a fake player spools nothing to wipe.
+    fn clear_spool(&self) -> Result<(), CoreError> {
+        Ok(())
+    }
+
     /// Whether a queue that runs out (repeat off, nothing queued after the current
     /// track) keeps playing with recommendations seeded from it (phase 25/D18). Applies
     /// from the next queue end on; a fetch already in flight finishes either way.

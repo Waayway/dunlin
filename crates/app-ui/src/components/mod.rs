@@ -9,6 +9,7 @@ pub mod menu_placement;
 pub mod palette;
 pub mod player_bar;
 pub mod popup_layer;
+pub mod segmented_control;
 pub mod sidebar;
 pub mod sleep_menu;
 pub mod slider;

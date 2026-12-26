@@ -133,6 +133,9 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut temp: PathBuf = path.as_os_str().to_os_string().into();
     temp.as_mut_os_string().push(".tmp");
     fs::write(&temp, bytes)?;
+    // `rename` preserves whatever mode `temp` already has, so the index file this
+    // leaves `path` as ends up owner-only too.
+    crate::perms::set_file_private(&temp);
     fs::rename(&temp, path)
 }
 
@@ -172,6 +175,27 @@ mod tests {
         fs::write(dir.join(INDEX_FILE), b"{\"entries\": {\"t1\": {\"file_na").unwrap();
         let index = Index::load_verified(&dir);
         assert_eq!(index.len(), 0);
+    }
+
+    /// F-23: `index.json` holds track ids, which is why its own doc comment calls it
+    /// "already private app storage" — it should be owner-only on disk, not whatever
+    /// the umask leaves `fs::write` at.
+    #[cfg(unix)]
+    #[test]
+    fn the_saved_index_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = fixture_dir("index-permissions");
+        let mut index = Index {
+            entries: BTreeMap::new(),
+        };
+        index.insert(&dir, "t1".to_string(), entry("abc.cache", 10));
+
+        let mode = fs::metadata(dir.join(INDEX_FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

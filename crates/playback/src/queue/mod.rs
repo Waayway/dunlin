@@ -75,17 +75,22 @@ impl Queue {
         queue
     }
 
-    /// Replaces the context, clearing the user queue (a manual "play next" list belongs
-    /// to the context it was built against) and keeping the repeat mode and the shuffle
-    /// setting (a new album started while shuffle is on is itself shuffled, rather than
-    /// silently turning shuffle off). `seed` only matters when shuffle is on.
+    /// Replaces the context, keeping the repeat mode, the shuffle setting (a new album
+    /// started while shuffle is on is itself shuffled, rather than silently turning
+    /// shuffle off) and the user queue: tracks added by hand ("Play next"/"Add to
+    /// queue") survive starting something else (owner decision, phase 34) — they still
+    /// play before the newly loaded context does. A user-queue track actually playing
+    /// at the moment of the call is the one exception, abandoned the same way
+    /// [`Self::jump_to`] abandons one: the new context's own `start_index` is what
+    /// becomes current. [`Self::clear_user_queue`] and sign-out are the only things
+    /// that still empty the user queue outright. `seed` only matters when shuffle is
+    /// on.
     pub(crate) fn load(&mut self, tracks: Vec<Track>, start_index: usize, seed: u64) {
         self.unshuffled = None;
         self.unshuffled_origins = None;
         self.index = (!tracks.is_empty()).then(|| start_index.min(tracks.len() - 1));
         self.origins = vec![QueueOrigin::Context; tracks.len()];
         self.tracks = tracks;
-        self.user_queue.clear();
         self.current_user_track = None;
         self.seed = seed;
         self.generation = self.generation.wrapping_add(1);

@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
-use app_core::{BackgroundRuntime, BoxFuture, CoreError};
+use app_core::{BackgroundRuntime, BoxFuture, CoreError, error_chain, user_message};
 
 /// Where an async-loaded piece of UI state currently stands.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -16,12 +16,23 @@ pub enum Loadable<T> {
 }
 
 impl<T> Loadable<T> {
+    /// The one place a failed load's `CoreError` becomes the `message` every page
+    /// shows (D20): a plain line via `user_message`, never the technical `Display`
+    /// text ("network error: …") that used to reach the screen. The real error and its
+    /// whole cause chain still go to the log, so nothing is actually lost.
     pub fn from_result(result: Result<T, CoreError>) -> Self {
         match result {
             Ok(value) => Loadable::Ready(value),
-            Err(err) => Loadable::Failed {
-                message: err.to_string(),
-            },
+            Err(err) => {
+                tracing::warn!(
+                    target: "app_ui::loadable",
+                    error = %error_chain(&err),
+                    "a page load failed"
+                );
+                Loadable::Failed {
+                    message: user_message(&err),
+                }
+            }
         }
     }
 
@@ -82,13 +93,13 @@ mod tests {
     }
 
     #[test]
-    fn err_result_becomes_failed_with_the_error_message() {
+    fn err_result_becomes_failed_with_a_plain_user_message_not_the_technical_one() {
         let loadable: Loadable<i32> =
             Loadable::from_result(Err(CoreError::NotFound("x".to_string())));
         assert_eq!(
             loadable,
             Loadable::Failed {
-                message: "not found: x".to_string()
+                message: "That couldn't be found.".to_string()
             }
         );
     }

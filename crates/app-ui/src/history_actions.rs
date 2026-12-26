@@ -26,48 +26,75 @@ impl AppShell {
     pub(crate) fn ensure_history_loaded(&mut self, cx: &mut Context<Self>) {
         match self.history_tab {
             HistoryTab::Recent => {
-                if !matches!(self.history_recent, Loadable::NotRequested) {
-                    return;
+                if matches!(self.history_recent, Loadable::NotRequested) {
+                    self.load_recent(cx);
                 }
-                self.history_recent = Loadable::Loading;
-                let history = self.services.history.clone();
-                let query = recent_query(&self.inputs.history_filter_text(cx), self.history_page);
-                let generation = self.history_generation;
-                self.load(
-                    cx,
-                    async move { history.recent(query).await },
-                    move |shell, loaded| {
-                        // A keystroke that landed while this was in flight has already
-                        // started a newer load; its result is the one to keep.
-                        if shell.history_generation == generation {
-                            shell.history_recent = loaded;
-                        }
-                    },
-                );
             }
             HistoryTab::MostPlayed => {
-                if !matches!(self.history_top, Loadable::NotRequested) {
-                    return;
+                if matches!(self.history_top, Loadable::NotRequested) {
+                    self.load_history_top(cx);
                 }
-                self.history_top = Loadable::Loading;
-                let history = self.services.history.clone();
-                let period =
-                    app_core::TopPeriod::since(history_state::most_played_since(self.now_unix()));
-                self.load(
-                    cx,
-                    async move {
-                        let tracks = history.top_tracks(period, history_state::TOP_LIMIT).await?;
-                        let artists = history
-                            .top_artists(period, history_state::TOP_LIMIT)
-                            .await?;
-                        Ok(HistoryTop { tracks, artists })
-                    },
-                    |shell, loaded| {
-                        shell.history_top = loaded;
-                    },
-                );
             }
         }
+    }
+
+    /// Re-asks for whichever tab is showing, even if it already loaded (D4): entering
+    /// the History page from the sidebar used to trust a page loaded once, ever, which
+    /// meant a play recorded since the last visit never showed up until a restart.
+    /// Unlike the lazy load above, this can find the field already `Ready` — the loader
+    /// methods below only blank it when they do not, so the old rows stay on screen
+    /// while this one is in flight.
+    pub(crate) fn refresh_history(&mut self, cx: &mut Context<Self>) {
+        match self.history_tab {
+            HistoryTab::Recent => self.load_recent(cx),
+            HistoryTab::MostPlayed => self.load_history_top(cx),
+        }
+    }
+
+    fn load_recent(&mut self, cx: &mut Context<Self>) {
+        self.history_generation += 1;
+        let generation = self.history_generation;
+        if !matches!(self.history_recent, Loadable::Ready(_)) {
+            self.history_recent = Loadable::Loading;
+        }
+        let history = self.services.history.clone();
+        let query = recent_query(&self.inputs.history_filter_text(cx), self.history_page);
+        self.load(
+            cx,
+            async move { history.recent(query).await },
+            move |shell, loaded| {
+                // A keystroke (or a fresh visit) that landed while this was in flight
+                // has already started a newer load; its result is the one to keep.
+                if shell.history_generation == generation {
+                    shell.history_recent = loaded;
+                }
+            },
+        );
+    }
+
+    fn load_history_top(&mut self, cx: &mut Context<Self>) {
+        self.history_generation += 1;
+        let generation = self.history_generation;
+        if !matches!(self.history_top, Loadable::Ready(_)) {
+            self.history_top = Loadable::Loading;
+        }
+        let history = self.services.history.clone();
+        let period = app_core::TopPeriod::since(history_state::most_played_since(self.now_unix()));
+        self.load(
+            cx,
+            async move {
+                let tracks = history.top_tracks(period, history_state::TOP_LIMIT).await?;
+                let artists = history
+                    .top_artists(period, history_state::TOP_LIMIT)
+                    .await?;
+                Ok(HistoryTop { tracks, artists })
+            },
+            move |shell, loaded| {
+                if shell.history_generation == generation {
+                    shell.history_top = loaded;
+                }
+            },
+        );
     }
 
     pub(crate) fn set_history_tab(&mut self, tab: HistoryTab, cx: &mut Context<Self>) {
@@ -141,31 +168,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let active = self.history_tab == tab;
-        div()
-            .id(SharedString::from(id))
-            .px(theme.gap)
-            .py(theme.gap_small)
-            .rounded(theme.radius_small)
-            .cursor_pointer()
-            .bg(if active {
-                theme.accent
-            } else {
-                theme.surface_active
-            })
-            .text_color(if active {
-                theme.accent_text
-            } else {
-                theme.text
-            })
-            // Only when it is not the selected tab: hovering an active one would swap the
-            // accent background for the hover grey and leave `accent_text` (near-black in
-            // the dark theme) on it, which is unreadable.
-            .when(!active, |row| row.hover(|row| row.bg(theme.surface_hover)))
-            .type_body()
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.set_history_tab(tab, cx);
-            }))
-            .child(label)
+        self.segmented_tab(theme, id, label, active, cx, move |this, cx| {
+            this.set_history_tab(tab, cx);
+        })
     }
 
     pub(crate) fn clear_history_button(
@@ -267,5 +272,87 @@ impl AppShell {
                 this.change_history_page(delta, cx);
             }))
             .child(label)
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use std::sync::Arc;
+
+    use app_core::{Play, PlayContext};
+    use app_fakes::build_tracks;
+    use app_settings::{MemoryStore, SettingsHub};
+    use gpui::base::Root;
+    use gpui::{Entity, TestAppContext, WindowAppearance};
+
+    use super::*;
+    use crate::nav::NavAction;
+
+    fn shell(cx: &mut TestAppContext) -> Entity<AppShell> {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::theme::set_theme(cx, crate::theme::Theme::dark());
+        });
+        let services = app_fakes::services();
+        let settings = Arc::new(SettingsHub::load(Box::new(MemoryStore::new())));
+        let mut built = None;
+        cx.add_window_view(|window, cx| {
+            let shell = cx.new(|cx| {
+                AppShell::new(
+                    services,
+                    settings,
+                    WindowAppearance::Dark,
+                    None,
+                    None,
+                    window,
+                    cx,
+                )
+            });
+            built = Some(shell.clone());
+            Root::new(shell, window, cx)
+        });
+        built.expect("the shell entity")
+    }
+
+    /// D4: History used to load once per session and never again, so a track played
+    /// after the first visit stayed invisible until the app restarted.
+    #[gpui::test]
+    async fn revisiting_history_shows_a_play_recorded_since_the_last_visit(
+        cx: &mut TestAppContext,
+    ) {
+        let shell = shell(cx);
+        shell.update(cx, |shell, cx| shell.navigate(NavAction::GoHistory, cx));
+        cx.run_until_parked();
+
+        let history = shell.read_with(cx, |shell, _| shell.services.history.clone());
+        let track = build_tracks().remove(0);
+        pollster::block_on(history.record(Play {
+            track: track.id.clone(),
+            title: "Freshly Played".to_string(),
+            artist_id: track.artist_id,
+            artist_name: track.artist_name,
+            album_id: track.album_id,
+            album_title: track.album_title,
+            cover: track.cover,
+            duration: track.duration,
+            quality: track.quality,
+            played_at: 2_000_000_000,
+            listened_secs: track.duration.as_secs(),
+            context: PlayContext::None,
+        }))
+        .expect("the fake store accepts the play");
+
+        // Leaving and revisiting the page is what a user actually does between plays.
+        shell.update(cx, |shell, cx| shell.navigate(NavAction::GoHome, cx));
+        shell.update(cx, |shell, cx| shell.navigate(NavAction::GoHistory, cx));
+        cx.run_until_parked();
+
+        shell.read_with(cx, |shell, _| {
+            let rows = shell.history_recent.value().expect("the reload lands");
+            assert!(
+                rows.iter().any(|row| row.play.title == "Freshly Played"),
+                "the newly recorded play is missing from a revisit: {rows:?}"
+            );
+        });
     }
 }

@@ -147,9 +147,11 @@ impl AudioCache {
         size: u64,
     ) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
+        crate::perms::set_dir_private(&self.dir);
         let file_name = key::file_name(track_id, quality);
         let dest = self.dir.join(&file_name);
         fs::rename(from_path, &dest)?;
+        crate::perms::set_file_private(&dest);
 
         let last_used = self.seq.fetch_add(1, Ordering::Relaxed);
         let entry = CacheEntry {
@@ -250,6 +252,31 @@ mod tests {
 
         cache.record_hit("t1");
         assert_eq!(cache.hits(), 1);
+    }
+
+    /// F-23: the cache directory and the file a promote lands must be owner-only, not
+    /// whatever the umask happens to leave them at — the same bar
+    /// `app_store::FileStore` already holds the session file to.
+    #[cfg(unix)]
+    #[test]
+    fn promoting_leaves_the_cache_dir_and_the_file_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = fixture_dir("promote-permissions");
+        let staging = dir.join("staging");
+        let cache_dir = dir.join("cache");
+        let cache = AudioCache::open(cache_dir.clone(), 1_000_000);
+
+        let file = staged_file(&staging, "t1.spool", b"0123456789");
+        cache.promote("t1", "lossless", &file, 10).unwrap();
+
+        let dir_mode = fs::metadata(&cache_dir).unwrap().permissions().mode();
+        assert_eq!(dir_mode & 0o777, 0o700);
+        let file_mode = fs::metadata(cache.lookup("t1").unwrap().path)
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(file_mode & 0o777, 0o600);
     }
 
     #[test]
