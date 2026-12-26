@@ -217,8 +217,9 @@ class FakeBackendTest {
         runTest {
             val catalogue = FixtureCatalogue(seed = FakeBackend.DEFAULT_SEED)
             val fake = backend()
-            val first = catalogue.allTracks[0]
-            val second = catalogue.allTracks[1]
+            val playable = catalogue.allTracks.filter { !it.isAiGenerated }
+            val first = playable[0]
+            val second = playable[1]
             assertTrue(fake.enqueue(listOf(first.id)) is BackendResult.Ok)
             assertTrue(fake.enqueueNext(listOf(second.id)) is BackendResult.Ok)
             val queue = fake.playerState.first().userQueue
