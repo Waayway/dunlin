@@ -127,6 +127,25 @@ impl Core {
         Ok(Lyrics::from_core(track_id, lyrics))
     }
 
+    /// The Android/desktop track menu's "Add to playlist": appends `track_ids`, in
+    /// order, to the end of `playlist_id`. Takes raw ids rather than already-loaded
+    /// `Track`s, unlike [`Core::enqueue`], because a shell's "Add to playlist" sheet
+    /// only ever has the one track the menu was opened on.
+    pub async fn add_tracks_to_playlist(
+        &self,
+        playlist_id: String,
+        track_ids: Vec<String>,
+    ) -> Result<(), FacadeError> {
+        self.services
+            .library
+            .add_tracks_to_playlist(
+                PlaylistId::new(playlist_id),
+                track_ids.into_iter().map(TrackId::new).collect(),
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn set_favorite(&self, track_id: String, favorite: bool) -> Result<(), FacadeError> {
         let id = TrackId::new(track_id);
         if favorite {

@@ -143,6 +143,15 @@ async fn every_exported_transport_call_answers() {
         .expect("enqueue");
     core.clear_user_queue().await.expect("clear_user_queue");
 
+    core.enqueue_next(vec![album.tracks[2].id.clone()])
+        .await
+        .expect("enqueue_next");
+
+    let library = core.library().await.expect("library");
+    core.add_tracks_to_playlist(library.playlists[0].id.clone(), vec![album.tracks[1].id.clone()])
+        .await
+        .expect("add_tracks_to_playlist");
+
     for mode in [
         ShuffleMode::Tracks,
         ShuffleMode::AlbumRuns,

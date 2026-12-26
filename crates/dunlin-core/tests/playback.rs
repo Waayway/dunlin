@@ -196,6 +196,35 @@ fn an_explicit_track_list_plays_in_the_order_it_was_given() {
     assert_eq!(snapshot.current.map(|track| track.id), Some(ids[0].clone()));
 }
 
+/// D-21: "Play next" from the track menu has to land ahead of whatever "Add to queue"
+/// already put in the user queue, not behind it.
+#[test]
+fn enqueue_next_jumps_ahead_of_whatever_add_to_queue_already_queued() {
+    let core = playing_album();
+    let tracks = run(core.album(ALBUM.to_string()))
+        .expect("a fixture album")
+        .tracks;
+
+    run(core.enqueue(vec![tracks[4].id.clone()])).expect("add to queue");
+    run(core.enqueue_next(vec![tracks[2].id.clone()])).expect("play next");
+
+    let snapshot = core.player_state();
+    assert_eq!(
+        snapshot.user_queue[0].track.id, tracks[2].id,
+        "play next lands ahead of what add to queue already holds"
+    );
+    assert_eq!(snapshot.user_queue[1].track.id, tracks[4].id);
+}
+
+#[test]
+fn enqueue_next_refuses_an_id_the_facade_never_handed_out() {
+    let core = playing_album();
+    assert!(matches!(
+        run(core.enqueue_next(vec!["track-nobody-has-seen".to_string()])),
+        Err(FacadeError::TrackNotLoaded { .. })
+    ));
+}
+
 #[test]
 fn pumping_an_idle_core_reports_nothing_and_changes_nothing() {
     let core = Core::fake(SEED);

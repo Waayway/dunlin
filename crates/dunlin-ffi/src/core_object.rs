@@ -251,6 +251,26 @@ impl DunlinCore {
             .await
     }
 
+    /// Inserts ahead of the user queue's own order — "Play next" in the track menu.
+    pub async fn enqueue_next(&self, track_ids: Vec<String>) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.enqueue_next(track_ids).await })
+            .await
+    }
+
+    /// The track menu's "Add to playlist".
+    pub async fn add_tracks_to_playlist(
+        &self,
+        playlist_id: String,
+        track_ids: Vec<String>,
+    ) -> Result<(), DunlinError> {
+        let core = self.core.clone();
+        self.runtime
+            .run(async move { core.add_tracks_to_playlist(playlist_id, track_ids).await })
+            .await
+    }
+
     pub async fn remove_from_queue(&self, entry_id: String) -> Result<(), DunlinError> {
         let core = self.core.clone();
         self.runtime

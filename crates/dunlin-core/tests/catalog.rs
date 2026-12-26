@@ -80,6 +80,29 @@ fn a_playlist_page_resolves_its_tracks() {
     assert!(!detail.tracks.is_empty());
 }
 
+/// D-21: the track menu's "Add to playlist".
+#[test]
+fn adding_tracks_to_a_playlist_grows_its_track_count() {
+    let core = Core::fake(SEED);
+    let library = run(core.library()).expect("the fake library");
+    let playlist = library.playlists[0].clone();
+    let track_id = run(core.album(ALBUM.to_string()))
+        .expect("a fixture album")
+        .tracks[0]
+        .id
+        .clone();
+
+    run(core.add_tracks_to_playlist(playlist.id.clone(), vec![track_id])).expect("added");
+
+    let after = run(core.library()).expect("the fake library");
+    let updated = after
+        .playlists
+        .iter()
+        .find(|p| p.id == playlist.id)
+        .expect("the same playlist");
+    assert_eq!(updated.track_count, playlist.track_count + 1);
+}
+
 #[test]
 fn favoriting_a_track_shows_up_in_the_library() {
     let core = Core::fake(SEED);

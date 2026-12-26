@@ -85,8 +85,26 @@ impl Core {
     /// may not be played are dropped; a request where *none* survive is an error rather
     /// than a silent no-op.
     pub async fn enqueue(&self, track_ids: Vec<String>) -> Result<(), FacadeError> {
+        let tracks = self.playable_tracks(&track_ids)?;
+        self.services.player.enqueue_last(tracks).await?;
+        Ok(())
+    }
+
+    /// Inserts ahead of whatever the user queue already holds, so these tracks play
+    /// before anything already queued — "Play next", as opposed to [`Core::enqueue`]'s
+    /// "Add to queue".
+    pub async fn enqueue_next(&self, track_ids: Vec<String>) -> Result<(), FacadeError> {
+        let tracks = self.playable_tracks(&track_ids)?;
+        self.services.player.enqueue_next(tracks).await?;
+        Ok(())
+    }
+
+    /// Resolves `track_ids` and drops whatever the AI filter or block list refuses.
+    /// Shared by [`Core::enqueue`] and [`Core::enqueue_next`]: a request where *none*
+    /// survive is an error rather than a silent no-op.
+    fn playable_tracks(&self, track_ids: &[String]) -> Result<Vec<Track>, FacadeError> {
         let mut tracks = Vec::with_capacity(track_ids.len());
-        for id in &track_ids {
+        for id in track_ids {
             tracks.push(self.track(id)?);
         }
         let tracks = self.playable(tracks);
@@ -95,8 +113,7 @@ impl Core {
                 what: "those tracks".to_string(),
             });
         }
-        self.services.player.enqueue_last(tracks).await?;
-        Ok(())
+        Ok(tracks)
     }
 
     /// Drops one queue entry, by the `entry_id` the snapshot gave it.
