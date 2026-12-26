@@ -115,6 +115,11 @@ impl Catalog for FakeCatalog {
                 .track_ids
                 .iter()
                 .filter_map(|id| all_tracks.iter().find(|t| &t.id == id).cloned())
+                .enumerate()
+                .map(|(position, mut track)| {
+                    track.meta.playlist_position = Some(position as u64);
+                    track
+                })
                 .collect();
             Ok(PlaylistDetail { playlist, tracks })
         })

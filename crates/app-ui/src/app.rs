@@ -77,8 +77,9 @@ pub struct AppShell {
     /// The open context menu, if any (`components/context_menu.rs`).
     pub(crate) menu: Option<OpenMenu>,
     pub(crate) new_playlist: Option<NewPlaylistDraft>,
-    /// The playlist a delete has been asked for but not yet confirmed.
-    pub(crate) pending_delete: Option<app_core::PlaylistId>,
+    /// The playlist a delete has been asked for but not yet confirmed: id and name, so
+    /// the confirm dialog can name it rather than show the id (D-3).
+    pub(crate) pending_delete: Option<(app_core::PlaylistId, String)>,
     pub(crate) playlist_error: Option<String>,
     /// The lyrics panel (`pages/lyrics.rs`): the loaded lyrics, which track they are
     /// for, and the auto-scroll's state.

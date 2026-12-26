@@ -20,8 +20,8 @@ impl AppShell {
         if self.new_playlist.is_some() {
             return Some(self.render_new_playlist_dialog(theme, window, cx));
         }
-        if let Some(playlist) = self.pending_delete.clone() {
-            return Some(self.render_delete_dialog(theme, playlist.as_str().to_string(), cx));
+        if let Some((_, name)) = self.pending_delete.clone() {
+            return Some(self.render_delete_dialog(theme, name, cx));
         }
         if self.pending_history_clear {
             return Some(self.render_clear_history_dialog(theme, cx));
@@ -141,7 +141,7 @@ impl AppShell {
     fn render_delete_dialog(
         &mut self,
         theme: &Theme,
-        playlist: String,
+        playlist_name: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let body = vec![
@@ -149,7 +149,7 @@ impl AppShell {
                 .text_color(theme.text_muted)
                 .type_body()
                 .child(format!(
-                    "This deletes {playlist} from your TIDAL account. It cannot be undone."
+                    "This deletes \"{playlist_name}\" from your TIDAL account. It cannot be undone."
                 ))
                 .into_any_element(),
         ];

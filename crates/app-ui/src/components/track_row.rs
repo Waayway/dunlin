@@ -1,4 +1,4 @@
-use app_core::{PlayContext, Track};
+use app_core::{PlayContext, PlaylistId, Track};
 use gpui::{
     AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Styled, div,
     prelude::*, px,
@@ -66,6 +66,10 @@ pub(crate) struct TrackRowOptions {
     /// How many characters the longest number in this row's list has: sizes the number
     /// column (see [`number_chars`]). Every row of one list must pass the same value.
     pub(crate) number_chars: usize,
+    /// Set by the playlist page only: this row's own playlist and its fetch position
+    /// (`Track::meta::playlist_position`, never the row's index on screen — see that
+    /// field's doc, D-1). Adds "Remove from playlist" to the row's menu when present.
+    pub(crate) remove_from_playlist: Option<(PlaylistId, usize)>,
 }
 
 impl TrackRowOptions {
@@ -92,6 +96,7 @@ impl TrackRowOptions {
             highlight: false,
             position: RowPosition::Index(index + 1),
             number_chars: number_chars(tracks_len),
+            remove_from_playlist: None,
         }
     }
 }
@@ -152,6 +157,7 @@ impl AppShell {
             highlight,
             position,
             number_chars,
+            remove_from_playlist,
         } = options;
         let position_label = position.label(track);
         let cover = self.cover(
@@ -180,7 +186,14 @@ impl AppShell {
             )
         };
         let favorite = self.favorite_track_button(theme, &track.id, &track.title, &key, cx);
-        let target = MenuTarget::Track(track.clone());
+        let target = match remove_from_playlist {
+            Some((playlist, position)) => MenuTarget::PlaylistTrack {
+                playlist,
+                position,
+                track: track.clone(),
+            },
+            None => MenuTarget::Track(track.clone()),
+        };
         let right_click_target = target.clone();
         let menu = self.menu_button(theme, target, &key, cx);
         div()

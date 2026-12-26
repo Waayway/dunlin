@@ -146,7 +146,9 @@ impl AppShell {
 
     fn is_favorite_target(&self, target: &MenuTarget) -> bool {
         match target {
-            MenuTarget::Track(track) => self.is_favorite_track(&track.id),
+            MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
+                self.is_favorite_track(&track.id)
+            }
             MenuTarget::Album { id, .. } => self.is_favorite_album(id),
             MenuTarget::Artist { id } => self.is_favorite_artist(id),
             MenuTarget::Playlist { playlist, .. } => self.is_favorite_playlist(&playlist.id),
@@ -191,7 +193,7 @@ impl AppShell {
                 // failure toast names what the user just clicked.
                 let title = menu_state::title(&target);
                 match &target {
-                    MenuTarget::Track(track) => {
+                    MenuTarget::Track(track) | MenuTarget::PlaylistTrack { track, .. } => {
                         self.toggle_favorite_track(track.id.clone(), &title, cx)
                     }
                     MenuTarget::Album { id, .. } => {
@@ -211,7 +213,10 @@ impl AppShell {
                     cx.write_to_clipboard(ClipboardItem::new_string(link));
                 }
             }
-            MenuAction::DeletePlaylist(id) => self.ask_to_delete_playlist(id, cx),
+            MenuAction::DeletePlaylist(id, name) => self.ask_to_delete_playlist(id, name, cx),
+            MenuAction::RemoveFromPlaylist { playlist, position } => {
+                self.remove_track_from_playlist(playlist, position, cx)
+            }
             MenuAction::BlockArtist(entry) => self.block_artist(entry, cx),
             MenuAction::BlockTrack(entry) => self.block_track(entry, cx),
             MenuAction::SetSort(sort) => {
