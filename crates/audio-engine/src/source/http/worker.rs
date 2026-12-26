@@ -118,9 +118,9 @@ fn fetch_range_chunk(
         Ok(response) if response.status().is_success() => response
             .bytes()
             .map(|b| b.to_vec())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| e.without_url().to_string()),
         Ok(response) => Err(format!("unexpected status {}", response.status())),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(e.without_url().to_string()),
     }
 }
 
@@ -201,7 +201,7 @@ fn reconnect_at(client: &Client, url: &str, skip: u64) -> Result<Box<dyn Read + 
         .get(url)
         .send()
         .and_then(|r| r.error_for_status())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.without_url().to_string())?;
     let mut fresh: Box<dyn Read + Send> = Box::new(response);
     skip_bytes(&mut fresh, skip)
         .map_err(|_| "reconnect failed while resyncing offset".to_string())?;

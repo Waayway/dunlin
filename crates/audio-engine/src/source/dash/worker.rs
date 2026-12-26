@@ -53,7 +53,7 @@ pub(super) fn run(
                 if shared.closed {
                     return;
                 }
-                shared.error = Some(format!("dash segment {url}: {message}"));
+                shared.error = Some(format!("dash segment fetch failed: {message}"));
                 state.cv.notify_all();
                 return;
             }
@@ -95,9 +95,9 @@ fn fetch_segment(client: &Client, url: &str) -> Result<Vec<u8>, String> {
         Ok(response) if response.status().is_success() => response
             .bytes()
             .map(|b| b.to_vec())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| e.without_url().to_string()),
         Ok(response) => Err(format!("unexpected status {}", response.status())),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(e.without_url().to_string()),
     }
 }
 
