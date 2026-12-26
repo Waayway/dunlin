@@ -217,7 +217,10 @@ mod tests {
     use super::*;
 
     fn fixture_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("audio-cache-store-tests-{name}"));
+        let dir = std::env::temp_dir().join(format!(
+            "audio-cache-store-tests-{}-{name}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         dir
     }

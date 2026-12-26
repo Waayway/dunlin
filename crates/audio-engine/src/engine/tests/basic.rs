@@ -4,7 +4,10 @@ use crate::source::MemorySource;
 
 #[test]
 fn play_to_end_emits_track_ended_and_matches_fixture_pcm() {
-    let dir = std::env::temp_dir().join("audio-engine-engine-play-to-end");
+    let dir = std::env::temp_dir().join(format!(
+        "audio-engine-engine-play-to-end-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let out_path = dir.join("out.wav");
     let out_path_for_factory = out_path.clone();

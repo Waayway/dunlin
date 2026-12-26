@@ -23,7 +23,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("audio-engine-loudness-{name}"));
+        let dir = std::env::temp_dir().join(format!(
+            "audio-engine-loudness-{}-{name}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).expect("a temp dir");
         let path = dir.join("tone.wav");
         write_sine_wav(&path, 2.0, 44_100, 997.0);

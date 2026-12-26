@@ -46,7 +46,10 @@ mod tests {
 
     #[test]
     fn reads_and_reports_len() {
-        let dir = std::env::temp_dir().join("audio-engine-file-source-test");
+        let dir = std::env::temp_dir().join(format!(
+            "audio-engine-file-source-test-{}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tiny.bin");
         std::fs::File::create(&path)

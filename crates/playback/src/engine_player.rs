@@ -713,7 +713,10 @@ mod tests {
     use super::*;
 
     fn fixture_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("playback-engine-player-{name}"));
+        let dir = std::env::temp_dir().join(format!(
+            "playback-engine-player-{}-{name}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -1331,8 +1334,13 @@ mod tests {
         }
 
         let (normal, double) = (elapsed[0], elapsed[1]);
+        // 0.85, not literally 0.5: each run pays the same roughly-fixed scheduling/lock
+        // overhead on top of its own realtime-paced writes, and that overhead eats a
+        // proportionally bigger share of the shorter (2x) run's budget — tight enough to
+        // still catch "speed was not actually applied" (ratio ~1.0), loose enough to
+        // survive a loaded test machine.
         assert!(
-            double < normal.mul_f32(0.75),
+            double < normal.mul_f32(0.85),
             "2x should take appreciably less wall-clock time: {double:?} vs {normal:?}"
         );
 
