@@ -108,6 +108,27 @@ fn repeat_modes_round_trip_through_the_snapshot() {
     }
 }
 
+/// F-24: not persisted, so every fresh core starts at normal speed, and a change is
+/// visible on the very next snapshot.
+#[test]
+fn speed_changes_are_visible_on_the_snapshot_and_clamped_not_refused() {
+    let core = playing_album();
+    assert_eq!(
+        core.player_state().speed,
+        app_core::PlaybackSpeed::NORMAL.as_f32(),
+        "normal out of the box"
+    );
+
+    run(core.set_speed(1.25)).expect("applied");
+    assert_eq!(core.player_state().speed, 1.25);
+
+    run(core.set_speed(99.0)).expect("clamped rather than refused");
+    assert_eq!(
+        core.player_state().speed,
+        app_core::PlaybackSpeed::MAX.as_f32()
+    );
+}
+
 /// The volume boundary: the facade takes a slider *position*, the player holds the linear
 /// gain, and the snapshot reads the position back. Equal slider distance is equal dB, so
 /// the two halves of the slider must not be equal in gain.

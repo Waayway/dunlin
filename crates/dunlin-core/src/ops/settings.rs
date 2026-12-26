@@ -101,6 +101,24 @@ impl Core {
         Ok(())
     }
 
+    /// F-24. How long the next track overlaps the one playing, in seconds. Off (`0`)
+    /// out of the box.
+    pub fn crossfade_secs(&self) -> u8 {
+        self.settings.current().crossfade_secs.secs()
+    }
+
+    /// Applies from the next track boundary on — an overlap already running plays out
+    /// as it started, same as the desktop's `set_crossfade` on `app_core::PlayerSettings`,
+    /// which this just reaches. Out-of-range values are clamped rather than refused.
+    pub async fn set_crossfade_secs(&self, secs: u8) -> Result<(), FacadeError> {
+        let crossfade = app_core::CrossfadeSecs::new(secs);
+        self.settings.update(|settings| {
+            settings.crossfade_secs = crossfade;
+        });
+        self.services.player_settings.set_crossfade(crossfade)?;
+        self.persist_settings()
+    }
+
     /// Writes the settings through whatever store the host supplied. Separate from the
     /// setters because a shell that changes three things at once should write once.
     pub fn persist_settings(&self) -> Result<(), FacadeError> {

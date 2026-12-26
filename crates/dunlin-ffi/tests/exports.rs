@@ -181,6 +181,20 @@ async fn every_exported_transport_call_answers() {
 
     // `tick` is what a shell without a subscription drives the core with.
     assert_eq!(core.tick().status, core.player_state().status);
+
+    assert_eq!(
+        core.player_state().speed,
+        1.0,
+        "F-24: normal out of the box"
+    );
+    core.set_speed(1.25).await.expect("set_speed");
+    assert_eq!(core.player_state().speed, 1.25);
+
+    assert_eq!(
+        core.player_state().context_queue[0].origin,
+        dunlin_core::dto::QueueOrigin::Context,
+        "F-17: the fixture album has no autoplay tail"
+    );
 }
 
 #[tokio::test]
@@ -229,6 +243,12 @@ async fn every_exported_login_and_settings_call_answers() {
     assert_eq!(usage.usage_bytes, 0, "a fake core has no cache on disk");
     assert_eq!(usage.entry_count, 0);
     core.clear_audio_cache().await.expect("clear_audio_cache");
+
+    assert_eq!(core.crossfade_secs(), 0, "F-24: off by default");
+    core.set_crossfade_secs(6)
+        .await
+        .expect("set_crossfade_secs");
+    assert_eq!(core.crossfade_secs(), 6);
 }
 
 #[tokio::test]
@@ -359,6 +379,29 @@ async fn every_exported_equalizer_call_answers() {
     assert!(curve.iter().all(|db| *db == 0.0), "a flat curve is flat");
     assert_eq!(core.eq_peak_boost_db(default.clone()), 0.0);
     assert_eq!(core.eq_auto_preamp_db(default), 0.0);
+}
+
+/// F-12/F-16: every label/format method, which (unlike a free function) a `FakeCore` on
+/// the JVM side can answer with no native library loaded, the same as everything else.
+#[tokio::test]
+async fn every_label_and_format_call_answers() {
+    use dunlin_core::dto::{AudioCacheLimit, BandKind, BufferAhead, EqPreset, OutputKind, Quality};
+
+    let core = DunlinCore::fake(SEED).expect("the fake core starts");
+
+    assert_eq!(core.quality_label(Quality::HiRes), "HI-RES");
+    assert_eq!(
+        core.audio_cache_limit_label(AudioCacheLimit::FiveGb),
+        "5 GB"
+    );
+    assert_eq!(core.buffer_ahead_label(BufferAhead::Long), "Long");
+    assert_eq!(core.band_kind_label(BandKind::LowShelf), "Low shelf");
+    assert!(core.band_kind_uses_gain(BandKind::Peak));
+    assert!(!core.band_kind_uses_gain(BandKind::LowPass));
+    assert_eq!(core.eq_preset_label(EqPreset::Rock), "Rock");
+    assert_eq!(core.output_kind_label(OutputKind::Bluetooth), "Bluetooth");
+    assert_eq!(core.format_duration_secs(3_753), "1:02:33");
+    assert_eq!(core.format_bytes(5 * 1024 * 1024), "5 MB");
 }
 
 #[tokio::test]

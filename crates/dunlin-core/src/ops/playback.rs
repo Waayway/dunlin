@@ -175,6 +175,19 @@ impl Core {
         Ok(())
     }
 
+    /// F-24. Changes playback speed, audibly and immediately, with the pitch following
+    /// it. Transport rather than a setting: not persisted, same as the desktop's speed
+    /// menu — see `app_core::PlayerState::speed`'s own doc for why. Out-of-range values
+    /// are clamped rather than refused; the current speed is in every snapshot's
+    /// `PlayerSnapshot::speed`, so there is no separate getter.
+    pub async fn set_speed(&self, speed: f32) -> Result<(), FacadeError> {
+        self.services
+            .player
+            .set_speed(app_core::PlaybackSpeed::from_f32(speed))
+            .await?;
+        Ok(())
+    }
+
     /// Arms, re-arms or cancels the sleep timer. Cancelling (or re-arming) mid-fade puts
     /// the volume back where the fade started, which is why this can touch the player.
     pub async fn set_sleep_timer(&self, timer: SleepTimer) -> Result<(), FacadeError> {
