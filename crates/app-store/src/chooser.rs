@@ -101,7 +101,7 @@ pub fn open_default_store(
             choose_store_or_memory(Box::new(backend), fallback_path)
         }
         Err(_) => match fallback_path {
-            Some(path) => Box::new(FileStore::at(path)),
+            Some(path) => Box::new(FileStore::at(path)) as Box<dyn SessionStore>,
             None => {
                 tracing::warn!(
                     "no keyring and no app data directory to fall back to, so the session will \
