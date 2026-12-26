@@ -16,7 +16,7 @@ pub mod paging_server;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -163,6 +163,75 @@ impl Drop for AuthServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // Wake the blocking `accept` so the thread sees the flag and returns.
+        let _ = TcpStream::connect(("127.0.0.1", self.port));
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+/// A loopback server with one job: answer every request as a successful refresh-token
+/// grant, counting how many it was asked — what F-15's single-flight test needs. Plain
+/// (no TLS, no routing): the whole point is that nothing but a refresh should ever
+/// reach it, so counting every request it serves *is* counting refreshes.
+pub struct RefreshServer {
+    port: u16,
+    hits: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl RefreshServer {
+    pub fn start() -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("an ephemeral loopback port");
+        let port = listener.local_addr().expect("the bound address").port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let join = std::thread::spawn({
+            let hits = Arc::clone(&hits);
+            let stop = Arc::clone(&stop);
+            move || {
+                for stream in listener.incoming() {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let Ok(mut stream) = stream else { continue };
+                    if read_request(&mut stream).is_err() {
+                        continue;
+                    }
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    let body = token_json();
+                    let _ = stream.write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                        .as_bytes(),
+                    );
+                }
+            }
+        });
+        Self {
+            port,
+            hits,
+            stop,
+            join: Some(join),
+        }
+    }
+
+    pub fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    pub fn refresh_calls(&self) -> usize {
+        self.hits.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for RefreshServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect(("127.0.0.1", self.port));
         if let Some(join) = self.join.take() {
             let _ = join.join();
