@@ -48,7 +48,7 @@ class PollingFlowTest {
         var reads = 0
 
         val job = launch {
-            pollingFlow(intervalMs = 1_000L, dispatcher = dispatcher) { reads++ }.collect()
+            pollingFlow(intervalMs = 1_000L, dispatcher = dispatcher) { reads++ }.collect { }
         }
         runCurrent()
         job.cancel()
