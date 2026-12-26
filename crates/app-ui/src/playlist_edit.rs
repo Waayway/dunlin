@@ -175,11 +175,12 @@ impl AppShell {
         let runtime = self.services.background.clone();
         let to_delete = playlist.clone();
         cx.spawn(async move |this, cx| {
-            let result = run_through_background(
-                runtime,
-                async move { library.delete_playlist(to_delete).await },
-            )
-            .await;
+            let result =
+                run_through_background(
+                    runtime,
+                    async move { library.delete_playlist(to_delete).await },
+                )
+                .await;
             let _ = this.update(cx, |shell, cx| {
                 match result {
                     Ok(()) => {

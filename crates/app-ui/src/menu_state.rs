@@ -450,10 +450,12 @@ mod tests {
             position: 7,
             track: track(),
         };
-        assert!(actions(&target, false).contains(&MenuAction::RemoveFromPlaylist {
-            playlist: PlaylistId::new("playlist-1"),
-            position: 7,
-        }));
+        assert!(
+            actions(&target, false).contains(&MenuAction::RemoveFromPlaylist {
+                playlist: PlaylistId::new("playlist-1"),
+                position: 7,
+            })
+        );
         assert!(
             !actions(&MenuTarget::Track(track()), false)
                 .iter()

@@ -46,6 +46,12 @@ use crate::toast::Toast;
 /// implementation, so it works the same whether the services are fakes or the real thing.
 pub struct AppShell {
     pub(crate) root_focus: FocusHandle,
+    /// What a `dialog_frame` modal tracks focus with while it is open (D-19): moved
+    /// here the moment a confirm dialog with no text box of its own opens, so `Escape`
+    /// has something inside the dialog to bubble up from — without it, the window's
+    /// focused node stays wherever it was on the page behind the dialog, and an
+    /// `on_action::<Escape>` on the overlay itself is never reached.
+    pub(crate) dialog_focus: FocusHandle,
     pub(crate) nav: NavHistory,
     pub(crate) services: Services,
     pub(crate) home: Loadable<Vec<HomeSection>>,
@@ -225,6 +231,7 @@ impl AppShell {
         );
         let mut shell = Self {
             root_focus: cx.focus_handle(),
+            dialog_focus: cx.focus_handle(),
             nav: NavHistory::default(),
             services,
             home: Loadable::NotRequested,
