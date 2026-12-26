@@ -2445,6 +2445,124 @@ mod tests {
         cleanup(&dir);
     }
 
+    /// A radio source whose first `candidates` call blocks until the test releases it
+    /// (via the `Sender` returned alongside it) — deterministic, unlike `app_fakes`'s
+    /// `Sim::delay`, so a test can land another call in the exact window while the fetch
+    /// is in flight. Every call after the first returns no candidates immediately,
+    /// standing in for "nothing new to add", so a second, legitimately-triggered fetch
+    /// (the newly loaded queue is also one track with repeat off) cannot itself pollute
+    /// the assertion.
+    struct GatedRadio {
+        gate: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        tracks: Vec<Track>,
+        calls: AtomicU32,
+    }
+
+    impl GatedRadio {
+        fn new(tracks: Vec<Track>) -> (Self, std::sync::mpsc::Sender<()>) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            (
+                Self {
+                    gate: std::sync::Mutex::new(Some(rx)),
+                    tracks,
+                    calls: AtomicU32::new(0),
+                },
+                tx,
+            )
+        }
+    }
+
+    impl app_core::RadioSource for GatedRadio {
+        fn candidates(&self, seeds: Vec<TrackId>) -> BoxFuture<'_, Result<Vec<Track>, CoreError>> {
+            if seeds.is_empty() {
+                return Box::pin(async { Ok(Vec::new()) });
+            }
+            let first_call = self.calls.fetch_add(1, Ordering::SeqCst) == 0;
+            let tracks = if first_call {
+                self.tracks.clone()
+            } else {
+                Vec::new()
+            };
+            let receiver = if first_call {
+                self.gate.lock().unwrap_or_else(|e| e.into_inner()).take()
+            } else {
+                None
+            };
+            Box::pin(async move {
+                if let Some(receiver) = receiver {
+                    let _ = receiver.recv();
+                }
+                Ok(tracks)
+            })
+        }
+    }
+
+    /// F-3: an autoplay fetch started for a queue that gets replaced before the fetch
+    /// resolves must never land on the queue that replaced it. Without the generation
+    /// guard, album A's "recommended" station — fetched right as its only track starts,
+    /// then held by the gate — appends onto album B's queue the moment it is released,
+    /// even though the user moved on to B well before the network round trip finished.
+    #[test]
+    fn a_stale_autoplay_fetch_never_appends_to_a_newly_loaded_queue() {
+        let dir = fixture_dir("autoplay-stale-generation");
+        let path_a = dir.join("a.wav");
+        let path_b = dir.join("b.wav");
+        write_fixture(&path_a, 2.0, 440.0);
+        write_fixture(&path_b, 2.0, 660.0);
+
+        let (radio, release) = GatedRadio::new(vec![track("recommended", 3)]);
+        let player = player_with_radio(
+            |_| Box::new(PacedSink::default()) as Box<dyn AudioSink>,
+            FixtureResolver::default()
+                .with_fixture("t1", &path_a)
+                .with_fixture("t2", &path_b),
+            Arc::new(radio),
+        );
+
+        pollster::block_on(player.load_queue(
+            vec![track("t1", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+        // Gives album A's autoplay fetch time to start and land on the gate before the
+        // queue underneath it is replaced.
+        std::thread::sleep(Duration::from_millis(300));
+
+        pollster::block_on(player.load_queue(
+            vec![track("t2", 2)],
+            0,
+            PlayContext::None,
+            String::new(),
+        ))
+        .unwrap();
+        wait_until(&player, Duration::from_secs(3), |s| {
+            s.status == PlaybackStatus::Playing
+        });
+
+        release
+            .send(())
+            .expect("the fetch thread is still waiting on the gate");
+        // No success signal to wait for on purpose: the assertion is that the stale
+        // fetch's result never lands, so the window is a fixed one.
+        std::thread::sleep(Duration::from_millis(300));
+
+        let state = player.state();
+        assert_eq!(
+            state.queue.len(),
+            1,
+            "the stale fetch from album A must not append to album B's queue: {:?}",
+            state.queue
+        );
+        assert_eq!(state.queue[0].id.as_str(), "t2");
+
+        cleanup(&dir);
+    }
+
     /// A radio source that fails leaves the queue exactly as it was — the queue ends
     /// exactly as it did before autoplay existed, with nothing half-applied.
     #[test]

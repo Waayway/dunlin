@@ -54,6 +54,14 @@ pub(crate) struct Queue {
     /// `Some` exactly when the current track came from the user queue rather than from
     /// `tracks[index]`.
     current_user_track: Option<Track>,
+    /// Bumped every time [`Self::load`] replaces the context (a fresh queue, a restored
+    /// one, or `events::end_queue`'s reset to empty — all three go through `load`). An
+    /// autoplay fetch captures this at the moment it starts (phase 25/D18's
+    /// `autoplay_fetch_in_flight` flag, in `events.rs`) and checks it again when the
+    /// fetch resolves, so a result that arrives after the queue it was fetched for has
+    /// already been replaced is dropped instead of appending to whatever queue is
+    /// current by then.
+    generation: u64,
 }
 
 impl Queue {
@@ -80,9 +88,16 @@ impl Queue {
         self.user_queue.clear();
         self.current_user_track = None;
         self.seed = seed;
+        self.generation = self.generation.wrapping_add(1);
         if self.shuffle.is_on() {
             self.turn_shuffle_on();
         }
+    }
+
+    /// The current generation (see the field doc): every [`Self::load`] bumps it,
+    /// which covers `restore` too, since it calls `load` itself.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// As [`Self::load`], but with a user queue to restore alongside the context —

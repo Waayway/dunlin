@@ -133,7 +133,10 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                 )
                 .then(|| {
                     inner.autoplay_fetch_in_flight = true;
-                    autoplay::seed_tracks(&inner.queue)
+                    (
+                        inner.queue.generation(),
+                        autoplay::seed_tracks(&inner.queue),
+                    )
                 });
                 (candidate, autoplay_seed)
             });
@@ -165,8 +168,14 @@ fn handle_event(event: EngineEvent, hub: &Arc<StateHub>, sender: &Sender<Command
                     },
                 );
             }
-            if let Some(seed_tracks) = autoplay_seed {
-                spawn_autoplay(hub.clone(), sender.clone(), deps.clone(), seed_tracks);
+            if let Some((generation, seed_tracks)) = autoplay_seed {
+                spawn_autoplay(
+                    hub.clone(),
+                    sender.clone(),
+                    deps.clone(),
+                    generation,
+                    seed_tracks,
+                );
             }
         }
         EngineEvent::TrackEnded => {
@@ -474,14 +483,19 @@ fn spawn_load(hub: Arc<StateHub>, sender: Sender<Command>, deps: Deps, track: Tr
 
 /// Fetches and ranks a station for `seed_tracks` and appends whatever comes back to the
 /// context queue (phase 25/D18) — the automatic twin of `app-ui`'s manual "Start radio"
-/// step, built on the same core service (`app_radio::build_station`). Always clears
-/// `autoplay_fetch_in_flight` when it is done, success or failure, so the *next* queue
-/// end (a chained autoplay, or a fresh context the user picked in the meantime) can
-/// fetch again.
+/// step, built on the same core service (`app_radio::build_station`). `generation` is
+/// `inner.queue.generation()` as it was the moment this fetch started: if the queue has
+/// since been replaced (a new context loaded, or `events::end_queue`'s reset — both bump
+/// it), the result is dropped instead of appending to whatever queue is current by the
+/// time the network round trip finishes, and `autoplay_fetch_in_flight` is left alone
+/// too, since it was already reset for the new generation when the queue was replaced.
+/// On a matching generation, always clears `autoplay_fetch_in_flight` when it is done,
+/// success or failure, so the *next* queue end (a chained autoplay) can fetch again.
 fn spawn_autoplay(
     hub: Arc<StateHub>,
     sender: Sender<Command>,
     deps: Deps,
+    generation: u64,
     seed_tracks: Vec<Track>,
 ) {
     spawn(hub, sender, deps, move |hub, _sender, deps| {
@@ -495,6 +509,12 @@ fn spawn_autoplay(
             )
             .await;
             hub.mutate(|inner| {
+                if inner.queue.generation() != generation {
+                    tracing::info!(
+                        "dropping an autoplay fetch's result: its queue was replaced while it was in flight"
+                    );
+                    return;
+                }
                 inner.autoplay_fetch_in_flight = false;
                 match result {
                     Ok(tracks) if !tracks.is_empty() => inner.queue.append_autoplay(tracks),
