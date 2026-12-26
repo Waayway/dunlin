@@ -25,7 +25,7 @@ class PollingFlowTest {
         val seen = mutableListOf<Int>()
 
         val job = launch {
-            pollingFlow(intervalMs = 1_000L, dispatcher = dispatcher) { reads++ }.collect(seen::add)
+            pollingFlow(intervalMs = 1_000L, dispatcher = dispatcher) { ++reads }.collect(seen::add)
         }
 
         runCurrent() // let the flow start and emit its first read with no delay
